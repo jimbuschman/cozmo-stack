@@ -25,6 +25,8 @@ public sealed class McpServerTests
         var capabilities = init.GetProperty("result").GetProperty("capabilities");
         Assert.Empty(capabilities.GetProperty("resources").EnumerateObject());
         Assert.Contains("cozmo://guide", init.GetProperty("result").GetProperty("instructions").GetString());
+        Assert.Contains("eyes and judgement", init.GetProperty("result").GetProperty("instructions").GetString());
+        Assert.Contains("look after each step", init.GetProperty("result").GetProperty("instructions").GetString());
         await client.Notify("notifications/initialized", new { });
         var resources = (await client.Request("resources/list", new { })).GetProperty("result").GetProperty("resources");
         var guide = Assert.Single(resources.EnumerateArray());
@@ -80,6 +82,11 @@ public sealed class McpServerTests
             string description = tool.GetProperty("description").GetString() ?? "";
             Assert.True(description.Contains("Success:", StringComparison.Ordinal), name + " lacks success result meaning");
             Assert.True(description.Contains("Failure:", StringComparison.Ordinal), name + " lacks failure result meaning");
+            if (name is "go-home" or "mount-charger" or "explore" or "search-for-face" or "come-here" or "pickup")
+            {
+                Assert.Contains("Use when", description);
+                Assert.Contains("Not for", description);
+            }
         }
     }
 
