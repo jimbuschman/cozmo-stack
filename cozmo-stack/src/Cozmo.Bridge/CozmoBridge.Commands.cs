@@ -103,7 +103,7 @@ public sealed partial class CozmoBridge : IDisposable
             (b, _, ct) => b.GoHome(ct)),
         new("mount-charger", "Use when the charger is registered and reachable. Not for a distant unregistered charger; steer closer first. Do not retry more than once without repositioning him. Drive to a located charger world ID and mount it. Line up square: the recorded final check used about 7.5 degrees yaw-error tolerance and 21 mm Y-offset tolerance; geometry-dependent live bounds appear in why when captured. Success: native engineResult=0; check fresh isOnCharger/isCharging. Failure: native failure, not-admitted or owner-retired; read why and during. See cozmo-guide for sources and axes.",
             [Integer("chargerId", "Engine world ID of the located charger.", 0, int.MaxValue)],
-            (b, a, ct) => FromAction(b.Robot.Motion.QueueAiMountChargerAsync(a.UInt("chargerId"), ct))),
+            (b, a, ct) => b.MountWithReport(a.UInt("chargerId"), ct)),
         new("search-for-face", "Use when neither of you sees a face. Not for a person visible to you but unregistered; steer closer first. Find a fresh face in the current origin. Success: confirmed with the observed faceId. Failure: detail gives the native scan or observation failure.", [],
             (b, _, ct) => b.FaceRequest(FaceRequestKind.Search, ct)),
         new("come-here", "Use when a face is registered or needs a native search. Not for a visible but unregistered person; steer closer first. Find a fresh face and request native DriveToFace. Success: submitted means the approach was requested. Watch behavior and action events. Failure: detail explains search or admission failure.", [],
@@ -237,7 +237,7 @@ public sealed partial class CozmoBridge : IDisposable
                 response["truncatedByRobot"] = issues.Length != 0;
                 response["playbackIssues"] = JsonSerializer.SerializeToNode(issues, Json);
             }
-            if (result.Admitted == false || result.EngineResult is > 0 || result.Status is "owner-retired" or "no-report" ||
+            if (result.Admitted == false || (result.EngineResult is > 0 && result.Status != "confirmed") || result.Status is "owner-retired" or "no-report" ||
                 response["truncatedByRobot"]?.GetValue<bool>() == true)
                 response["why"] = capture.Describe(result, response["truncatedByRobot"]?.GetValue<bool>() == true);
             if (response.ContainsKey("why") && command is ("go-home" or "mount-charger" or "come-here" or "search-for-face" or "explore"))

@@ -67,6 +67,8 @@ public sealed record AiLiftActionResult(bool Admitted, uint? EngineResult, strin
 public sealed record AiPickupActionResult(bool Admitted, uint? EngineResult, string Detail, bool OwnerRetired = false)
 {
     internal uint? PublishedCompletionTag { get; init; }
+    internal (uint Result, uint Origin, Vision.RoomPose Goal)? DockViewingFailure { get; init; }
+    internal uint? ConfirmedDockContactTimestamp { get; init; }
 }
 
 /// <summary>Result of an outside-AI straight-drive request; OwnerRetired is captured when its original action ends.</summary>
