@@ -189,6 +189,7 @@ public sealed class BridgeCommandTests
         Assert.Contains(f.Rig.Log, line => line.Contains("C2:go-home: looking around in place with head down"));
         Assert.DoesNotContain(f.Rig.Log, line => line.Contains("C2:go-home: driving to remembered"));
         cancel.Cancel();
+        f.Rig.Tick();
         try { await pending.WaitAsync(TimeSpan.FromSeconds(3)); }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
     }

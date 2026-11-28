@@ -24,6 +24,9 @@ public sealed partial class CozmoBridge
 
     // Host diagnostic: capture the native map cells and C2 overlay separately
     // rather than changing collision semantics (native ray 0x0068176E).
+    private static bool PlannerRefused(CommandResult result)=>result.EngineResult==0x03000013u ||
+        result.Detail?.Contains("03000013",StringComparison.Ordinal)==true;
+
     private object PlannerContext(EngineRobot owner,RoomPose? goal)
     {
         using var read=Robot.Engine.EnterSynchronousOwner();
@@ -142,7 +145,7 @@ public sealed partial class CozmoBridge
         {
             var result = await drive.ConfigureAwait(false);
             if (result.EngineResult != 0 || result.OwnerRetired == true)
-            { Stage("approach failed: " + result.Detail); return result with { Report = new { stages, plannerContext = result.EngineResult==0x03000013u ? PlannerContext(owner,approachGoal) : null } }; }
+            { Stage("approach failed: " + result.Detail); return result with { Report = new { stages, plannerContext = PlannerRefused(result) ? PlannerContext(owner,approachGoal) : null } }; }
         }
         Task<string?>? search = null;
         using (engine.EnterSynchronousOwner())
@@ -164,6 +167,6 @@ public sealed partial class CozmoBridge
         var dock = mounted.Report as DockReport;
         return mounted with { Report = new { stages, contactTimestamp = dock?.ContactTimestamp,
             viewingEngineResult = dock?.ViewingEngineResult, plannerContext = dock?.PlannerContext ??
-                (mounted.EngineResult == 0x03000013u ? PlannerContext(owner, null) : null) } };
+                (dock?.ViewingEngineResult is null && PlannerRefused(mounted) ? PlannerContext(owner, null) : null) } };
     }
 }
