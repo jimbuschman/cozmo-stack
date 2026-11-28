@@ -2,6 +2,8 @@
 
 ## Working together
 
+Call `get_context` at the start of each turn. Pass the previous cursor to read new significant events, and check gap, truncated and sighting ages before relying on old positions.
+
 Look with `get_camera_image` first. You can often recognize a charger, cube or person before Cozmo reports one.
 In the November 20 run he first registered the charger at about 15 cm and saw cubes farther away [dock-arrival].
 His map records detected markers and cliffs. Remember landmarks and check each new view for desk edges and clutter [map-content].

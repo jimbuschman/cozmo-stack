@@ -202,6 +202,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         });
         return catalogue.Concat(
         [
+            Tool("get_context", "Read the start-of-turn snapshot. Success: at most 8192 UTF-8 bytes of structured state, open actions, recent sightings and grouped significant events. Resume with cursor. Failure: an invalid cursor sets isError; gap and truncated flag incomplete history.",
+                """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0}},"additionalProperties":false}"""),
             Tool("get_state", "Read timestampUtc, connection (connected/ready/link), pose in the current world origin, batteryVolts, isCarrying/carriedObjectId, isOnCharger/isCharging, activity/highLevelActivity/behavior/reaction, reactionLocks, needs and knownFaces/knownCubes/knownChargers. Success: a latest-state snapshot; cozmo-guide defines fields and units. Failure: disconnected or not-ready flags and null/empty observations mean unavailable data; tool errors set isError. This read does not imply action success.", """{"type":"object","properties":{},"additionalProperties":false}"""),
             Tool("get_map", "Read the current engine memory map around the robot. Regions have native content types and bounds in world and robot-relative millimeters. Defaults to a 500 mm radius and 64 regions. Success: a read-only map snapshot. Set render to include a world-aligned PNG with the robot and located objects. Failure: available=false means the current pose or map is unavailable; invalid arguments set isError.",
                 """{"type":"object","properties":{"radiusMm":{"type":"number","minimum":50,"maximum":2000,"default":500},"limit":{"type":"integer","minimum":1,"maximum":128,"default":64},"render":{"type":"boolean","default":false}},"additionalProperties":false}"""),
@@ -230,6 +232,14 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
             JsonElement result;
             switch (tool)
             {
+                case "get_context":
+                    if (args.EnumerateObject().Any(key => key.Name != "since")) throw new ArgumentException("Unknown get_context argument.");
+                    long contextSince = 0;
+                    if (args.TryGetProperty("since", out var resume) &&
+                        (resume.ValueKind != JsonValueKind.Number || !resume.TryGetInt64(out contextSince) || contextSince < 0))
+                        throw new ArgumentException("since must be a nonnegative integer.");
+                    result = bridge.GetContext(contextSince);
+                    break;
                 case "get_camera_image":
                     if (args.EnumerateObject().Any(key => key.Name != "annotate"))
                         throw new ArgumentException("get_camera_image accepts only 'annotate'.");
