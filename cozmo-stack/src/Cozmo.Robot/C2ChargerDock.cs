@@ -74,6 +74,8 @@ public sealed partial class CozmoMotion
             for(int attempt=1;attempt<=C2DockMaximumAttempts;attempt++)
             {
                 Task<AiHeadActionResult>? viewAction=null;
+                RoomPose viewingGoal = default;
+                uint viewingOrigin = 0;
                 uint? observedAfter=null;
                 using(engine.EnterSynchronousOwner())
                 {
@@ -81,6 +83,9 @@ public sealed partial class CozmoMotion
                     if(cancel.IsCancellationRequested)return Fail("cancelled before attempt "+attempt);
                     if(C2DockUnsafe(owner,manager) is { } unsafeReason)return Fail(unsafeReason);
                     if(owner.ActionList.ExternalActionsDisabled)return Fail("external actions disabled by a reaction");
+                    if (last is not null && _robot.Sensors.OnChargerContacts)
+                        return last with { ConfirmedDockContactTimestamp = owner.StoredState?.Timestamp,
+                            Detail = last.Detail + "; charger contacts confirmed before retry" };
                     using var mutation=manipulation.World.EnterPoseMutation();
                     string? reason=C2DockReadiness(owner,manipulation,chargerId);
                     if(attempt>1 || reason is not null)
@@ -96,6 +101,8 @@ public sealed partial class CozmoMotion
                         // normal collision/path planner, with our viewing goal.
                         var drive=new DriveToPoseAction(manipulation,true,false,owner,Current);
                         drive.SetNativeGoals([viewing]);
+                        viewingOrigin = owner.CurrentOriginId;
+                        viewingGoal = new(viewing.Translation.X, viewing.Translation.Y, viewing.AngleAroundZ);
                         viewAction=AdmitAiAction(drive,owner,tag,cancel,"C2 charger viewing approach ended",true,Current,profile);
                     }
                 }
@@ -103,7 +110,8 @@ public sealed partial class CozmoMotion
                 {
                     var viewed=await viewAction.ConfigureAwait(false);
                     if(!viewed.Admitted || viewed.EngineResult!=0 || viewed.OwnerRetired)
-                        return Fail($"viewing approach failed: {viewed.Detail}, native result {viewed.EngineResult:X8}",viewed.OwnerRetired);
+                        return Fail($"viewing approach failed: {viewed.Detail}, native result {viewed.EngineResult:X8}",viewed.OwnerRetired)
+                            with { DockViewingFailure = viewed.EngineResult is uint code ? (code, viewingOrigin, viewingGoal) : null };
                     using(engine.EnterSynchronousOwner())
                     {
                         if(!Current())return Fail("owner retired after viewing approach",true);
@@ -139,16 +147,20 @@ public sealed partial class CozmoMotion
                 // 0x0054E7A8 returns the native result unchanged. Our host policy waits 500 ms before
                 // deciding whether another viewing approach is appropriate.
                 // The native result is retained; contacts are a separate observation.
-                if(last.Admitted && !last.OwnerRetired && last.EngineResult==0x04000006u && !cancel.IsCancellationRequested)
+                if(last.Admitted && !last.OwnerRetired && last.EngineResult is > 0 and
+                    not (EngineActionResult.Cancelled or EngineActionResult.Interrupted or EngineActionResult.NotStarted or EngineActionResult.TracksLocked)
+                    && !last.Detail.Contains("MISSING:", StringComparison.Ordinal) && !cancel.IsCancellationRequested)
                 {
-                    bool contacts=await C2WaitForChargerContact(owner,Current,cancel).ConfigureAwait(false);
+                    await C2WaitForChargerContact(owner,Current,cancel).ConfigureAwait(false);
                     using(engine.EnterSynchronousOwner())
                     {
                         if(!Current())return Fail("owner retired while waiting for charger contacts",true);
-                        if(contacts || _robot.Sensors.OnChargerContacts)
+                        if(C2DockUnsafe(owner,manager) is { } unsafeReason)return Fail(unsafeReason);
+                        if(_robot.Sensors.OnChargerContacts)
                         {
                             engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: contacts confirmed after native mount result; no retry");
-                            return last with { Detail=last.Detail+"; charger contacts confirmed after native result; no retry" };
+                            return last with { Detail=last.Detail+"; charger contacts confirmed after native result; no retry",
+                                ConfirmedDockContactTimestamp = owner.StoredState?.Timestamp };
                         }
                         if(_robot.Sensors.OnChargerPlatform)return Fail("on charger platform without confirmed contacts; no retry");
                     }

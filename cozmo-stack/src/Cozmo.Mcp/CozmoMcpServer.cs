@@ -338,7 +338,9 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                 result.TryGetProperty("error", out _) ||
                 result.TryGetProperty("admitted", out var admitted) && admitted.ValueKind == JsonValueKind.False ||
                 result.TryGetProperty("status", out var status) && status.GetString() is "no-report" or "owner-retired" or "unknown" ||
-                result.TryGetProperty("engineResult", out var code) && code.ValueKind == JsonValueKind.Number && code.GetUInt32() != 0;
+                result.TryGetProperty("engineResult", out var code) && code.ValueKind == JsonValueKind.Number && code.GetUInt32() != 0 &&
+                    !(tool is ("mount-charger" or "go-home") && status.GetString() == "confirmed" &&
+                      result.GetProperty("outcome").GetProperty("physical").GetProperty("status").GetString() == "verified");
             return ToolResult(result, failed);
         }
         catch (ArgumentException error) { return ToolResult(JsonSerializer.SerializeToElement(new { error = error.Message }), true); }

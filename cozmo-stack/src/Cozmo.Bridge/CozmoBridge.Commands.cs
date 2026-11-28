@@ -99,11 +99,11 @@ public sealed partial class CozmoBridge : IDisposable
         new("explore", "Use when neither you nor Cozmo can see the target. Not for approaching a target already visible in the camera. Scan and drive short planned legs to map the nearby area. Success: report includes the stopping reason, completed legs and observed charger, cube, face and new hazard information. Failure: detail explains a blocked, interrupted or failed stage. Cancel the MCP request to stop.",
             [Integer("maxSeconds", "Time limit including all scans and drives.", 1, 120, 30)],
             (b, a, ct) => b.Explore(a.Int("maxSeconds"), ct)),
-        new("go-home", "Use when neither you nor Cozmo can see the charger and a remembered location may help. Not for a charger visible to you but unregistered; steer closer first. Return to the remembered charger, scanning in place to rejoin its map when needed. Requires C2:go-home. Success: already on charger or native mount completed with engineResult=0. Failure: inspect detail and report.stages for a failed search, approach or mount.", [],
+        new("go-home", "Use when neither you nor Cozmo can see the charger and a remembered location may help. Not for a charger visible to you but unregistered; steer closer first. Return to the remembered charger, scanning in place to rejoin its map when needed. Requires C2:go-home. Success: already on charger, native mount completed with engineResult=0, or fresh F0 contacts verified after a native refusal. Failure: inspect detail and report.stages for a failed search, approach or mount.", [],
             (b, _, ct) => b.GoHome(ct)),
-        new("mount-charger", "Use when the charger is registered and reachable. Not for a distant unregistered charger; steer closer first. Do not retry more than once without repositioning him. Drive to a located charger world ID and mount it. Line up square: the recorded final check used about 7.5 degrees yaw-error tolerance and 21 mm Y-offset tolerance; geometry-dependent live bounds appear in why when captured. Success: native engineResult=0; check fresh isOnCharger/isCharging. Failure: native failure, not-admitted or owner-retired; read why and during. See cozmo-guide for sources and axes.",
+        new("mount-charger", "Use when the charger is registered and reachable. Not for a distant unregistered charger; steer closer first. Do not retry more than once without repositioning him. Drive to a located charger world ID and mount it. Line up square: the recorded final check used about 7.5 degrees yaw-error tolerance and 21 mm Y-offset tolerance; geometry-dependent live bounds appear in why when captured. Success: check fresh isOnCharger/isCharging. A confirmed C2 mount can preserve a failed native engineResult when later F0 contacts verify docking. Failure: native failure, not-admitted or owner-retired; read why and during. See cozmo-guide for sources and axes.",
             [Integer("chargerId", "Engine world ID of the located charger.", 0, int.MaxValue)],
-            (b, a, ct) => FromAction(b.Robot.Motion.QueueAiMountChargerAsync(a.UInt("chargerId"), ct))),
+            (b, a, ct) => b.MountWithReport(a.UInt("chargerId"), ct)),
         new("search-for-face", "Use when neither of you sees a face. Not for a person visible to you but unregistered; steer closer first. Find a fresh face in the current origin. Success: confirmed with the observed faceId. Failure: detail gives the native scan or observation failure.", [],
             (b, _, ct) => b.FaceRequest(FaceRequestKind.Search, ct)),
         new("come-here", "Use when a face is registered or needs a native search. Not for a visible but unregistered person; steer closer first. Find a fresh face and request native DriveToFace. Success: submitted means the approach was requested. Watch behavior and action events. Failure: detail explains search or admission failure.", [],
@@ -240,7 +240,7 @@ public sealed partial class CozmoBridge : IDisposable
                 response["truncatedByRobot"] = issues.Length != 0;
                 response["playbackIssues"] = JsonSerializer.SerializeToNode(issues, Json);
             }
-            if (result.Admitted == false || result.EngineResult is > 0 || result.Status is "owner-retired" or "no-report" ||
+            if (result.Admitted == false || (result.EngineResult is > 0 && result.Status != "confirmed") || result.Status is "owner-retired" or "no-report" ||
                 response["truncatedByRobot"]?.GetValue<bool>() == true)
                 response["why"] = capture.Describe(result, response["truncatedByRobot"]?.GetValue<bool>() == true);
             if (response.ContainsKey("why") && command is ("go-home" or "mount-charger" or "come-here" or "search-for-face" or "explore"))

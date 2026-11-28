@@ -75,6 +75,14 @@ public sealed partial class CozmoBridge
             if (!ReferenceEquals(intent.Owner, Robot.Engine.Robot) || result.OwnerRetired == true) return new("unknown", "robot owner retired");
             if (events.TryPeek(out var first) && first.Full.Cursor > intent.Cursor + 1) return new("unknown", "event cursor gap");
             if (result.Admitted == false) return new("not verified", "command was refused");
+            // Session 8 G1: a NOT_ON_CHARGER result precedes the actual F0 contacts.
+            // Preserve that result while evaluating the subsequent physical observation.
+            if (intent.Command is ("mount-charger" or "go-home") && result.Status == "confirmed" &&
+                response?["report"]?["contactTimestamp"]?.GetValue<uint>() is uint stampOnCharger &&
+                outcomeState is { } contactState && contactState.Timestamp >= stampOnCharger &&
+                contactState.Has(RobotStatusFlag.IsOnCharger))
+                return new("verified", "charger contacts observed after the native result", "RobotState F0",
+                    Math.Max(0, (now - outcomeStateTime).TotalMilliseconds) + contactState.Timestamp - stampOnCharger);
             if (result.EngineResult is > 0) return new("not verified", result.EngineResultName ?? "native action did not succeed");
             if (result.Status == "submitted" || result.Status == "no-report") return new("unknown", result.Detail ?? result.Status);
             if (response?["truncatedByRobot"]?.GetValue<bool>() == true) return new("not verified", "robot cut off playback");
