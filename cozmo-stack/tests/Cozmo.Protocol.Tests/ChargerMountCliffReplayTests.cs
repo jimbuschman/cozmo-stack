@@ -429,14 +429,18 @@ public sealed class ChargerMountCliffReplayTests
     {
         using var f=new Fixture(sourceNvEmpty:true);
         var owner=f.Robot;
-        var pending=f.Rig.Robot.Motion.C2WaitForChargerContact(owner,()=>ReferenceEquals(owner,f.Rig.Engine.Robot),CancellationToken.None);
-        Assert.False(pending.IsCompleted);
+        RobotState? captured=null;
         if(Environment.GetEnvironmentVariable("COZMO_SESSION8_CHARGER_BUNDLE") is {Length:>0} bundle)
         {
-            // G1 captured mount terminal at 1003369.958 ms; the next contact
-            // state followed roughly 57 ms later (on-charger cursor 1881).
-            var captured=RecordedRobotInput.ReadInbound(bundle,at=>at>=1003369,1003500,[0xF0])
+            // Decode before arming the bounded host wait; capture parsing itself
+            // does not represent elapsed time in the robot's feedback window.
+            captured=RecordedRobotInput.ReadInbound(bundle,at=>at>=1003369,1003500,[0xF0])
                 .Select(row=>(RobotState)row.Message).First(state=>state.Has(RobotStatusFlag.IsOnCharger));
+        }
+        var pending=f.Rig.Robot.Motion.C2WaitForChargerContact(owner,()=>ReferenceEquals(owner,f.Rig.Engine.Robot),CancellationToken.None);
+        Assert.False(pending.IsCompleted);
+        if(captured is not null)
+        {
             Rebase(f,captured,owner.StoredState!.Timestamp+30);
             f.Rig.Data(captured);
             f.Rig.Tick();

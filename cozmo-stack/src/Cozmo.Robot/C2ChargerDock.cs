@@ -135,7 +135,8 @@ public sealed partial class CozmoMotion
                 }
                 last=await mount.ConfigureAwait(false);
                 // Session 8 G1: native NOT_ON_CHARGER (0x04000006) preceded the
-                // contact report by 57 ms. Our host policy waits 500 ms before
+                // contact report by 57 ms. BackupOntoChargerAction::CheckIfDone
+                // 0x0054E7A8 returns the native result unchanged. Our host policy waits 500 ms before
                 // deciding whether another viewing approach is appropriate.
                 // The native result is retained; contacts are a separate observation.
                 if(last.Admitted && !last.OwnerRetired && last.EngineResult==0x04000006u && !cancel.IsCancellationRequested)
