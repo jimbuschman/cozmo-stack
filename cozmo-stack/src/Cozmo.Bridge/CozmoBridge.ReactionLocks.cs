@@ -7,6 +7,23 @@ namespace Cozmo.Bridge;
 
 public sealed partial class CozmoBridge
 {
+    internal Func<bool>? RequestSleepReconnect { get; set; }
+    private readonly Dictionary<string, JsonElement> operatorReactionLocks = new(StringComparer.Ordinal);
+
+    // C2 host policy: restore only explicitly admitted operator requests on the new
+    // owner, using the unchanged G2E manager recipients 0x005A4D2A/0x005A4EA6.
+    internal string[] RestoreOperatorReactionLocks()
+    {
+        using (Robot.Engine.EnterSynchronousOwner())
+        {
+            if (Robot.Engine.Robot is not { Lifetime.Destroying: false, BehaviorManagerOwner: { } manager })
+                return [];
+            foreach (var (id, selection) in operatorReactionLocks)
+                ApplyReactionLock(manager, id, selection);
+            return operatorReactionLocks.Keys.ToArray();
+        }
+    }
+
     private static bool IsQueuedAction(string name) => name is
         "head" or "lift" or "drive-straight" or "turn-in-place" or "turn-to-face" or "turn-to-cube" or
         "track-face" or "animation" or "say-text" or "pickup" or "put-down" or "roll" or "stack" or
@@ -32,6 +49,27 @@ public sealed partial class CozmoBridge
             owner.BehaviorManagerOwner is not { } manager)
             return Task.FromResult(CommandResult.NotReady());
 
+        ApplyReactionLock(manager, id, selection);
+        if (owner.Lifetime.Destroying || !ReferenceEquals(engine.Robot, owner))
+            return Task.FromResult(CommandResult.Action(false, null, "Robot owner retired during the lock request", true));
+        if (RequestSleepReconnect is not null)
+        {
+            if (selection is null) operatorReactionLocks.Remove(id);
+            else if (operatorReactionLocks.TryGetValue(id, out var previous))
+            {
+                // The engine adds locks to selected triggers rather than replacing the mask.
+                operatorReactionLocks[id] = previous.ValueKind == JsonValueKind.String ? previous :
+                    selection.Value.ValueKind == JsonValueKind.String ? selection.Value.Clone() :
+                    JsonSerializer.SerializeToElement(previous.EnumerateArray().Concat(selection.Value.EnumerateArray())
+                        .Select(trigger => trigger.GetString()).Distinct(StringComparer.Ordinal).ToArray());
+            }
+            else operatorReactionLocks[id] = selection.Value.Clone();
+        }
+        return Task.FromResult(CommandResult.Confirmed(new { id, reactionLocks = manager.GetReactionLocks() }));
+    }
+
+    private static void ApplyReactionLock(BehaviorManager manager, string id, JsonElement? selection)
+    {
         if (selection is null)
             manager.RemoveDisableReactionsLock(id);
         else if (selection.Value.ValueKind == JsonValueKind.String)
@@ -44,9 +82,6 @@ public sealed partial class CozmoBridge
             manager.DisableReactionsWithLock(id, flags);
         }
 
-        if (owner.Lifetime.Destroying || !ReferenceEquals(engine.Robot, owner))
-            return Task.FromResult(CommandResult.Action(false, null, "Robot owner retired during the lock request", true));
-        return Task.FromResult(CommandResult.Confirmed(new { id, reactionLocks = manager.GetReactionLocks() }));
     }
 
     private sealed record AdmissionWait(double WaitedMs, string[] Reactions, bool TimedOut);
