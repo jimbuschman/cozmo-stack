@@ -11,6 +11,7 @@ Take a short drive along a clear path and look again after each step. Once a cha
 event identifies the target, hand over to `mount-charger`, `pickup` or `turn-to-face`.
 His marker-based docking, pickup, face turns and reactions handle the close-range work.
 Use `go-home` or `explore` to search when neither of you can see the target.
+While steering, turn Freeplay off or hold a named reaction lock (never cliff protection); restore control after handover. Freeplay can re-enable after drive-off-charger/wake.
 
 ## Working with him
 

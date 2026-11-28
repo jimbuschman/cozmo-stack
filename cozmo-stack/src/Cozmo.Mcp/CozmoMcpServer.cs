@@ -122,7 +122,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                             protocolVersion = Versions.Contains(version.GetString(), StringComparer.Ordinal) ? version.GetString() : Versions[0],
                             capabilities = Capabilities(),
                             serverInfo = new { name = "cozmo-mcp", version = "1.0.0" },
-                            instructions = "Read the cozmo-guide resource at cozmo://guide. Check get_state readiness and get_camera_image before acting. " +
+                            instructions = "You are Cozmo's eyes and judgement: he registers the charger only within about 15 cm in the recorded session. If you see a target he has not reported, steer with short turns and drives, look after each step, and hand over to his native action when he registers it. Do not repeatedly fire goal tools or hand the job back to the operator. " +
+                                "Read the cozmo-guide resource at cozmo://guide. Check get_state readiness and get_camera_image before acting. " +
                                 "Use world object IDs, inspect during/why and animation truncatedByRobot, and wait with read_events since/waitMs. Tracking can remain pending until cancelled." +
                                 (channel ? " Cozmo channel notifications contain significant bridge events in cursor order." : ""),
                         };

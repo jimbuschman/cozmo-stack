@@ -159,6 +159,9 @@ public sealed class BridgeCommandTests
             return;
         }
         Assert.Contains(f.Rig.Log, line => line.Contains("C2:go-home: driving to remembered charger viewing pose"));
+        var stages = bridge.ReadEvents().GetProperty("events").EnumerateArray().Where(e => e.GetProperty("type").GetString() == "go-home-stage").ToArray();
+        Assert.Contains(stages, e => e.GetProperty("payload").GetProperty("stage").GetString() == "driving to remembered charger viewing pose");
+        Assert.False(result.IsCompleted);
         var runner = Assert.IsAssignableFrom<ActionRunner>(f.Robot.ActionList.GetCurrentAction());
         f.Robot.ActionList.Cancel(runner.Tag);
         f.Rig.Tick();

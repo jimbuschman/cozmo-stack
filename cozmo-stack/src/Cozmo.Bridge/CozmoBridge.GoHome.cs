@@ -28,6 +28,7 @@ public sealed partial class CozmoBridge
         void Stage(string detail)
         {
             stages.Add(detail);
+            Add("go-home-stage", new { stage = detail });
             engine.EmitStackLog(CozmoC2Settings.GoHomeName + ": " + detail);
         }
         CommandResult Fail(string reason)
