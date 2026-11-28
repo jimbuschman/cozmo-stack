@@ -134,6 +134,24 @@ public sealed partial class CozmoMotion
                     mount=QueueAiMountChargerNativeAsync(chargerId,profile,cancel,owner,geometry);
                 }
                 last=await mount.ConfigureAwait(false);
+                // Session 8 G1: native NOT_ON_CHARGER (0x04000006) preceded the
+                // contact report by 57 ms. Our host policy waits 500 ms before
+                // deciding whether another viewing approach is appropriate.
+                // The native result is retained; contacts are a separate observation.
+                if(last.Admitted && !last.OwnerRetired && last.EngineResult==0x04000006u && !cancel.IsCancellationRequested)
+                {
+                    bool contacts=await C2WaitForChargerContact(owner,Current,cancel).ConfigureAwait(false);
+                    using(engine.EnterSynchronousOwner())
+                    {
+                        if(!Current())return Fail("owner retired while waiting for charger contacts",true);
+                        if(contacts || _robot.Sensors.OnChargerContacts)
+                        {
+                            engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: contacts confirmed after native mount result; no retry");
+                            return last with { Detail=last.Detail+"; charger contacts confirmed after native result; no retry" };
+                        }
+                        if(_robot.Sensors.OnChargerPlatform)return Fail("on charger platform without confirmed contacts; no retry");
+                    }
+                }
                 if(last.Admitted && last.EngineResult==0 && !last.OwnerRetired)
                 {
                     engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: native mount succeeded on attempt {attempt}");
@@ -168,6 +186,23 @@ public sealed partial class CozmoMotion
                 engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: docking scope ended; own reaction lock released or owner retired");
             }
         }
+    }
+
+    internal async Task<bool> C2WaitForChargerContact(EngineRobot owner,Func<bool> current,CancellationToken cancel)
+    {
+        var contacts=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Changed(bool on) { if(on)contacts.TrySetResult(); }
+        _robot.Sensors.OnChargerChanged+=Changed;
+        try
+        {
+            using(owner.Engine.EnterSynchronousOwner())
+                if(current() && _robot.Sensors.OnChargerContacts)return true;
+            try { await contacts.Task.WaitAsync(TimeSpan.FromMilliseconds(500),cancel).ConfigureAwait(false); }
+            catch(TimeoutException) { }
+            using(owner.Engine.EnterSynchronousOwner())
+                return current() && _robot.Sensors.OnChargerContacts;
+        }
+        finally { _robot.Sensors.OnChargerChanged-=Changed; }
     }
 
     private string? C2DockUnsafe(EngineRobot owner,BehaviorManager manager)

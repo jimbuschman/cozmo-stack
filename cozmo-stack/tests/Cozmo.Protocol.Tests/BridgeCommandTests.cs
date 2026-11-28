@@ -170,7 +170,7 @@ public sealed class BridgeCommandTests
     }
 
     [Fact]
-    public async Task GoHomeWithAnUnanchoredChargerRequestsLookAroundBeforeAnyDrive()
+    public async Task GoHomeWithAnUnanchoredChargerRequestsLowHeadScanBeforeAnyDrive()
     {
         using var f = new Fixture(sourceNvEmpty: true, engineOptions: new CozmoEngineOptions {
             ResourcesPath = PickupPyramidNativeExecutionTests.Resources(), BlockPoolPath = "",
@@ -186,7 +186,7 @@ public sealed class BridgeCommandTests
         Assert.Null(CozmoBridge.GoHomeGoal(f.Robot));
         using var cancel = new CancellationTokenSource();
         var pending = Invoke(bridge, "go-home", "{}", cancel.Token);
-        Assert.Contains(f.Rig.Log, line => line.Contains("C2:go-home: looking around in place"));
+        Assert.Contains(f.Rig.Log, line => line.Contains("C2:go-home: looking around in place with head down"));
         Assert.DoesNotContain(f.Rig.Log, line => line.Contains("C2:go-home: driving to remembered"));
         cancel.Cancel();
         try { await pending.WaitAsync(TimeSpan.FromSeconds(3)); }
