@@ -136,6 +136,9 @@ public sealed partial class CozmoBridge : IDisposable
         new("set-cube-lights", "Set selected LEDs on a connected cube. Other LEDs retain this client's last requested values. Success: submitted reports the pattern queued for the robot. Freeplay may replace the output on its next update. Failure: invalid arguments, robot unavailable, or cube disconnected.",
             [WorldObjectId, Integer("ledMask", "Sum the selected cube LED bits: 1, 2, 4, 8 in wire order.", 1, 15, 15), ..LightPatternArguments],
             (b, a, ct) => b.SetGameLights(a, ct, a.UInt("objectId"))),
+        new("connect", "Request a connection after scheduled charger sleep (C2:link-reconnect). Success: submitted; wait for reconnected. Failure: not-admitted if recovery is unavailable or already connecting.", NoArguments,
+            (b, _, ct) => Task.FromResult(b.RequestSleepReconnect?.Invoke() == true ? CommandResult.Posted() :
+                CommandResult.Action(false, null, "No sleeping connection available", false))),
         new("lock-reactions", "Disable selected engine reaction triggers under a named lock. Success: confirmed shows the active locks. Failure: invalid arguments or not-admitted when the robot is unavailable.",
             [Text("id", "Lock ID to pass to unlock-reactions.", 255), Argument.ReactionSelection(Enum.GetNames<ReactionTrigger>())],
             (b, a, ct) => b.ChangeReactionLock(a.Text("id"), a.Value("triggers"), ct)),

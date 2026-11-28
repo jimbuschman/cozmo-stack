@@ -408,12 +408,12 @@ public sealed partial class CozmoBridge
     private void OnFreeplaySparksAwarded(FreeplaySparksAwardedReport report) => Add("freeplay-sparks-awarded", report);
     private void OnGoingToSleep(GoingToSleepReport report) => Add("going-to-sleep", report);
     private void OnChargerSleepCancelled(ChargerSleepCancelledReport report) => Add("sleep-cancelled", report);
-    internal void ReportLinkRecovery(string stage, string reason)
+    internal void ReportLinkRecovery(string stage, string reason, string[]? restoredReactionLocks = null)
     {
         lock (eventGate)
         {
             if (stage == "link-lost") EndOutcomeSession(reason);
-            Add(stage, new { reason, lostState = new[] { "actions", "map origin", "face IDs" } });
+            Add(stage, new { reason, restoredReactionLocks = restoredReactionLocks ?? [], lostState = new[] { "actions", "map origin", "face IDs" } });
         }
     }
 
