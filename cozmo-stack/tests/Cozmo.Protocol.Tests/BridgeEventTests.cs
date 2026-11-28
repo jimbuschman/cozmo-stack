@@ -11,6 +11,73 @@ namespace Cozmo.Protocol.Tests;
 [Collection("SteppedBehavior missing-report statics")]
 public sealed class BridgeEventTests
 {
+    private sealed class ContextClock : TimeProvider
+    {
+        internal DateTimeOffset Now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public void ContextGroupsRepeatsShowsGapsAndResumesWithinBudget()
+    {
+        using var f = new Fixture();
+        using var bridge = new CozmoBridge(f.Rig.Robot, 64, ["notice"]);
+        for (int i = 0; i < 80; i++) bridge.ReportLinkRecovery("notice", "one repeated observation");
+        var context = bridge.GetContext(0);
+        Assert.True(context.GetProperty("gap").GetBoolean());
+        Assert.Equal(32, Assert.Single(context.GetProperty("events").EnumerateArray()).GetProperty("count").GetInt32());
+        var next = bridge.GetContext(context.GetProperty("cursor").GetInt64());
+        Assert.False(next.GetProperty("gap").GetBoolean());
+        Assert.Equal(32, Assert.Single(next.GetProperty("events").EnumerateArray()).GetProperty("count").GetInt32());
+        long cursor = next.GetProperty("cursor").GetInt64();
+        for (int i = 0; i < 36; i++) bridge.ReportLinkRecovery("notice", i + new string('界', 80));
+        var result = bridge.GetContext(cursor);
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(result.GetRawText()), 1, CozmoBridge.ContextByteLimit);
+        Assert.True(result.GetProperty("cursor").GetInt64() > cursor);
+        Assert.True(result.GetProperty("hasMoreEvents").GetBoolean());
+    }
+
+    [Fact]
+    public async Task ContextSharesPendingIntentIdentityWithTheFinalReceipt()
+    {
+        using var f = new Fixture(sourceNvEmpty: true);
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        using var cancel = new CancellationTokenSource();
+        var action = bridge.ExecuteAsync("head", JsonSerializer.SerializeToElement(new { radians = 0.2 }), cancel.Token);
+        var item = Assert.Single(bridge.GetContext().GetProperty("outstanding").EnumerateArray());
+        Assert.Equal("pending", item.GetProperty("status").GetString());
+        Assert.Equal("head", item.GetProperty("command").GetString());
+        cancel.Cancel();
+        f.Rig.Tick();
+        var reply = await action.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(reply.GetProperty("outcome").GetProperty("intentId").GetGuid(), item.GetProperty("intentId").GetGuid());
+        Assert.Empty(bridge.GetContext().GetProperty("outstanding").EnumerateArray());
+    }
+
+    [Fact]
+    public void ContextKeepsAgeAndWithholdsCoordinatesAfterOriginChange()
+    {
+        using var f = new Fixture();
+        var clock = new ContextClock();
+        using var bridge = new CozmoBridge(f.Rig.Robot, timeProvider: clock);
+        f.Motors();
+        var pose = new EngineGamePose(200, 15, 60, 1, 0, 0, 0, f.Robot.CurrentOriginId);
+        var stamp = f.Robot.StoredState!.Timestamp;
+        f.Rig.Engine.PublishRobotObservedFace(new(-3, stamp, pose, new(10, 10, 20, 20), "", [], [], [], []));
+        f.Rig.Engine.DrainAppDelivery();
+        JsonElement Face() => Assert.Single(bridge.GetContext().GetProperty("sightings").EnumerateArray());
+        Assert.True(Face().GetProperty("inCurrentMap").GetBoolean());
+        Assert.Equal(200, Face().GetProperty("xMm").GetDouble());
+        clock.Now += TimeSpan.FromSeconds(7);
+        var stale = Face();
+        Assert.True(stale.GetProperty("stale").GetBoolean());
+        Assert.Equal(7000, stale.GetProperty("ageMs").GetDouble());
+        f.Robot.Delocalize(false);
+        var old = Face();
+        Assert.False(old.GetProperty("inCurrentMap").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, old.GetProperty("xMm").ValueKind);
+    }
+
     [Fact]
     public void ReportsReachTheFeedWithEngineIdsAndRobotTimestamps()
     {

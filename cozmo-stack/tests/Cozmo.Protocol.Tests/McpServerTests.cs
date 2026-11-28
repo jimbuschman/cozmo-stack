@@ -98,7 +98,10 @@ public sealed class McpServerTests
         await using var client = new Client(bridge);
         await client.Initialize();
         var tools = (await client.Request("tools/list", new { })).GetProperty("result").GetProperty("tools");
-        Assert.Equal(47, tools.GetArrayLength());
+        Assert.Equal(48, tools.GetArrayLength());
+        var context = Data(await client.Tool("get_context", new { since = 0 }));
+        Assert.True(context.GetProperty("current").GetProperty("connection").GetProperty("connected").GetBoolean());
+        Assert.Empty(context.GetProperty("outstanding").EnumerateArray());
         var map = Assert.Single(tools.EnumerateArray(), tool => tool.GetProperty("name").GetString() == "get_map");
         Assert.Equal(500, map.GetProperty("inputSchema").GetProperty("properties")
             .GetProperty("radiusMm").GetProperty("default").GetInt32());

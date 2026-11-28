@@ -39,6 +39,7 @@ public sealed partial class CozmoBridge
     // Caller holds eventGate. A new link cannot inherit an old native tag or an old F0.
     private void EndOutcomeSession(string reason)
     {
+        contextSessionStart = lastCursor;
         foreach (var ticket in pendingIntents) ticket.Closed.TrySetResult(reason);
         foreach (var ticket in trackingIntents.Values) ticket.Closed.TrySetResult(reason);
         outcomeSession = Guid.NewGuid();
