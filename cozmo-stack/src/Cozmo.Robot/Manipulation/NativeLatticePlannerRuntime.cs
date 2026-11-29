@@ -161,13 +161,13 @@ internal sealed class NativeLatticePlannerRuntime : INativePathPlanner,IDisposab
     internal (LatticeState State,float Penalty) NativeApplyAction(LatticeState state,MotionPrimitive primitive,bool check)=>_backend.Env.ApplyAction(state,primitive.ActionIndex,check);
     // LatticePlanner slot 0x1C (0x004FF936) forwards to the context's current obstacle buckets.
     // IPathPlanner 0x00509202 discards the safe prefix and returns only the boolean to PathComponent.
-    internal bool CheckIsPathSafe(IReadOnlyList<PathSegment> path, float heading, bool tightPadding = true)
+    internal bool CheckIsPathSafe(IReadOnlyList<PathSegment> path, float heading)
     {
         lock (ContextMutex)
         {
             // Short planners can ask for safety before any lattice search imported this map.
             if (_world.Maps.Current?.ReadC2Hazards is not null &&
-                !_backend.ImportBlockWorldObstaclesWithCarrying(_world, _carried, tightPadding)) return false;
+                !_backend.ImportBlockWorldObstaclesWithCarrying(_world, _carried, true)) return false;
             var environment = _backend.Env;
             var primitives = environment.Primitives;
             return NativePlanDependencies.PathIsSafe(path, new List<PathSegment>(), heading, NativePlanDependencies.Describe,
