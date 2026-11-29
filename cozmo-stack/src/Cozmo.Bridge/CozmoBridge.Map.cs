@@ -48,6 +48,9 @@ public sealed partial class CozmoBridge
         RoomLayer[]? roomMaps;
         C2ChargerEstimate? chargerMemory;
         var objects = new List<MapObject>();
+        // C2:map-image draws recent faces too; read them under the same gates as get_state.
+        bool c2Image = render && Robot.Engine.Options.C2.MapImage;
+        var faces = new List<MapFace>();
         using (Robot.Engine.EnterSynchronousOwner())
         {
             var world = Robot.LocalizationWorld;
@@ -74,6 +77,25 @@ public sealed partial class CozmoBridge
                     if (Math.Abs(point.X - pose.XMm) <= radiusMm && Math.Abs(point.Y - pose.YMm) <= radiusMm)
                         objects.Add(new(item.ObjectId, item.Type.ToString(), point.X, point.Y, isCharger,
                             isCharger ? ReadChargerEstimate(item, relative, Robot.Engine.Robot!) : null,fused));
+                }
+            }
+            if (c2Image && Robot.Engine.Robot!.TryGetNativeOriginOwner(pose.OriginId, out var faceOrigin) && faceOrigin is not null)
+            {
+                var observed = Robot.Vision.Faces.Faces;
+                var mutations = SnapshotFaceMutations(observed);
+                using var relative = new Pose3d();
+                foreach (var face in observed)
+                {
+                    string? name = face.Name;
+                    if (mutations.TryGetValue(face.Id, out var mutation))
+                    {
+                        if (mutation is null) continue;
+                        name = mutation;
+                    }
+                    if (!Pose3d.GetWithRespectTo(face.HeadPose, faceOrigin, relative)) continue;
+                    var t = relative.Translation;
+                    if (double.IsFinite(t.X) && double.IsFinite(t.Y))
+                        faces.Add(new(face.Id, name, t.X, t.Y, face.LastObservedTimestamp));
                 }
             }
             // An anchored, forgotten charger still belongs on the map. Mark it
@@ -103,6 +125,10 @@ public sealed partial class CozmoBridge
             robotBoundsMm = RelativeBounds(cell.Bounds, pose),
         }).ToArray();
         var viewport = new[] { pose.XMm - radiusMm, pose.YMm - radiusMm, pose.XMm + radiusMm, pose.YMm + radiusMm };
+        byte[]? png = null;
+        object? image = null;
+        if (c2Image) (png, image) = RenderC2Map(pose, radiusMm, cells, objects, faces, rememberedHazards, roomMaps, chargerMemory);
+        else if (render) png = RenderMap(pose, radiusMm, cells, objects);
         var metadata = JsonSerializer.SerializeToElement(new
         {
             available = true,
@@ -117,8 +143,9 @@ public sealed partial class CozmoBridge
             roomMaps,
             rememberedHazards,
             objects,
+            image,
         }, Json);
-        return new(metadata, render ? RenderMap(pose, radiusMm, cells, objects) : null);
+        return new(metadata, png);
     }
 
     private static float[] Bounds(SourceQuadBounds b) => [b.MinX, b.MinY, b.MaxX, b.MaxY];
