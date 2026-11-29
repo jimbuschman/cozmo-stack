@@ -131,5 +131,6 @@ internal sealed class BridgeArguments(Dictionary<string, JsonElement> values)
     internal int? OptionalInt(string name) => values.ContainsKey(name) ? Int(name) : null;
     internal uint UInt(string name) => (uint)values[name].GetDecimal();
     internal string Text(string name) => values[name].GetString()!;
+    internal string? OptionalText(string name) => values.TryGetValue(name, out var value) ? value.GetString() : null;
     internal bool Flag(string name) => values[name].GetBoolean();
 }

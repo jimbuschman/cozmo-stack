@@ -185,13 +185,21 @@ public sealed partial class CozmoBridge
         }
     }
 
-    private async Task<CommandResult> SayText(string text, CancellationToken token)
+    private async Task<CommandResult> SayText(string text, string? trigger, int tracksToLock, CancellationToken token)
     {
         bool reactionDisabled = Robot.Engine.Robot?.ActionList.ExternalActionsDisabled == true;
-        var result = await Robot.SayEnglishSentenceAsync(text, token).ConfigureAwait(false);
+        AnimationTrigger selected = default;
+        if (trigger is not null && (!Enum.TryParse(trigger, out selected) || selected.ToString() != trigger ||
+            !Enum.IsDefined(selected) || selected is AnimationTrigger.ProceduralLive or AnimationTrigger.ReactToMotorCalibration))
+            return CommandResult.Action(false, null, $"Unknown or unmapped shipped speech animation trigger '{trigger}'", false);
+        if (trigger is null && tracksToLock != 0)
+            return CommandResult.Action(false, null, "tracksToLock requires an animation trigger", false);
+        var result = trigger is null ? await Robot.SayEnglishSentenceAsync(text, token).ConfigureAwait(false) :
+            await Robot.SayEnglishSentenceWithTriggerAsync(text, selected, tracksToLock, token).ConfigureAwait(false);
         string detail = result.Detail == "Speech action was not admitted"
             ? reactionDisabled ? "External actions are disabled by a reaction" : "Action admission failed"
             : result.Detail;
-        return CommandResult.Action(result.Admitted, result.EngineResult, detail, result.OwnerRetired);
+        return CommandResult.Action(result.Admitted, result.EngineResult, detail, result.OwnerRetired,
+            trigger is null ? null : new { trigger, tracksToLock });
     }
 }
