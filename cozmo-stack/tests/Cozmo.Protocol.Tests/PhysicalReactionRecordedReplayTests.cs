@@ -197,6 +197,55 @@ public sealed class PhysicalReactionRecordedReplayTests(ITestOutputHelper output
         Assert.Equal(stabilized ? 1 : 0, answers.Count(answer => answer));
     }
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SessionEightSlopeWaitsForFreshPitchAfterHeadCalibration(bool enabled)
+    {
+        string? bundle = Environment.GetEnvironmentVariable("COZMO_SESSION8_CHARGER_BUNDLE");
+        if (string.IsNullOrEmpty(bundle)) return;
+        const double from = 706300, to = 711000;
+        var packets = RecordedRobotInput.ReadInbound(bundle, at => at >= from, to, [0xF0, 0xD1], discardRetries: true).ToArray();
+        var before = Assert.Single(packets.Where(p => p.Message is RobotState { Timestamp: 710050 }));
+        var ramp = Assert.Single(packets.Where(p => p.Message is RobotState { Timestamp: 711370 }));
+        var beforeState = Assert.IsType<RobotState>(before.Message);
+        Assert.InRange(beforeState.Pose.Pitch * 180 / MathF.PI, 17.39f, 17.40f);
+        Assert.InRange(Assert.IsType<RobotState>(ramp.Message).Pose.Pitch * 180 / MathF.PI, 1.0f, 1.1f);
+        Assert.Contains(packets, p => p.Message is MotorCalibration { MotorID: MotorID.MOTOR_HEAD, CalibStarted: true });
+        Assert.Contains(packets, p => p.Message is MotorCalibration { MotorID: MotorID.MOTOR_HEAD, CalibStarted: false });
+        using var f = new Fixture(sourceNvEmpty: true, keepNeedsFull: true,
+            engineOptions: new CozmoEngineOptions { ResourcesPath = PickupPyramidNativeExecutionTests.Resources(),
+                BlockPoolPath = "", C2 = new CozmoC2Settings { SlopePutdown = enabled } });
+        f.Rig.Robot.SetEnableFreeplayActivity(false);
+        f.Rig.Tick(4000);
+        f.Robot.BehaviorManagerOwner!.Activity = null;
+        var strategy = new PlacedOnSlopeStrategy();
+        var fired = new List<double>();
+        double previous = from;
+        foreach (var (at, message) in packets)
+        {
+            if (message is RobotState state)
+            {
+                state.PoseOriginId = f.Robot.CurrentOriginId;
+                state.PoseFrameId = f.Robot.PoseFrameId;
+            }
+            f.Rig.Data(message);
+            f.Rig.Tick(at - previous);
+            previous = at;
+            if (message is RobotState sample && sample.Timestamp == 710050)
+                strategy.ObserveC2ReturnedPitch(sample.Timestamp, f.Rig.Robot.Sensors.PitchRad!.Value *
+                    BitConverter.UInt32BitsToSingle(0x42652EE1), f.Rig.Robot.State.HeadCalibrationCompletionEpoch);
+            if (strategy.WantsToRun(f.Rig.Robot, f.Rig.Engine.Timer.SecondsF)) fired.Add(at);
+        }
+        Assert.DoesNotContain(fired, at => at >= before.At && at <= ramp.At);
+        if (enabled)
+        {
+            double at = Assert.Single(fired.Where(at => at > ramp.At));
+            Assert.InRange(at, 709880, 711000);
+        }
+        else Assert.Empty(fired.Where(at => at > ramp.At));
+    }
+
+    [Theory]
     [InlineData("slope",554800,569500)]
     [InlineData("impact-low",67000,76000)]
     [InlineData("impact-high",540800,549000)]

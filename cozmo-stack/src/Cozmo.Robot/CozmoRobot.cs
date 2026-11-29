@@ -48,6 +48,10 @@ public sealed class RobotStateTracker
 
     /// <summary>Whether the head is calibrating right now.</summary>
     public bool HeadCalibrating { get; private set; }
+    // Host observation of the incoming D1 head start/finish pair, not a change
+    // to the calibration handler. F0 timestamp marks the last state before finish.
+    internal uint HeadCalibrationCompletionEpoch { get; private set; }
+    internal uint? HeadCalibrationCompletedAtState { get; private set; }
     /// <summary>Whether the lift is calibrating right now.</summary>
     public bool LiftCalibrating { get; private set; }
 
@@ -104,6 +108,11 @@ public sealed class RobotStateTracker
                         // A motor that starts calibrating is no longer calibrated: CalibrationComplete must not
                         // stay true while the head or lift is being re-zeroed, or normal motion would be accepted
                         // in the middle of it.
+                        if (!c.CalibStarted && HeadCalibrating)
+                        {
+                            HeadCalibrationCompletionEpoch++;
+                            HeadCalibrationCompletedAtState = Latest?.Timestamp;
+                        }
                         HeadCalibrating = c.CalibStarted;
                         if (c.CalibStarted) HeadCalibrated = false; else HeadCalibrated = true;
                         break;
@@ -143,6 +152,7 @@ public sealed class RobotStateTracker
             StateCount = 0; FirstStateUtc = null; LastStateUtc = null;
             CalibrationSeen = false;
             HeadCalibrating = false; LiftCalibrating = false;
+            HeadCalibrationCompletionEpoch = 0; HeadCalibrationCompletedAtState = null;
             HeadCalibrated = false; LiftCalibrated = false;
         }
     }
