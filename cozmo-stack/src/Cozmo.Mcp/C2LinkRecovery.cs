@@ -13,6 +13,7 @@ internal sealed class C2LinkRecovery : IAsyncDisposable
 {
     private abstract record Signal;
     private sealed record Lost(RobotDisconnectReason Reason) : Signal;
+    private sealed record ManualConnect : Signal;
     private sealed record Answer(RobotConnectionResult Result) : Signal;
     private readonly Channel<Signal> signals = Channel.CreateUnbounded<Signal>(
         new UnboundedChannelOptions { SingleReader = true });
@@ -25,6 +26,7 @@ internal sealed class C2LinkRecovery : IAsyncDisposable
     private readonly Task worker;
     private readonly Func<CancellationToken, HarnessStartup.Gate> connectGate;
     private readonly TimeSpan retryInterval, lostInterval;
+    private int sleepConnectAvailable;
 
     internal C2LinkRecovery(CozmoRobot robot, CozmoBridge bridge, IPAddress address,
         Action<string> log, Action<string, JsonElement> record, CancellationToken cancellation,
@@ -43,24 +45,32 @@ internal sealed class C2LinkRecovery : IAsyncDisposable
         stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         robot.Engine.RobotDisconnected += OnLost;
         robot.Engine.ConnectionResponse += OnAnswer;
+        bridge.RequestSleepReconnect = TryRequestConnect;
         worker = Run(stop.Token);
     }
+
+    private bool TryRequestConnect() =>
+        Interlocked.CompareExchange(ref sleepConnectAvailable, 0, 1) == 1 &&
+        signals.Writer.TryWrite(new ManualConnect());
 
     private void OnLost(RobotDisconnectedMessage message) => signals.Writer.TryWrite(new Lost(message.Reason));
     private void OnAnswer(RobotConnectionResponse response) => signals.Writer.TryWrite(new Answer(response.Result));
 
     private void Event(string type, string reason)
     {
-        bridge.ReportLinkRecovery(type, reason);
+        var restoredReactionLocks = type == "reconnected" ? bridge.RestoreOperatorReactionLocks() : [];
+        bridge.ReportLinkRecovery(type, reason, restoredReactionLocks);
         log($"{CozmoC2Settings.LinkReconnectName}: {type}, {reason}");
-        record(type, JsonSerializer.SerializeToElement(new { reason, lostState = new[] { "actions", "map origin", "face IDs" } }));
+        record(type, JsonSerializer.SerializeToElement(new { reason, restoredReactionLocks, lostState = new[] { "actions", "map origin", "face IDs" } }));
     }
 
     private async Task Run(CancellationToken token)
     {
-        bool recovering = false, awaitingAnswer = false;
+        bool recovering = false, awaitingAnswer = false, manual = false;
         // Host retry/report policy; the native watchdog, keepalive and 0x004ED020
-        // connection request remain unchanged. Never start a second handshake
+        // connection request remain unchanged. Native charger sleep sets reason 4 at
+        // 0x00606D18..20 and invokes the idle timeout at 0x00606D24..32.
+        // C2 waits for connect after this native disconnect. Never start a second handshake
         // while the first is outstanding.
         var clock = System.Diagnostics.Stopwatch.StartNew();
         TimeSpan nextAttempt = TimeSpan.Zero, nextNotice = TimeSpan.Zero;
@@ -72,7 +82,24 @@ internal sealed class C2LinkRecovery : IAsyncDisposable
                 {
                     switch (signal)
                     {
+                        case Lost { Reason: RobotDisconnectReason.SleepPlacedOnCharger }:
+                            recovering = awaitingAnswer = manual = false;
+                            Interlocked.Exchange(ref sleepConnectAvailable, 1);
+                            Event("link-lost", "SleepPlacedOnCharger");
+                            break;
+                        case ManualConnect:
+                            recovering = manual = true;
+                            awaitingAnswer = false;
+                            nextAttempt = clock.Elapsed;
+                            nextNotice = clock.Elapsed + lostInterval;
+                            break;
+                        case Lost { Reason: RobotDisconnectReason.WifiTimeout } when manual:
+                            recovering = awaitingAnswer = manual = false;
+                            Interlocked.Exchange(ref sleepConnectAvailable, 1);
+                            Event("link-still-lost", "requested connection failed");
+                            break;
                         case Lost { Reason: RobotDisconnectReason.WifiTimeout } when !recovering:
+                            Interlocked.Exchange(ref sleepConnectAvailable, 0);
                             recovering = true;
                             awaitingAnswer = false;
                             nextAttempt = clock.Elapsed;
@@ -84,11 +111,17 @@ internal sealed class C2LinkRecovery : IAsyncDisposable
                             nextAttempt = clock.Elapsed + retryInterval;
                             break;
                         case Lost:
-                            recovering = awaitingAnswer = false;
+                            recovering = awaitingAnswer = manual = false;
+                            Interlocked.Exchange(ref sleepConnectAvailable, 0);
                             break;
                         case Answer { Result: RobotConnectionResult.Success } when recovering:
-                            recovering = awaitingAnswer = false;
+                            recovering = awaitingAnswer = manual = false;
                             Event("reconnected", "native connection handshake succeeded");
+                            break;
+                        case Answer failure when recovering && manual:
+                            recovering = awaitingAnswer = manual = false;
+                            Interlocked.Exchange(ref sleepConnectAvailable, 1);
+                            Event("link-still-lost", $"requested handshake returned {failure.Result}");
                             break;
                         case Answer failure when recovering:
                             awaitingAnswer = false;
@@ -106,11 +139,17 @@ internal sealed class C2LinkRecovery : IAsyncDisposable
                 {
                     token.ThrowIfCancellationRequested();
                     log($"{CozmoC2Settings.LinkReconnectName}: reconnect-attempt");
-                    record("reconnect-attempt", JsonSerializer.SerializeToElement(new { reason = "WifiTimeout" }));
+                    record("reconnect-attempt", JsonSerializer.SerializeToElement(new { reason = manual ? "SleepPlacedOnCharger" : "WifiTimeout" }));
                     var gate = await Task.Run(() => connectGate(token), token).ConfigureAwait(false);
                     log($"{CozmoC2Settings.LinkReconnectName}: {gate.Describe()}");
                     record("reconnect-gate", JsonSerializer.SerializeToElement(gate.ToJson()));
                     awaitingAnswer = gate.Ready;
+                    if (manual && !gate.Ready)
+                    {
+                        recovering = manual = false;
+                        Interlocked.Exchange(ref sleepConnectAvailable, 1);
+                        Event("link-still-lost", "requested startup gate failed");
+                    }
                     nextAttempt = clock.Elapsed + retryInterval;
                     continue;
                 }
@@ -133,6 +172,7 @@ internal sealed class C2LinkRecovery : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        bridge.RequestSleepReconnect = null;
         robot.Engine.RobotDisconnected -= OnLost;
         robot.Engine.ConnectionResponse -= OnAnswer;
         stop.Cancel();

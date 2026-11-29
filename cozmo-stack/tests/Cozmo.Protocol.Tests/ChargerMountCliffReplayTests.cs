@@ -20,9 +20,10 @@ public sealed class ChargerMountCliffReplayTests
     private static string? SessionSix => Environment.GetEnvironmentVariable("COZMO_SESSION6_CHARGER_BUNDLE");
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(2)]
-    public async Task WifiTimeoutReconnectsThroughReadinessAndPublishesOnlyAfterTheNewHandshake(int failedGates)
+    [InlineData(0, false)]
+    [InlineData(2, false)]
+    [InlineData(0, true)]
+    public async Task WifiTimeoutReconnectsThroughReadinessAndPublishesOnlyAfterTheNewHandshake(int failedGates, bool sleep = false)
     {
         using var f = new Fixture(sourceNvEmpty: true, engineOptions: new CozmoEngineOptions {
             ResourcesPath = PickupPyramidNativeExecutionTests.Resources(), BlockPoolPath = "",
@@ -46,14 +47,31 @@ public sealed class ChargerMountCliffReplayTests
                 ? new Cozmo.Conformance.HarnessStartup.Gate(Cozmo.Conformance.HarnessStartup.Outcome.TimedOut, 1, null, 1)
                 : Cozmo.Conformance.HarnessStartup.ConnectAfterReadiness(rig.Robot, () => rig.Robot.ConnectToRobot(M4ControlTests.Rig.RobotIp), () => ct.IsCancellationRequested),
             retryInterval: TimeSpan.FromMilliseconds(40), lostInterval: TimeSpan.FromMilliseconds(20));
+        Assert.Equal("confirmed", Data(await client.Tool("lock-reactions", new { id = "operator", triggers = "all" })).GetProperty("status").GetString());
+        if (sleep)
+        {
+            rig.Engine.SetRobotDisconnectReason(RobotDisconnectReason.SleepPlacedOnCharger);
+            rig.Engine.StartIdleTimeout(-1, 0.1f);
+            rig.Tick();
+            rig.Tick(120);
+            rig.Tick();
+            await Task.Delay(100);
+            Assert.Equal(0, Volatile.Read(ref attempts));
+            Assert.Equal("submitted", Data(await client.Tool("connect", new { })).GetProperty("status").GetString());
+            Assert.Equal("not-admitted", Data(await client.Tool("connect", new { })).GetProperty("status").GetString());
+        }
+        else
+        {
         rig.Port.TimedOut = true;
         rig.Port.Raise(ReceiverMarker.OnDisconnected, M4ControlTests.Rig.RobotEp);
         rig.Tick();
+        }
         await attempt.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(failedGates, Volatile.Read(ref failed));
         Assert.Equal(failedGates + 1, Volatile.Read(ref attempts));
         var before = bridge.ReadEvents().GetProperty("events").EnumerateArray().ToArray();
-        Assert.Single(before, e => e.GetProperty("type").GetString() == "link-lost");
+        var loss = Assert.Single(before, e => e.GetProperty("type").GetString() == "link-lost");
+        Assert.Equal(sleep ? "SleepPlacedOnCharger" : "WifiTimeout", loss.GetProperty("payload").GetProperty("reason").GetString());
         Assert.DoesNotContain(before, e => e.GetProperty("type").GetString() == "reconnected");
         if (failedGates > 0) Assert.Contains(before, e => e.GetProperty("type").GetString() == "link-still-lost");
         rig.Port.TimedOut = false;
@@ -73,7 +91,54 @@ public sealed class ChargerMountCliffReplayTests
         Assert.Equal(new[] { "link-lost", "reconnected" }, events.Select(e => e.GetProperty("type").GetString()));
         Assert.Equal(new[] { "actions", "map origin", "face IDs" }, events[1].GetProperty("payload")
             .GetProperty("lostState").EnumerateArray().Select(e => e.GetString()));
+        Assert.Contains(rig.Engine.Robot!.BehaviorManagerOwner!.GetReactionLocks(), l => l.Id == "operator");
+        Assert.Equal("operator", Assert.Single(events[1].GetProperty("payload").GetProperty("restoredReactionLocks").EnumerateArray()).GetString());
         Assert.True(Data(await client.Tool("get_state", new { })).GetProperty("connection").GetProperty("connected").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SleepConnectionNeverRetriesWithoutAnotherExplicitRequest(bool enabled)
+    {
+        using var fixture = new Fixture(sourceNvEmpty: true);
+        var rig = fixture.Rig;
+        using var bridge = new CozmoBridge(rig.Robot);
+        await using var client = new McpServerTests.Client(bridge);
+        await client.Initialize();
+        using var cancellation = new CancellationTokenSource();
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int attempts = 0;
+        await using var recovery = enabled ? new Cozmo.Mcp.C2LinkRecovery(rig.Robot, bridge, M4ControlTests.Rig.RobotIp,
+            _ => { }, (kind, data) => {
+                if (kind == "link-lost") lost.TrySetResult();
+                if (kind == "reconnect-attempt") Interlocked.Increment(ref attempts);
+                if (kind == "link-still-lost") failed.TrySetResult();
+            }, cancellation.Token, _ => new Cozmo.Conformance.HarnessStartup.Gate(
+                Cozmo.Conformance.HarnessStartup.Outcome.TimedOut, 1, null, 1),
+            retryInterval: TimeSpan.FromMilliseconds(20)) : null;
+        Assert.Equal("not-admitted", Data(await client.Tool("connect", new { })).GetProperty("status").GetString());
+        rig.Engine.SetRobotDisconnectReason(RobotDisconnectReason.SleepPlacedOnCharger);
+        rig.Engine.StartIdleTimeout(-1, 0.1f);
+        rig.Tick();
+        rig.Tick(120);
+        rig.Tick();
+        if (!enabled)
+        {
+            Assert.Equal("not-admitted", Data(await client.Tool("connect", new { })).GetProperty("status").GetString());
+            Assert.DoesNotContain(bridge.ReadEvents().GetProperty("events").EnumerateArray(),
+                e => e.GetProperty("type").GetString() == "link-lost");
+            return;
+        }
+        await lost.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await Task.Delay(60);
+        Assert.Equal(0, Volatile.Read(ref attempts));
+        Assert.Equal("submitted", Data(await client.Tool("connect", new { })).GetProperty("status").GetString());
+        await failed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await Task.Delay(60);
+        Assert.Equal(1, Volatile.Read(ref attempts));
+        Assert.Equal("submitted", Data(await client.Tool("connect", new { })).GetProperty("status").GetString());
     }
 
     [Fact]
