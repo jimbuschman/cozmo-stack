@@ -47,6 +47,72 @@ public sealed class SparksLookInPlaceNativeTests
         Assert.False(map.HasCollisionRayWithTypes(new(0, 0), new(avoided.Value.XMm, avoided.Value.YMm)));
     }
 
+    [Fact]
+    public void ExploreUsesExpandedPlannerFootprintsInAdditionToTheMapRays()
+    {
+        using var f = new Fixture(sourceNvEmpty:true, engineOptions:new CozmoEngineOptions {
+            ResourcesPath=PickupPyramidNativeExecutionTests.Resources(), BlockPoolPath="",
+            C2=CozmoC2Settings.McpDefaults });
+        var map = f.M.World.Maps.Current!;
+        Vec2[] edge = [new(75, 13), new(85, 13), new(85, 17), new(75, 17)];
+        map.ReadC2Hazards = () => [new(new RoomOrigin(f.Robot.C2MapOwnerEpoch, f.Robot.CurrentOriginId),
+            MemoryMapContentType.InterestingEdge, null, edge, edge, 0)];
+        var start = new Vec2(0, 0);
+        var rayOnly = CozmoBridge.ChooseExploreLeg(map, start, 0, []);
+        Assert.NotNull(rayOnly);
+        Assert.Equal(90, rayOnly.Value.XMm, 4);
+        var planner = f.M.GetNativePlanners().Lattice!;
+        Assert.False(CozmoBridge.ExplorePlannerAllows(planner, start, 0, rayOnly.Value));
+        var chosen = CozmoBridge.ChooseExploreLeg(map, start, 0, [],
+            candidate => CozmoBridge.ExplorePlannerAllows(planner, start, 0, candidate));
+        Assert.NotNull(chosen);
+        Assert.NotEqual(0, chosen.Value.HeadingRad);
+    }
+
+    [Fact]
+    public async Task ExploreContinuesAfterNativeRefusalAndAfterThreeCompletedLegsUntilDeadline()
+    {
+        using var f = new Fixture(preloadAnimations:true, pumpAnimations:true, sourceNvEmpty:true,
+            engineOptions:new CozmoEngineOptions { ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),
+                BlockPoolPath="", C2=CozmoC2Settings.McpDefaults });
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var task = BridgeCommandTests.Invoke(bridge, "explore", """{"maxSeconds":8}""");
+        var scan = Assert.IsType<NativeSparksLookInPlace>(f.Runtime.Bound["Hiking_LookInPlace360"]);
+        int results = 0;
+        ActionRunner? previous = null;
+        while (!task.IsCompleted && clock.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            using (f.Rig.Engine.EnterSynchronousOwner())
+            {
+                f.Motors();
+                if (f.Robot.ActionList.GetCurrentAction() is DriveToPoseAction drive && !ReferenceEquals(previous, drive))
+                {
+                    previous = drive;
+                    drive.State = results++ == 0 ? (uint)ActionResult.PathPlanningFailedAbort : EngineActionResult.Success;
+                    f.Robot.ActionList.Update();
+                }
+                else if (scan.OwnedRunner is { } child)
+                {
+                    child.State = EngineActionResult.Timeout;
+                    f.Robot.ActionList.Update();
+                }
+            }
+            await Task.Delay(5);
+        }
+        var result = await task.WaitAsync(TimeSpan.FromSeconds(3));
+        var report = result.GetProperty("report");
+        Assert.Equal("time limit reached", report.GetProperty("reason").GetString());
+        Assert.True(clock.Elapsed >= TimeSpan.FromSeconds(7.9));
+        Assert.True(report.GetProperty("completedLegs").GetInt32() >= 4);
+        var blocked = Assert.Single(report.GetProperty("blockers").EnumerateArray());
+        Assert.Equal((uint)ActionResult.PathPlanningFailedAbort, blocked.GetProperty("engineResult").GetUInt32());
+        var events = bridge.ReadEvents().GetProperty("events").EnumerateArray()
+            .Where(e => e.GetProperty("type").GetString() == "explore-leg").Select(e => e.GetProperty("payload")).ToArray();
+        Assert.Contains(events, e => e.GetProperty("leg").GetInt32() == 1 && e.GetProperty("state").GetString() == "blocked");
+        Assert.Contains(events, e => e.GetProperty("leg").GetInt32() == 2 && e.GetProperty("state").GetString() == "completed");
+    }
+
     [Theory]
     [InlineData("cliff")]
     [InlineData("pickup")]
