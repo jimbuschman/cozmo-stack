@@ -51,6 +51,7 @@ public sealed class SparksLookInPlaceNativeTests
     [InlineData("cliff")]
     [InlineData("pickup")]
     [InlineData("cancel")]
+    [InlineData("refusal")]
     public async Task ExploreUsesTheNativeScanAndPlannerAndRetiresWhenInterrupted(string interrupt)
     {
         using var f = new Fixture(preloadAnimations:true, pumpAnimations:true, sourceNvEmpty:true,
@@ -95,12 +96,35 @@ public sealed class SparksLookInPlaceNativeTests
         }
         else if (interrupt == "pickup")
             f.Rig.Robot.Sensors.DispatchOffTreadsStateChanged(OffTreadsState.OnTreads, OffTreadsState.InAir);
+        else if (interrupt == "refusal")
+        {
+            var drive = Assert.IsType<DriveToPoseAction>(f.Robot.ActionList.GetCurrentAction());
+            drive.State = 0x03000013;
+            f.Robot.ActionList.Update();
+            for (int i = 0; i < 1000; i++)
+            {
+                f.Motors();
+                if (scan.OwnedRunner is { } nextChild)
+                {
+                    nextChild.State = 0x03000018;
+                    f.Robot.ActionList.Update();
+                }
+                lock (f.Rig.Log)
+                    if (f.Rig.Log.Count(line => line.Contains("C2:map-explore: driving leg")) >= 2) break;
+                await Task.Delay(1);
+            }
+            lock (f.Rig.Log)
+                Assert.True(f.Rig.Log.Count(line => line.Contains("C2:map-explore: driving leg")) >= 2);
+            cancel.Cancel();
+        }
         else cancel.Cancel();
         for (int i=0; i<10 && !task.IsCompleted; i++) { f.Rig.Tick(); await Task.Delay(10); }
         var result = await task.WaitAsync(TimeSpan.FromSeconds(3));
         var report = result.GetProperty("report");
         Assert.Equal(0, report.GetProperty("completedLegs").GetInt32());
-        Assert.Contains(interrupt == "pickup" ? "picked up" : interrupt, report.GetProperty("reason").GetString());
+        Assert.Contains(interrupt switch { "pickup" => "picked up", "refusal" => "cancel", _ => interrupt }, report.GetProperty("reason").GetString());
+        if (interrupt == "refusal")
+            Assert.Equal(0x03000013u, report.GetProperty("blockedLegs")[0].GetProperty("engineResult").GetUInt32());
         Assert.Equal(21u, Assert.Single(report.GetProperty("cubeIds").EnumerateArray()).GetUInt32());
         Assert.Equal(32u, Assert.Single(report.GetProperty("chargerIds").EnumerateArray()).GetUInt32());
         Assert.Equal(-7, Assert.Single(report.GetProperty("faceIds").EnumerateArray()).GetInt32());
