@@ -504,6 +504,40 @@ public sealed class AiAuthoredAnimationTests
     }
 
     [Fact]
+    public async Task C2SpeechExpressionAdmitsModelSelectedGestureAndReportsIt()
+    {
+        if (!OperatingSystem.IsWindows() || ShippedLibraries.FindLibDir() is null ||
+            Cozmo.Bridge.SpeechExpression.FindModelDirectory() is null) return;
+        var options = new CozmoEngineOptions { ResourcesPath = PickupPyramidNativeExecutionTests.Resources(),
+            SpeechSoundBankDirectory = GraphRig.FindMeta(), LabLocaleLanguage = "en", BlockPoolPath = "",
+            C2 = CozmoC2Settings.Baseline with { SpeechExpression = true } };
+        using var f = new PickupPyramidNativeExecutionTests.Fixture(preloadAnimations: true, pumpAnimations: true,
+            sourceNvEmpty: true, engineOptions: options);
+        using var bridge = new Cozmo.Bridge.CozmoBridge(f.Rig.Robot);
+        var sink = new Sink();
+        f.Robot.CannedSpeechSinkForTest = () => sink;
+        f.Rig.Robot.DirectSpeechComponentForTest = new TextToSpeechComponent((_, _, _) => Enumerable.Repeat(.2f, 22050).ToArray());
+        using var cancel = new CancellationTokenSource();
+        var result = BridgeCommandTests.Invoke(bridge, "say-text",
+            """{"text":"I'm really happy to see you!"}""", cancel.Token);
+        var action = Assert.IsType<SayTextAction>(f.Robot.ActionList.GetCurrentAction());
+        var until = DateTime.UtcNow.AddSeconds(25);
+        while (action.ChildForTest is null && !result.IsCompleted && DateTime.UtcNow < until)
+        {
+            sink.CompleteOne();
+            f.Motors();
+            await Task.Delay(10);
+        }
+        var child = Assert.IsType<TriggerLiftSafeAnimationAction>(action.ChildForTest);
+        Assert.Equal(AnimationTrigger.CodeLabHappy, child.Request.Trigger);
+        cancel.Cancel();
+        f.Rig.Tick();
+        var report = (await result.WaitAsync(TimeSpan.FromSeconds(3))).GetProperty("report");
+        Assert.Equal("CodeLabHappy", report.GetProperty("trigger").GetString());
+        Assert.Equal("classified", report.GetProperty("speechExpression").GetProperty("reason").GetString());
+    }
+
+    [Fact]
     public async Task RealAuthoredAudioPlaysAndForeverCancellationAbortsStream()
     {
         if(!OperatingSystem.IsWindows() || ShippedLibraries.FindLibDir() is null)return;
