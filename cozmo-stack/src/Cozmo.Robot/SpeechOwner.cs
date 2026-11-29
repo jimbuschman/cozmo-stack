@@ -1,4 +1,5 @@
 using Cozmo.Robot.Animation;
+using Cozmo.Robot.Behavior;
 using Cozmo.Robot.Emulation;
 
 namespace Cozmo.Robot;
@@ -164,7 +165,12 @@ public sealed partial class CozmoRobot
     public Task<AiSpeechActionResult> SayEnglishNameWithAnimationAsync(string text, CancellationToken cancellationToken = default) =>
         QueueEnglishSpeech(text, true, cancellationToken);
 
-    private Task<AiSpeechActionResult> QueueEnglishSpeech(string text, bool fitName, CancellationToken cancellationToken)
+    internal Task<AiSpeechActionResult> SayEnglishSentenceWithTriggerAsync(string text, AnimationTrigger trigger,
+        int tracksToLock, CancellationToken cancellationToken) =>
+        QueueEnglishSpeech(text, false, cancellationToken, trigger, tracksToLock);
+
+    private Task<AiSpeechActionResult> QueueEnglishSpeech(string text, bool fitName, CancellationToken cancellationToken,
+        AnimationTrigger? trigger = null, int tracksToLock = 0)
     {
         ArgumentNullException.ThrowIfNull(text);
         var owner = Engine.Robot;
@@ -218,6 +224,9 @@ public sealed partial class CozmoRobot
         var action = new SayTextAction(this, owner, text, style, duration, pitch, direct: true,
             speechForTest: DirectSpeechComponentForTest, openForTest: DirectSpeechOpenForTest, fitName: fitName)
             { HostCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        // RespondToRenameFace sets the trigger before StartActing at 0x006008E2;
+        // ReactToPickup passes a body lock (4) at 0x00607A1C.
+        if (trigger.HasValue) action.SetCannedTrigger(trigger.Value, tracksToLock);
         if (!action.SetTag(tag))
         {
             action.Prep(); action.WatcherEnding();
