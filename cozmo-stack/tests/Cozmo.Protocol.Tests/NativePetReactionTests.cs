@@ -43,6 +43,45 @@ public sealed class NativePetReactionTests
     }
 
     [Fact]
+    public void SessionEightPetScoresNeedANewScoredImageOnlyWithVerificationEnabled()
+    {
+        foreach (bool enabled in new[] { false, true })
+        foreach (var (id, type, score) in new[] { (1, PetType.Dog, 940), (6, PetType.Cat, 904), (9, PetType.Dog, 975) })
+        {
+            using var f = new Fixture(preloadAnimations: true, sourceNvEmpty: true, engineOptions: new CozmoEngineOptions
+            {
+                ResourcesPath = PickupPyramidNativeExecutionTests.Resources(), BlockPoolPath = "",
+                C2 = new CozmoC2Settings { PetVerification = enabled }
+            });
+            var manager = f.Robot.BehaviorManagerOwner!;
+            manager.HostReactionChecksEnabled = false;
+            var reaction = Assert.Single(manager.Reactions, r => r.Strategy.Trigger == ReactionTrigger.PetInitialDetection);
+            uint start = f.Robot.StoredState!.Timestamp;
+            void Frame(uint delta, int confidence) => Observe(f, start + delta, Pet(id, type) with { Score = confidence });
+            bool Admits() => reaction.Strategy.ShouldTriggerBehavior(new ReactionContext(f.Runtime.Context, 0), reaction.Behavior);
+            Frame(0, score);
+            Frame(50, -1);
+            Frame(100, -1);
+            Assert.Equal(!enabled, Admits());
+            Frame(150, 960);
+            Assert.True(Admits());
+            if (enabled)
+            {
+                var face = new TrackedFace(new DetectedFace(-1, new FaceRect(100,70,60,60)), start + 150)
+                {
+                    HeadPose = new Pose3d(Rotation3d.Identity, new Vec3(250,0,100)),
+                    NativeTrackingTranslation = new Vec3(250,0,100), NativeTrackingRotation = Rotation3d.Identity
+                };
+                Assert.NotNull(f.M.Vision.Faces.AddOrUpdateNativeFace(face, Pose3d.Identity, false,
+                    f.Robot.GetNativeOrigin(f.Robot.CurrentOriginId).Node!, requireNativePose: true, expectedOwner: f.Robot));
+                Assert.False(Admits());
+                Frame(1200, -1);
+                Assert.False(Admits());
+            }
+        }
+    }
+
+    [Fact]
     public void ConfiguredManagerUsesOneOwnerAndSignedTargetsAndStopListener()
     {
         using var f=new Fixture(preloadAnimations:true,sourceNvEmpty:true);

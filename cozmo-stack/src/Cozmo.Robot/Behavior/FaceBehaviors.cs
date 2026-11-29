@@ -1117,7 +1117,9 @@ public sealed class PetInitialDetectionStrategy : ReactionTriggerStrategy, IDisp
                 foreach (var p in pets) _reactedTo.Add(p.Id);                                     // UpdateReactedTo
                 return false;
             }
-            targets = pets.Where(p => !_reactedTo.Contains(p.Id) && p.TimesObserved >= MinTimesObserved).Select(p => p.Id).Distinct().OrderBy(id=>id).ToList();
+            targets = pets.Where(p => !_reactedTo.Contains(p.Id) && p.TimesObserved >= MinTimesObserved &&
+                (_nativeOwner?.Engine.Options.C2.PetVerification != true || VerifiedForReaction(rc.Context.Robot, p)))
+                .Select(p => p.Id).Distinct().OrderBy(id=>id).ToList();
         }
         if (targets.Count == 0) return false;
         if (rc.Context.Robot.Sensors.OnChargerPlatform) return false;
@@ -1126,6 +1128,18 @@ public sealed class PetInitialDetectionStrategy : ReactionTriggerStrategy, IDisp
         _nativeBehavior?.SetTargets(targets);
         if(!NativeCurrent)return false;
         return behavior.IsRunnable(rc.Context);
+    }
+
+    // Native count > 2 at 0x00611BB8..0x00611BBC is still required. C2 also
+    // requires two scored images of the same continuous track within one second.
+    private static bool VerifiedForReaction(CozmoRobot robot, PetEntry pet)
+    {
+        if (pet.ConfirmedImage is not uint stamp) return false;
+        uint now = Math.Max(pet.LastObservedTimestamp, robot.Engine.Robot?.StoredState?.Timestamp ?? 0);
+        if (now - stamp > PetEntry.ConfirmationWindowMs) return false;
+        return !robot.Vision.Faces.Faces.Any(face =>
+            Math.Abs((long)face.LastObservedTimestamp - pet.LastObservedTimestamp) <= 250 &&
+            face.Rect.OverlapScore(pet.Rect) > 0);
     }
 
     public override void EnabledStateChanged(BehaviorContext context, bool enabled)
