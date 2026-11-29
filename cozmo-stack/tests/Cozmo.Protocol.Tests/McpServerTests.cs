@@ -25,6 +25,8 @@ public sealed class McpServerTests
         var capabilities = init.GetProperty("result").GetProperty("capabilities");
         Assert.Empty(capabilities.GetProperty("resources").EnumerateObject());
         Assert.Contains("cozmo://guide", init.GetProperty("result").GetProperty("instructions").GetString());
+        Assert.Contains("eyes and judgement", init.GetProperty("result").GetProperty("instructions").GetString());
+        Assert.Contains("look after each step", init.GetProperty("result").GetProperty("instructions").GetString());
         await client.Notify("notifications/initialized", new { });
         var resources = (await client.Request("resources/list", new { })).GetProperty("result").GetProperty("resources");
         var guide = Assert.Single(resources.EnumerateArray());
@@ -37,6 +39,8 @@ public sealed class McpServerTests
         Assert.Equal("cozmo://guide", content.GetProperty("uri").GetString());
         Assert.Equal("text/markdown", content.GetProperty("mimeType").GetString());
         string text = content.GetProperty("text").GetString()!;
+        Assert.Contains("## Working together", text);
+        Assert.Contains("turn-toward-image-point", text);
         var state = Data(await client.Tool("get_state", new { }));
         foreach (var field in state.EnumerateObject()) Assert.Contains("`" + field.Name + "`", text);
         foreach (string term in new[] { "get_camera_image", "waitMs", "truncatedByRobot", "during", "why",
@@ -78,6 +82,11 @@ public sealed class McpServerTests
             string description = tool.GetProperty("description").GetString() ?? "";
             Assert.True(description.Contains("Success:", StringComparison.Ordinal), name + " lacks success result meaning");
             Assert.True(description.Contains("Failure:", StringComparison.Ordinal), name + " lacks failure result meaning");
+            if (name is "go-home" or "mount-charger" or "explore" or "search-for-face" or "come-here" or "pickup")
+            {
+                Assert.Contains("Use when", description);
+                Assert.Contains("Not for", description);
+            }
         }
     }
 
@@ -89,7 +98,10 @@ public sealed class McpServerTests
         await using var client = new Client(bridge);
         await client.Initialize();
         var tools = (await client.Request("tools/list", new { })).GetProperty("result").GetProperty("tools");
-        Assert.Equal(46, tools.GetArrayLength());
+        Assert.Equal(48, tools.GetArrayLength());
+        var context = Data(await client.Tool("get_context", new { since = 0 }));
+        Assert.True(context.GetProperty("current").GetProperty("connection").GetProperty("connected").GetBoolean());
+        Assert.Empty(context.GetProperty("outstanding").EnumerateArray());
         var map = Assert.Single(tools.EnumerateArray(), tool => tool.GetProperty("name").GetString() == "get_map");
         Assert.Equal(500, map.GetProperty("inputSchema").GetProperty("properties")
             .GetProperty("radiusMm").GetProperty("default").GetInt32());

@@ -41,6 +41,10 @@ public sealed partial class CozmoBridge : IDisposable
 
     private static readonly BridgeCommand[] Commands =
     [
+        new("turn-toward-image-point", "Centre a pixel from the last returned camera image. Supply its imageId and x, and optionally y for head tilt. Success: engineResult=0 and absolute target angles in radians. Failure: read detail and get a fresh image before retrying.",
+            [Integer("imageId", "ID returned by get_camera_image.", 0, uint.MaxValue), Integer("x", "Horizontal pixel.", 0, 319),
+             Integer("y", "Vertical pixel. Omit to leave the head alone.", 0, 239) with { Optional = true }],
+            (b, a, ct) => b.TurnToPixel(a.UInt("imageId"), a.Int("x"), a.OptionalInt("y"), ct)),
         new("head", "Set the head angle in radians. Success: completed with engineResult=0. Failure: isError, a nonzero engineResult, not-admitted or owner-retired; read detail, why and during.", [Number("radians", "Head angle in radians.")],
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiHeadAngleAsync(a.Number("radians"), ct))),
         new("lift", "Set lift height in millimetres. Success: completed with engineResult=0. Failure: isError, a nonzero engineResult, not-admitted or owner-retired; read detail, why and during.", [Number("heightMm", "Lift height in millimetres.")],
@@ -75,7 +79,7 @@ public sealed partial class CozmoBridge : IDisposable
                 a.UInt("loops"), a.Flag("useSafeLiftMotion"), a.Flag("ignoreBodyTrack"), a.Flag("ignoreHeadTrack"), a.Flag("ignoreLiftTrack"), ct))),
         new("say-text", "Say English text in Cozmo's voice and wait for the native action. Success: engineResult=0. Failure: nonzero engineResult, not-admitted, owner-retired or an unavailable audio path; inspect detail, why and during. Completion alone does not establish what was heard.", [Text("text", "English text to say.")],
             (b, a, ct) => b.SayText(a.Text("text"), ct)),
-        new("pickup", "Pick up a cube by world object ID, optionally driving to it. Success: native engineResult=0; check fresh isCarrying/carriedObjectId. Failure: nonzero engineResult, not-admitted or owner-retired; inspect why and during, including reaction interruptions.", [WorldObjectId, Boolean("driveToObject", "Drive to the cube before pickup.", true)],
+        new("pickup", "Use when a cube is registered and reachable. Not for distant or unregistered cubes; steer closer first. Pick up a cube by world object ID, optionally driving to it. Success: native engineResult=0; check fresh isCarrying/carriedObjectId. Failure: nonzero engineResult, not-admitted or owner-retired; inspect why and during, including reaction interruptions.", [WorldObjectId, Boolean("driveToObject", "Drive to the cube before pickup.", true)],
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiPickupCubeAsync(a.UInt("objectId"), a.Flag("driveToObject"), ct))),
         new("put-down", "Place the carried object on the ground. Success: native engineResult=0; check fresh carrying state. Failure: nonzero engineResult or an error result; inspect why and during for the actual outcome.", NoArguments,
             (b, _, ct) => b.PutDown(ct)),
@@ -92,17 +96,17 @@ public sealed partial class CozmoBridge : IDisposable
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiGotoPoseAsync(a.Number("xMm"), a.Number("yMm"), a.Number("angleRadians"), ct))),
         new("drive-off-charger", "Wake Cozmo on the charger and request one native DriveOffCharger run. Requires C2:charger-drive-off. Success: submitted confirms the request. Watch behavior and charger state for completion. Failure: not-admitted when disabled, off platform or blocked by another reaction.", [],
             (b, a, ct) => b.DriveOffCharger(ct)),
-        new("explore", "Scan and drive short planned legs to map the nearby area. Success: report includes the stopping reason, completed legs and observed charger, cube, face and new hazard information. Failure: detail explains a blocked, interrupted or failed stage. Cancel the MCP request to stop.",
+        new("explore", "Use when neither you nor Cozmo can see the target. Not for approaching a target already visible in the camera. Scan and drive short planned legs to map the nearby area. Success: report includes the stopping reason, completed legs and observed charger, cube, face and new hazard information. Failure: detail explains a blocked, interrupted or failed stage. Cancel the MCP request to stop.",
             [Integer("maxSeconds", "Time limit including all scans and drives.", 1, 120, 30)],
             (b, a, ct) => b.Explore(a.Int("maxSeconds"), ct)),
-        new("go-home", "Return to the remembered charger, scanning in place to rejoin its map when needed. Requires C2:go-home. Success: already on charger or native mount completed with engineResult=0. Failure: inspect detail and report.stages for a failed search, approach or mount.", [],
+        new("go-home", "Use when neither you nor Cozmo can see the charger and a remembered location may help. Not for a charger visible to you but unregistered; steer closer first. Return to the remembered charger, scanning in place to rejoin its map when needed. Requires C2:go-home. Success: already on charger, native mount completed with engineResult=0, or fresh F0 contacts verified after a native refusal. Failure: inspect detail and report.stages for a failed search, approach or mount.", [],
             (b, _, ct) => b.GoHome(ct)),
-        new("mount-charger", "Drive to a located charger world ID and mount it. Line up square: the recorded final check used about 7.5 degrees yaw-error tolerance and 21 mm Y-offset tolerance; geometry-dependent live bounds appear in why when captured. Success: native engineResult=0; check fresh isOnCharger/isCharging. Failure: native failure, not-admitted or owner-retired; read why and during. See cozmo-guide for sources and axes.",
+        new("mount-charger", "Use when the charger is registered and reachable. Not for a distant unregistered charger; steer closer first. Do not retry more than once without repositioning him. Drive to a located charger world ID and mount it. Line up square: the recorded final check used about 7.5 degrees yaw-error tolerance and 21 mm Y-offset tolerance; geometry-dependent live bounds appear in why when captured. Success: check fresh isOnCharger/isCharging. A confirmed C2 mount can preserve a failed native engineResult when later F0 contacts verify docking. Failure: native failure, not-admitted or owner-retired; read why and during. See cozmo-guide for sources and axes.",
             [Integer("chargerId", "Engine world ID of the located charger.", 0, int.MaxValue)],
-            (b, a, ct) => FromAction(b.Robot.Motion.QueueAiMountChargerAsync(a.UInt("chargerId"), ct))),
-        new("search-for-face", "Find a fresh face in the current origin. Success: confirmed with the observed faceId. Failure: detail gives the native scan or observation failure.", [],
+            (b, a, ct) => b.MountWithReport(a.UInt("chargerId"), ct)),
+        new("search-for-face", "Use when neither of you sees a face. Not for a person visible to you but unregistered; steer closer first. Find a fresh face in the current origin. Success: confirmed with the observed faceId. Failure: detail gives the native scan or observation failure.", [],
             (b, _, ct) => b.FaceRequest(FaceRequestKind.Search, ct)),
-        new("come-here", "Find a fresh face and request native DriveToFace. Success: submitted means the approach was requested. Watch behavior and action events. Failure: detail explains search or admission failure.", [],
+        new("come-here", "Use when a face is registered or needs a native search. Not for a visible but unregistered person; steer closer first. Find a fresh face and request native DriveToFace. Success: submitted means the approach was requested. Watch behavior and action events. Failure: detail explains search or admission failure.", [],
             (b, _, ct) => b.FaceRequest(FaceRequestKind.ComeHere, ct)),
         new("face-directed-response", "Find a fresh face, turn toward it and play the shipped all-good response. Success: completed with engineResult=0. Failure: detail identifies the search, turn or animation outcome.", [],
             (b, _, ct) => b.FaceRequest(FaceRequestKind.Respond, ct)),
@@ -190,13 +194,32 @@ public sealed partial class CozmoBridge : IDisposable
         }
 
         long callStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
-        long startCursor = CurrentEventCursor();
+        var intent = BeginIntent(command, parsed);
+        long startCursor = intent.Cursor;
         object? previousCaller = ActionRunner.CallerContext.Value;
         ActionRunner.CallerContext.Value = eventCaller;
         try
         {
             using var capture = new ActionWhyCapture(this);
-            var (result, admissionWait) = await ExecuteWithAdmissionWait(entry, parsed, capture, cancellationToken).ConfigureAwait(false);
+            var operation = ExecuteWithAdmissionWait(entry, parsed, capture, cancellationToken);
+            await Task.WhenAny(operation, intent.Closed.Task).ConfigureAwait(false);
+            if (!operation.IsCompleted)
+            {
+                // Loss of evidence closes the receipt. The native owner retains its action.
+                // Observe a possible late fault without replaying or cancelling physical work.
+                _ = operation.ContinueWith(t => _ = t.Exception, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                string reason = await intent.Closed.Task.ConfigureAwait(false);
+                var unknown = new CommandResult("unknown", null, null, null, reason);
+                lock (eventGate)
+                {
+                    var closed = JsonSerializer.SerializeToNode(unknown, Json)!.AsObject();
+                    closed["outcome"] = DescribeOutcome(intent, unknown, closed);
+                    if (!disposed) AttachDuring(closed, startCursor, parsed.Text("duringDetail") == "full", null);
+                    return JsonSerializer.SerializeToElement(closed, Json);
+                }
+            }
+            var (result, admissionWait) = await operation.ConfigureAwait(false);
             if (command is "roll" or "turn-to-cube" && result.OwnedCompletionTag is { } interactionTag)
                 await WaitForOwnedCompletion(startCursor, interactionTag).ConfigureAwait(false);
             var response = System.Text.Json.JsonSerializer.SerializeToNode(result, Json)!.AsObject();
@@ -214,17 +237,29 @@ public sealed partial class CozmoBridge : IDisposable
                 response["truncatedByRobot"] = issues.Length != 0;
                 response["playbackIssues"] = JsonSerializer.SerializeToNode(issues, Json);
             }
-            if (result.Admitted == false || result.EngineResult is > 0 || result.Status is "owner-retired" or "no-report" ||
+            if (result.Admitted == false || (result.EngineResult is > 0 && result.Status != "confirmed") || result.Status is "owner-retired" or "no-report" ||
                 response["truncatedByRobot"]?.GetValue<bool>() == true)
                 response["why"] = capture.Describe(result, response["truncatedByRobot"]?.GetValue<bool>() == true);
-            AttachDuring(response, startCursor, parsed.Text("duringDetail") == "full", result.OwnedCompletionTag);
+            if (response.ContainsKey("why") && command is ("go-home" or "mount-charger" or "come-here" or "search-for-face" or "explore"))
+                response["help"] = JsonSerializer.SerializeToNode(FailureHelp(command, parsed), Json);
+            var poseAfter = OutcomePose(command);
+            lock (eventGate)
+            {
+                response["outcome"] = DescribeOutcome(intent, result, response, poseAfter: poseAfter);
+                if (!disposed) AttachDuring(response, startCursor, parsed.Text("duringDetail") == "full", result.OwnedCompletionTag);
+            }
             return JsonSerializer.SerializeToElement(response, Json);
         }
         catch (InvalidOperationException error) when (error.Message.StartsWith("MISSING:", StringComparison.Ordinal))
         {
             return Error("unavailable", error.Message);
         }
-        finally { ActionRunner.CallerContext.Value = previousCaller; }
+        finally
+        {
+            lock (eventGate) pendingIntents.Remove(intent);
+            activeIntent.Value = null;
+            ActionRunner.CallerContext.Value = previousCaller;
+        }
     }
 
     private static JsonElement Error(string code, string message) =>

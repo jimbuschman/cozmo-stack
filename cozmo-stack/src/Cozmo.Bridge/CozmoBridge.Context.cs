@@ -1,0 +1,144 @@
+using System.Text;
+using System.Text.Json;
+
+namespace Cozmo.Bridge;
+
+public sealed partial class CozmoBridge
+{
+    public const int ContextByteLimit = 8192;
+    private long contextSessionStart;
+    private sealed record ContextSighting(string Kind, long Id, DateTimeOffset? TimestampUtc, uint? RobotTimestamp,
+        double? AgeMs, bool Stale, bool? InCurrentMap, double? XMm, double? YMm);
+    private sealed record ContextEvent(string Type, string? Subject, string? Detail, int Count,
+        DateTimeOffset FirstTimestampUtc, DateTimeOffset TimestampUtc, long FirstCursor, long Cursor);
+
+    public JsonElement GetContext(long since = 0)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(since);
+        using var owner = Robot.Engine.EnterSynchronousOwner();
+        var state = GetState();
+        lock (eventGate)
+        {
+            var now = timeProvider.GetUtcNow();
+            var pose = state.GetProperty("pose");
+            uint? origin = UIntField(pose, "originId");
+            uint? clock = UIntField(state.GetProperty("physical"), "robotTimestamp");
+            double? ClockAge(uint stamp)
+            {
+                if (clock is not { } latest || latest < stamp) return null;
+                double? readingAge = outcomeState?.Timestamp == latest
+                    ? Math.Max(0, (now - outcomeStateTime).TotalMilliseconds)
+                    : UIntField(pose, "robotTimestamp") == latest ? NumberField(pose, "ageMs") : null;
+                return readingAge + (latest - stamp);
+            }
+            var sightings = new Dictionary<(string, long), ContextSighting>();
+            var lostFaces = new HashSet<long>();
+            var lostObjects = new HashSet<long>();
+            // E2G RobotObservedFace (0x46) and RobotObservedObject (pack 0x007131E2)
+            // carry observation time and origin. A new session can reuse native IDs.
+            foreach (var entry in events.Reverse().Select(e => e.Full))
+            {
+                if (entry.Type == "face-lost") lostFaces.Add(entry.Payload.GetProperty("faceId").GetInt64());
+                if (entry.Type == "face-id-changed") lostFaces.Add(entry.Payload.GetProperty("oldId").GetInt64());
+                if (entry.Type == "object-pose-lost") lostObjects.Add(entry.Payload.GetProperty("objectId").GetInt64());
+                string? kind = entry.Type switch { "face-seen" => "face", "cube-seen" => "cube", "charger-seen" => "charger", _ => null };
+                if (kind is null) continue;
+                var data = entry.Payload;
+                long id = data.GetProperty(kind == "face" ? "faceId" : "objectId").GetInt64();
+                if (sightings.ContainsKey((kind, id))) continue;
+                var point = data.GetProperty("pose");
+                bool sameSession = entry.Cursor > contextSessionStart;
+                bool lost = kind == "face" ? lostFaces.Contains(id) : lostObjects.Contains(id);
+                bool current = !lost && sameSession && origin.HasValue && UIntField(point, "originId") == origin;
+                double age = Math.Max(0, (now - entry.TimestampUtc).TotalMilliseconds);
+                if (sameSession && entry.RobotTimestamp is { } t && ClockAge(t) is { } robotAge)
+                    age = Math.Max(age, robotAge);
+                sightings[(kind, id)] = new(kind, id, now.AddMilliseconds(-age), entry.RobotTimestamp, age,
+                    lost || !sameSession || age > ContextFreshMs, current, current ? NumberField(point, "x") : null,
+                    current ? NumberField(point, "y") : null);
+            }
+            // Retained world observations can predate the event ring (or the bridge).
+            foreach (var (kind, field) in new[] { ("face", "knownFaces"), ("cube", "knownCubes"), ("charger", "knownChargers") })
+            foreach (var item in state.GetProperty(field).EnumerateArray())
+            {
+                if (!item.TryGetProperty(kind == "face" ? "faceId" : "worldObjectId", out var idField) ||
+                    idField.ValueKind != JsonValueKind.Number || !idField.TryGetInt64(out long id) || UIntField(item, "lastObservedTimestamp") is not { } stamp) continue;
+                if (sightings.TryGetValue((kind, id), out var seen) && seen.RobotTimestamp >= stamp) continue;
+                bool current = origin.HasValue && item.TryGetProperty("relative", out var rel) && rel.ValueKind == JsonValueKind.Object;
+                double? age = ClockAge(stamp);
+                sightings[(kind, id)] = new(kind, id, age is { } ms ? now.AddMilliseconds(-ms) : null, stamp, age,
+                    age is null || age > ContextFreshMs, current, null, null);
+            }
+
+            var memory = state.GetProperty("chargerMemory");
+            if (UIntField(memory, "worldObjectId") is { } chargerId && UIntField(memory, "lastObservedTimestamp") is { } observed &&
+                !sightings.ContainsKey(("charger", chargerId)))
+            {
+                bool anchored = memory.GetProperty("anchored").GetBoolean() && origin.HasValue && UIntField(memory, "originId") == origin;
+                double? age = ClockAge(observed);
+                sightings[("charger", chargerId)] = new("charger", chargerId, age is { } ms ? now.AddMilliseconds(-ms) : null,
+                    observed, age, age is null || age > ContextFreshMs, anchored,
+                    anchored ? NumberField(memory, "xMm") : null, anchored ? NumberField(memory, "yMm") : null);
+            }
+
+            var actions = pendingIntents.Select(ticket => (Ticket: ticket, Tag: (uint?)null))
+                .Concat(trackingIntents.Select(item => (Ticket: item.Value, Tag: (uint?)item.Key)))
+                .GroupBy(item => item.Ticket.Id).Select(g => g.OrderByDescending(i => i.Tag.HasValue).First())
+                .OrderByDescending(i => i.Ticket.Started).Select(i => new
+                {
+                    intentId = i.Ticket.Id, actionTag = i.Tag, command = i.Ticket.Command, timestampUtc = i.Ticket.Started,
+                    status = i.Ticket.Closed.Task.IsCompleted ? "unknown" : i.Tag.HasValue ? "admitted" : "pending",
+                }).Take(9).ToArray();
+            var recent = sightings.Values.GroupBy(s => s.Kind)
+                .SelectMany(group => group.OrderBy(s => s.AgeMs ?? double.MaxValue).Take(3)).ToArray();
+            int eventLimit = 32;
+            bool trimmed = false;
+            while (true)
+            {
+                var page = CaptureEventPage(since, eventLimit, null, null, significantOnly: true);
+                var grouped = page.Events.GroupBy(e => (e.Type, Subject: Identify(e.Payload), Detail: EventDetail(e.Payload)))
+                    .Select(g => new ContextEvent(g.Key.Type, g.Key.Subject, g.Key.Detail, g.Count(), g.First().TimestampUtc,
+                        g.Last().TimestampUtc, g.First().Cursor, g.Last().Cursor)).ToArray();
+                var snapshot = JsonSerializer.SerializeToElement(new
+                {
+                    timestampUtc = now, sessionId = outcomeSession, cursor = page.Cursor, page.Gap,
+                    truncated = trimmed || page.Cursor < lastCursor || sightings.Count > recent.Length || actions.Length > 8,
+                    hasMoreEvents = page.Cursor < lastCursor, originId = origin,
+                    current = new { timestampUtc = now, activity = state.GetProperty("activity"), behavior = state.GetProperty("behavior"),
+                        reaction = state.GetProperty("reaction"), needs = state.GetProperty("needs"), connection = state.GetProperty("connection") },
+                    outstanding = actions.Take(8), sightings = recent, events = grouped,
+                }, Json);
+                if (Encoding.UTF8.GetByteCount(snapshot.GetRawText()) <= ContextByteLimit) return snapshot;
+                // Rebuild a shorter prefix so the cursor never skips an undisplayed event.
+                trimmed = true;
+                if (eventLimit > 1) eventLimit /= 2;
+                else if (recent.Length > 0) recent = recent[..^1];
+                else if (actions.Length > 0) actions = actions[..^1];
+                else throw new InvalidOperationException("Context exceeds its fixed response budget.");
+            }
+        }
+    }
+
+    // This is the host context freshness label, independent of native tracking/admission.
+    private const double ContextFreshMs = 3000;
+    private static uint? UIntField(JsonElement data, string name) => data.ValueKind == JsonValueKind.Object &&
+        data.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetUInt32(out var n) ? n : null;
+    private static double? NumberField(JsonElement data, string name) => data.TryGetProperty(name, out var v) &&
+        v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out double n) && double.IsFinite(n) ? n : null;
+    private static string? Identify(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object) return null;
+        if (data.TryGetProperty("completion", out var action)) return Identify(action);
+        foreach (string name in new[] { "faceId", "objectId", "worldObjectId", "factoryId", "tag", "actionTag" })
+            if (data.TryGetProperty(name, out var id) && id.ValueKind == JsonValueKind.Number) return name + "=" + id.GetRawText();
+        return null;
+    }
+    private static string? EventDetail(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object) return null;
+        foreach (string name in new[] { "resultName", "reason", "to", "stage", "behavior", "name" })
+            if (data.TryGetProperty(name, out var val) && val.ValueKind == JsonValueKind.String && val.GetString() is { } text)
+                return text.Length <= 80 ? text : text[..80];
+        return null;
+    }
+}

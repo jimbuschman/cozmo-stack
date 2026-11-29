@@ -122,7 +122,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                             protocolVersion = Versions.Contains(version.GetString(), StringComparer.Ordinal) ? version.GetString() : Versions[0],
                             capabilities = Capabilities(),
                             serverInfo = new { name = "cozmo-mcp", version = "1.0.0" },
-                            instructions = "Read the cozmo-guide resource at cozmo://guide. Check get_state readiness and get_camera_image before acting. " +
+                            instructions = "You are Cozmo's eyes and judgement: he registers the charger only within about 15 cm in the recorded session. If you see a target he has not reported, steer with short turns and drives, look after each step, and hand over to his native action when he registers it. Do not repeatedly fire goal tools or hand the job back to the operator. " +
+                                "Read the cozmo-guide resource at cozmo://guide. Check get_state readiness and get_camera_image before acting. " +
                                 "Use world object IDs, inspect during/why and animation truncatedByRobot, and wait with read_events since/waitMs. Tracking can remain pending until cancelled." +
                                 (channel ? " Cozmo channel notifications contain significant bridge events in cursor order." : ""),
                         };
@@ -202,6 +203,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         });
         return catalogue.Concat(
         [
+            Tool("get_context", "Read the start-of-turn snapshot. Success: at most 8192 UTF-8 bytes of structured state, open actions, recent sightings and grouped significant events. Resume with cursor. Failure: an invalid cursor sets isError; gap and truncated flag incomplete history.",
+                """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0}},"additionalProperties":false}"""),
             Tool("get_state", "Read timestampUtc, connection (connected/ready/link), pose in the current world origin, batteryVolts, isCarrying/carriedObjectId, isOnCharger/isCharging, activity/highLevelActivity/behavior/reaction, reactionLocks, needs and knownFaces/knownCubes/knownChargers. Success: a latest-state snapshot; cozmo-guide defines fields and units. Failure: disconnected or not-ready flags and null/empty observations mean unavailable data; tool errors set isError. This read does not imply action success.", """{"type":"object","properties":{},"additionalProperties":false}"""),
             Tool("get_map", "Read the current engine memory map around the robot. Regions have native content types and bounds in world and robot-relative millimeters. Defaults to a 500 mm radius and 64 regions. Success: a read-only map snapshot. Set render to include a world-aligned PNG with the robot and located objects; with C2:map-image it is 384 px and adds faces, remembered hazards, a scale bar, axes and faded panels for unanchored map layers, explained in image. Failure: available=false means the current pose or map is unavailable; invalid arguments set isError.",
                 """{"type":"object","properties":{"radiusMm":{"type":"number","minimum":50,"maximum":2000,"default":500},"limit":{"type":"integer","minimum":1,"maximum":128,"default":64},"render":{"type":"boolean","default":false}},"additionalProperties":false}"""),
@@ -230,6 +233,14 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
             JsonElement result;
             switch (tool)
             {
+                case "get_context":
+                    if (args.EnumerateObject().Any(key => key.Name != "since")) throw new ArgumentException("Unknown get_context argument.");
+                    long contextSince = 0;
+                    if (args.TryGetProperty("since", out var resume) &&
+                        (resume.ValueKind != JsonValueKind.Number || !resume.TryGetInt64(out contextSince) || contextSince < 0))
+                        throw new ArgumentException("since must be a nonnegative integer.");
+                    result = bridge.GetContext(contextSince);
+                    break;
                 case "get_camera_image":
                     if (args.EnumerateObject().Any(key => key.Name != "annotate"))
                         throw new ArgumentException("get_camera_image accepts only 'annotate'.");
@@ -326,8 +337,10 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
             bool failed = result.TryGetProperty("truncatedByRobot", out var truncated) && truncated.ValueKind == JsonValueKind.True ||
                 result.TryGetProperty("error", out _) ||
                 result.TryGetProperty("admitted", out var admitted) && admitted.ValueKind == JsonValueKind.False ||
-                result.TryGetProperty("status", out var status) && status.GetString() is "no-report" or "owner-retired" ||
-                result.TryGetProperty("engineResult", out var code) && code.ValueKind == JsonValueKind.Number && code.GetUInt32() != 0;
+                result.TryGetProperty("status", out var status) && status.GetString() is "no-report" or "owner-retired" or "unknown" ||
+                result.TryGetProperty("engineResult", out var code) && code.ValueKind == JsonValueKind.Number && code.GetUInt32() != 0 &&
+                    !(tool is ("mount-charger" or "go-home") && status.GetString() == "confirmed" &&
+                      result.GetProperty("outcome").GetProperty("physical").GetProperty("status").GetString() == "verified");
             return ToolResult(result, failed);
         }
         catch (ArgumentException error) { return ToolResult(JsonSerializer.SerializeToElement(new { error = error.Message }), true); }

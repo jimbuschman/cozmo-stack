@@ -17,10 +17,10 @@ public sealed partial class CozmoBridge
         "face-recognised", "face-seen", "cube-seen", "charger-seen", "object-seen", "object-pose-lost",
         "cube-tapped", "cube-moved", "off-treads-changed", "cliff-detected", "unexpected-movement",
         "reaction-changed", "behavior-request-not-runnable", "hiccups-started", "action-completed", "going-to-sleep", "sleep-cancelled", "robot-disconnected",
-        "low-battery", "on-charger", "off-charger", "link-lost", "link-still-lost", "reconnected",
+        "low-battery", "on-charger", "off-charger", "link-lost", "link-still-lost", "reconnected", "go-home-stage", "explore-leg",
     };
 
-    private readonly object eventCaller = new();
+    private volatile object eventCaller = new();
     private readonly TimeProvider timeProvider;
     private readonly HashSet<string> significantTypes;
     private readonly HashSet<int> locatedFaces = [];
@@ -57,6 +57,8 @@ public sealed partial class CozmoBridge
         bool low = !contacts && float.IsFinite(state.BatteryVoltage) && state.BatteryVoltage < 3.5f;
         lock (eventGate)
         {
+            outcomeState = state;
+            outcomeStateTime = timeProvider.GetUtcNow();
             if (contacts != onCharger)
                 Add(contacts ? "on-charger" : "off-charger", new { isOnCharger = contacts }, state.Timestamp);
             onCharger = contacts;

@@ -12,6 +12,83 @@ namespace Cozmo.Protocol.Tests;
 [Collection("SteppedBehavior missing-report statics")]
 public sealed class BridgeCommandTests
 {
+    [Theory]
+    [InlineData("go-home", "{}")]
+    [InlineData("explore", "{}")]
+    [InlineData("come-here", "{}")]
+    [InlineData("search-for-face", "{}")]
+    [InlineData("mount-charger", """{"chargerId":31}""")]
+    public async Task FailedNavigationWithoutAnObservationOffersACameraStep(string command, string json)
+    {
+        using var robot = CozmoRobot.CreateOffline();
+        using var bridge = new CozmoBridge(robot);
+        var result = await Invoke(bridge, command, json);
+        var help = result.GetProperty("help");
+        foreach (string field in new[] { "anchored", "distanceMm", "bearingDeg", "ageMs" })
+            Assert.Equal(JsonValueKind.Null, help.GetProperty(field).ValueKind);
+        Assert.Contains("get_camera_image", help.GetProperty("next").GetString());
+    }
+
+    [Fact]
+    public async Task UnreturnedImageCannotQueueATurn()
+    {
+        using var f = new Fixture();
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        var result = await Invoke(bridge, "turn-toward-image-point", """{"imageId":9,"x":90}""");
+        Assert.False(result.GetProperty("admitted").GetBoolean());
+        Assert.Equal("not verified", result.GetProperty("outcome").GetProperty("physical").GetProperty("status").GetString());
+        Assert.Contains("imageId", result.GetProperty("detail").GetString());
+    }
+
+    [Theory]
+    [InlineData("event cursor gap")]
+    [InlineData("bridge session ended")]
+    [InlineData("robot disconnected")]
+    public async Task EvidenceLossClosesPendingReceipts(string reason)
+    {
+        using var f = new Fixture(sourceNvEmpty: true);
+        using var bridge = new CozmoBridge(f.Rig.Robot, eventCapacity: 2);
+        var call = Invoke(bridge, "turn-in-place", """{"angleRadians":1,"speedRadPerSec":1,"accelRadPerSec2":2}""");
+        var runner = Assert.IsType<NativeTurnInPlaceRunner>(f.Robot.ActionList.GetCurrentAction());
+        if (reason == "bridge session ended") bridge.Dispose();
+        else if (reason == "robot disconnected") bridge.ReportLinkRecovery("link-lost", reason);
+        else
+            for (int i = 0; i < 3; i++) bridge.ReportLinkRecovery("diagnostic", "fixture");
+        var result = await call.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal("unknown", result.GetProperty("status").GetString());
+        var receipt = result.GetProperty("outcome");
+        Assert.Equal(JsonValueKind.Null, receipt.GetProperty("terminalEngineResult").ValueKind);
+        Assert.Equal("unknown", receipt.GetProperty("physical").GetProperty("status").GetString());
+        Assert.Equal(reason, receipt.GetProperty("physical").GetProperty("reason").GetString());
+        Assert.Same(runner, f.Robot.ActionList.GetCurrentAction());
+    }
+
+    [Fact]
+    public async Task PixelTurnUsesTheDeliveredImagesCalibrationAndRejectsSupersededImage()
+    {
+        using var f = new Fixture(sourceNvEmpty: true);
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        f.Motors();
+        f.Image(101, cube: true);
+        Assert.Equal(101u, bridge.GetCameraImage().Metadata.GetProperty("imageId").GetUInt32());
+        f.Motors();
+        f.Image(102, cube: true);
+        Assert.Equal(102u, bridge.GetCameraImage().Metadata.GetProperty("imageId").GetUInt32());
+        var stale = await Invoke(bridge, "turn-toward-image-point", """{"imageId":101,"x":200}""");
+        Assert.False(stale.GetProperty("admitted").GetBoolean());
+        var turn = Invoke(bridge, "turn-toward-image-point", """{"imageId":102,"x":200,"y":90}""");
+        var runner = Assert.IsType<NativeTurnInPlaceRunner>(f.Robot.ActionList.GetCurrentAction());
+        Assert.True(runner.Parameters.IsAbsolute);
+        Assert.Equal(-Math.Atan2(40, 290), runner.Parameters.Angle0x88, 4);
+        f.Robot.ActionList.Cancel(runner.Tag);
+        f.Rig.Tick();
+        var result = await turn.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(result.GetProperty("admitted").GetBoolean(), result.ToString());
+        var angles = result.GetProperty("report");
+        Assert.Equal(-Math.Atan2(40, 290), angles.GetProperty("bodyRadians").GetDouble(), 4);
+        Assert.Equal(-0.15 + Math.Atan2(30, 291), angles.GetProperty("headRadians").GetDouble(), 4);
+    }
+
     // 0x005404F2/0x00540506 -> 0x006415C4..0x0064169A: requested tracks in
     // bit order, nonempty trees only, debug[key] in key order, and three trailing spaces.
     [Theory]
@@ -72,10 +149,19 @@ public sealed class BridgeCommandTests
         var result = Invoke(bridge, "go-home", "{}");
         if (!enabled)
         {
-            Assert.Contains("disabled", (await result).GetProperty("detail").GetString());
+            var declined = await result;
+            Assert.Contains("disabled", declined.GetProperty("detail").GetString());
+            var help = declined.GetProperty("help");
+            Assert.True(help.GetProperty("anchored").GetBoolean());
+            Assert.InRange(help.GetProperty("distanceMm").GetDouble(), 140, 220);
+            Assert.InRange(help.GetProperty("bearingDeg").GetDouble(), -10, 10);
+            Assert.True(help.GetProperty("ageMs").TryGetUInt32(out _));
             return;
         }
         Assert.Contains(f.Rig.Log, line => line.Contains("C2:go-home: driving to remembered charger viewing pose"));
+        var stages = bridge.ReadEvents().GetProperty("events").EnumerateArray().Where(e => e.GetProperty("type").GetString() == "go-home-stage").ToArray();
+        Assert.Contains(stages, e => e.GetProperty("payload").GetProperty("stage").GetString() == "driving to remembered charger viewing pose");
+        Assert.False(result.IsCompleted);
         var runner = Assert.IsAssignableFrom<ActionRunner>(f.Robot.ActionList.GetCurrentAction());
         f.Robot.ActionList.Cancel(runner.Tag);
         f.Rig.Tick();
@@ -84,7 +170,7 @@ public sealed class BridgeCommandTests
     }
 
     [Fact]
-    public async Task GoHomeWithAnUnanchoredChargerRequestsLookAroundBeforeAnyDrive()
+    public async Task GoHomeWithAnUnanchoredChargerRequestsLowHeadScanBeforeAnyDrive()
     {
         using var f = new Fixture(sourceNvEmpty: true, engineOptions: new CozmoEngineOptions {
             ResourcesPath = PickupPyramidNativeExecutionTests.Resources(), BlockPoolPath = "",
@@ -100,9 +186,10 @@ public sealed class BridgeCommandTests
         Assert.Null(CozmoBridge.GoHomeGoal(f.Robot));
         using var cancel = new CancellationTokenSource();
         var pending = Invoke(bridge, "go-home", "{}", cancel.Token);
-        Assert.Contains(f.Rig.Log, line => line.Contains("C2:go-home: looking around in place"));
+        Assert.Contains(f.Rig.Log, line => line.Contains("C2:go-home: looking around in place with head down"));
         Assert.DoesNotContain(f.Rig.Log, line => line.Contains("C2:go-home: driving to remembered"));
         cancel.Cancel();
+        f.Rig.Tick();
         try { await pending.WaitAsync(TimeSpan.FromSeconds(3)); }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
     }
@@ -118,8 +205,51 @@ public sealed class BridgeCommandTests
         var result = await task.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Equal(0u, result.GetProperty("engineResult").GetUInt32());
         Assert.False(result.GetProperty("report").GetProperty("facePoseAvailable").GetBoolean());
+        var outcome = result.GetProperty("outcome");
+        Assert.True(outcome.GetProperty("submitted").GetBoolean());
+        Assert.True(outcome.GetProperty("admitted").GetBoolean());
+        Assert.Equal(0u, outcome.GetProperty("terminalEngineResult").GetUInt32());
+        Assert.Equal("not verified", outcome.GetProperty("physical").GetProperty("status").GetString());
+        Assert.Contains("no target face pose", outcome.GetProperty("physical").GetProperty("reason").GetString());
         Assert.Contains("no turn target was available", result.GetProperty("detail").GetString());
         Assert.DoesNotContain(f.Rig.SentSince(mark), message => message is Cozmo.Protocol.SetHeadAngle or Cozmo.Protocol.SetBodyAngle);
+    }
+
+    [Fact]
+    public async Task SessionSevenFaceTurnWithNoObservationKeepsTheNativeResult()
+    {
+        string? bundle = Environment.GetEnvironmentVariable("COZMO_SESSION7_CLIFF_BUNDLE");
+        if (string.IsNullOrEmpty(bundle)) return;
+        var log = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(bundle))!,
+            "20261126-095137-LLM-SESSION", "events.jsonl");
+        int? missingFace = null;
+        uint? recordedResult = null;
+        foreach (string line in File.ReadLines(log))
+        {
+            using var document = JsonDocument.Parse(line);
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("result", out var result) ||
+                result.ValueKind != JsonValueKind.Object ||
+                !result.TryGetProperty("structuredContent", out var data) || data.ValueKind != JsonValueKind.Object) continue;
+            if (data.TryGetProperty("knownFaces", out var faces))
+                foreach (var face in faces.EnumerateArray())
+                    if (face.GetProperty("lastObservedTimestamp").ValueKind == JsonValueKind.Null)
+                        missingFace = face.GetProperty("faceId").GetInt32();
+            if (data.TryGetProperty("events", out var events))
+                foreach (var entry in events.EnumerateArray())
+                    if (entry.GetProperty("type").GetString() == "action-completed" &&
+                        entry.GetProperty("payload").GetProperty("completion") is var completion &&
+                        completion.GetProperty("actionType").GetInt32() == 41)
+                        recordedResult = completion.GetProperty("result").GetUInt32();
+        }
+        Assert.Equal(1, missingFace);
+        Assert.Equal(0u, recordedResult);
+        using var f = new Fixture(sourceNvEmpty: true);
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        var turn = bridge.ExecuteAsync("turn-to-face", JsonSerializer.SerializeToElement(new { faceId = missingFace, maximumTurnRadians = MathF.PI }));
+        f.Rig.Tick();
+        var reply = await turn.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(recordedResult, reply.GetProperty("engineResult").GetUInt32());
+        Assert.Equal("not verified", reply.GetProperty("outcome").GetProperty("physical").GetProperty("status").GetString());
     }
 
     [Theory]
@@ -350,7 +480,7 @@ public sealed class BridgeCommandTests
         var entries = bridge.GetCommandCatalogue().EnumerateArray().ToArray();
         Assert.Equal(new[]
         {
-            "head", "lift", "drive-straight", "turn-in-place", "turn-to-face", "turn-to-cube", "track-face",
+            "turn-toward-image-point", "head", "lift", "drive-straight", "turn-in-place", "turn-to-face", "turn-to-cube", "track-face",
             "animation", "say-text", "pickup", "put-down", "roll", "stack", "flip", "wheelie", "go-to-pose",
             "drive-off-charger", "explore", "go-home", "mount-charger", "search-for-face", "come-here", "face-directed-response", "teach-face", "enroll-face", "rename-face", "erase-face", "set_camera_color", "set-headlight",
             "set-backpack-lights", "set-cube-lights", "lock-reactions", "unlock-reactions", "cancel-action", "request-behavior", "request-spark", "play-arbitrary-anim", "freeplay", "wake", "set_needs_mode", "set_needs",
@@ -363,7 +493,7 @@ public sealed class BridgeCommandTests
             foreach (var name in schema.GetProperty("required").EnumerateArray())
                 Assert.True(schema.GetProperty("properties").TryGetProperty(name.GetString()!, out _));
         });
-        var animation = entries[7].GetProperty("argumentsSchema").GetProperty("properties");
+        var animation = entries.Single(e => e.GetProperty("name").GetString() == "animation").GetProperty("argumentsSchema").GetProperty("properties");
         Assert.Contains(animation.GetProperty("trigger").GetProperty("enum").EnumerateArray(), name => name.GetString() == "CodeLabHappy");
         Assert.Equal(1, animation.GetProperty("loops").GetProperty("default").GetInt32());
     }

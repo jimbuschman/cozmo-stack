@@ -1,5 +1,20 @@
 # Cozmo operating guide
 
+## Working together
+
+Call `get_context` at the start of each turn. Pass the previous cursor to read new significant events, and check gap, truncated and sighting ages before relying on old positions.
+
+Look with `get_camera_image` first. You can often recognize a charger, cube or person before Cozmo reports one.
+In the November 20 run he first registered the charger at about 15 cm and saw cubes farther away [dock-arrival].
+His map records detected markers and cliffs. Remember landmarks and check each new view for desk edges and clutter [map-content].
+
+If you see the target, use `turn-toward-image-point` with the returned imageId and pixel x (optionally y).
+Take a short drive along a clear path and look again after each step. Once a charger-seen, cube-seen or face-seen
+event identifies the target, hand over to `mount-charger`, `pickup` or `turn-to-face`.
+His marker-based docking, pickup, face turns and reactions handle the close-range work.
+Use `go-home` or `explore` to search when neither of you can see the target.
+While steering, turn Freeplay off or hold a named reaction lock (never cliff protection); restore control after handover. Freeplay can re-enable after drive-off-charger/wake.
+
 ## Working with him
 
 - Read `get_state` and check `connection.connected` and `connection.ready` before an action. `pose` gives x, y and z in millimeters, heading in radians, the current `originId` and `poseFrameId`, and the object Cozmo is localized to when one is known. `robotTimestamp` and `ageMs` describe the last odometry estimate applied in that frame. They can be null after a frame change until fresh odometry arrives.
@@ -8,6 +23,7 @@
 - Look with `get_camera_image` before moving or manipulating an object. `annotate` adds matching face/object boxes. This reads the existing camera stream; it does not enable a different vision mode. With `annotate`, the returned image can be older than the newest received frame. Empty boxes mean there were no matching reports for the returned image.
 - Use the current `worldObjectId` from `knownCubes` or `knownChargers` for object actions. `factoryId` and `radioObjectId` identify different things. Face actions use the signed `faceId` from state/events; follow `face-id-changed` updates.
 - Read the entire action result, including `detail`, `report`, `during` and any `why`. Then check fresh state or camera observations for the physical result.
+- Read `outcome` for the submitted intent, admission, terminal engine result and physical observation. A native success can leave the physical outcome unverified. Evidence includes its source and age when available. A track-face receipt and its terminal action-completed event share an intentId. A lost link, closed session or gap in event history makes the outcome unknown. Look again before deciding whether to send a new command.
 - While a call is pending, other state, camera and event calls remain available. Use `read_events` with the last returned `cursor` as `since`. Set `waitMs` up to 30000 to wait for matching events. Set `significantOnly: true` to wait for events marked significant in the selected view. Choose `types` to include or `excludeTypes` to exclude named event types. `limit` counts matching events before compaction and defaults to 100. Reuse the new cursor even if a page has fewer than 100 events. An empty page after waiting is a timeout. `gap=true` means older events were evicted [senses].
 - Use `request-behavior` with a shipped BehaviorID (e.g. `VC_SearchForFace`, `VC_ComeHere`, `VC_HowAreYouDoing_AllGood`, `Hiking_LookInPlace360`, `SparksLookInPlace`, `EarnedSparks`). It submits one native Selection run; the engine decides readiness, reactions and whether it runs. Watch behavior-change events, not the submitted reply. If the native selection gate declines it, `behavior-request-not-runnable` reports the readiness reason; the request stays selected and may run when the condition changes. If Freeplay was enabled, the activity returns after that run is spent.
 - `request-spark` takes the exact shipped Spark name: BuildPyramid, CozmoSings, FireTruckAlarm, FistBump, SparksGatherCubes, KnockOverThreeCubeStack, PeekABoo, PickupCube, PopAWheelieAction, PounceOnMotionAction, RollCube, StackTwoCubes, TrackLaser, Workout. Count cancels. It enables Freeplay if needed and gives the raw requested Spark to the engine; admission is not a claim that it ran.
@@ -31,7 +47,7 @@ The MCP executable enables the named C2 host extensions by default. Start with `
 - `C2:link-reconnect` keeps this MCP session open after a Wi-Fi receive timeout. Watch for `link-lost`, `link-still-lost` (once per minute) and `reconnected`. Failed readiness gates retry after 5 seconds until the session ends. Outstanding actions, the live map origin, and face IDs expire. After reconnection read fresh state before issuing a command. Disabled with `--baseline`.
 - `C2:face-requests` uses face poses observed in the current origin within two seconds. `search-for-face` scans when only stale faces remain. `come-here` finds a fresh face and submits the native approach. `face-directed-response` turns to the fresh face and plays the shipped all-good response. Inspect the returned face ID and outcome. Disabled with `--baseline`.
 - `C2:map-explore` enables `explore`. It looks around in place and requests up to three short planned legs, preferring unknown ground and avoiding mapped hazards. Set `maxSeconds` (1â€“120, default 30), or cancel the MCP request to stop early. A cliff or pickup ends the command. The report lists the stopping reason, completed legs, observed charger, cube and face IDs, and newly remembered hazards. Disabled with `--baseline`.
-- `go-home` uses charger memory, rejoins a remembered map by looking around in place, approaches the viewing pose, then mounts using a live charger ID. Read `report.stages` and check fresh charger contact. Disabled with `--baseline`.
+- `go-home` uses charger memory, rejoins a remembered map by looking around in place, approaches the viewing pose, then mounts using a live charger ID. Read `report.stages` and check fresh charger contact. Disabled with `--baseline`. It searches low with bounded in-place turns; after a NOT_ON_CHARGER result it waits 500 ms for contacts before retrying. Native result remains separate from observed contacts. A planner refusal includes native cells and remembered hazard context.
 - `C2:charger-drive-off`: use `drive-off-charger` while Cozmo is on the platform, including during ReactToOnCharger. It cancels pending charger sleep and requests one shipped drive-off behavior. Watch behavior events and charger state to confirm departure. Use `mount-charger` with a located charger ID for the return trip. Disabled with `--baseline`.
 - `C2:charger-dock`: `mount-charger` requires three distinct sightings of the requested live charger, current-origin fused flat pose, heading confidence >= 0.95, a sighting within 2 seconds and square-on alignment within 7.5 degrees. If needed it approaches the native pre-dock viewing pose and waits up to 5 seconds for a fresh sighting. It retries a failed native mount up to twice, re-observing before each retry. The UnexpectedMovement reaction alone is locked through docking; cliff protection is never disabled by this extension. A refusal or failed attempt provides a reason. Use the current ID from knownChargers.
 

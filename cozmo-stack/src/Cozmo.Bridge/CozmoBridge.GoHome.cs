@@ -1,4 +1,5 @@
 using Cozmo.Protocol;
+using Cozmo.Robot.Manipulation;
 using Cozmo.Robot;
 using Cozmo.Robot.Vision;
 
@@ -21,6 +22,51 @@ public sealed partial class CozmoBridge
         return null;
     }
 
+    // Host diagnostic: capture the native map cells and C2 overlay separately
+    // rather than changing collision semantics (native ray 0x0068176E).
+    private static bool PlannerRefused(CommandResult result)=>result.EngineResult==0x03000013u ||
+        result.Detail?.Contains("03000013",StringComparison.Ordinal)==true;
+
+    private object PlannerContext(EngineRobot owner,RoomPose? goal)
+    {
+        using var read=Robot.Engine.EnterSynchronousOwner();
+        using var poses=Robot.LocalizationWorld.EnterPoseMutation();
+        var pose=ReadWorldPose();
+        var map=Robot.LocalizationWorld.Maps.Current;
+        if(!ReferenceEquals(owner,Robot.Engine.Robot)||pose is null||map is null)return new { available=false };
+        var points=new List<(string label,double x,double y)>{("start",pose.XMm,pose.YMm)};
+        if(goal is { } g)points.Add(("requested approach",g.XMm,g.YMm));
+        if(GoHomeGoal(owner) is { } charger)
+        {
+            using var flat=new Pose3d(Mat3.AboutZ(charger.HeadingRad),new Vec3(charger.XMm,charger.YMm,0));
+            using var pre=ChargerGeometry.PreDockPose(flat);
+            points.Add(("pre-dock",pre.Translation.X,pre.Translation.Y));
+        }
+        var hazards=owner.Engine.RoomMap.Hazards(owner);
+        uint? stamp=owner.StoredState?.Timestamp;
+        return new { available=true,origin=pose.OriginId, points=points.Select(point=>new {
+            point.label,point.x,point.y,
+            nativeCells=map.Tree.CaptureTimedCells(point.x,point.y,100).Select(c=>new { type=c.Type.ToString(),bounds=Bounds(c.Bounds),lastTimestamp=c.Last,ageMs=stamp.HasValue?(uint?)unchecked(stamp.Value-c.Last):null }).ToArray(),
+            rememberedHazards=hazards.Where(h=>h.CurrentPolygon is { } polygon && polygon.Any(v=>Math.Abs(v.X-point.x)<=100 && Math.Abs(v.Y-point.y)<=100)).ToArray()
+        }).ToArray() };
+    }
+
+    private sealed record DockReport(uint? ViewingEngineResult, object? PlannerContext, uint? ContactTimestamp);
+
+    private async Task<CommandResult> MountWithReport(uint id, CancellationToken token)
+    {
+        var owner = Robot.Engine.Robot;
+        var action = await Robot.Motion.QueueAiMountChargerAsync(id, token).ConfigureAwait(false);
+        var result = CommandResult.Action(action.Admitted, action.EngineResult, action.Detail, action.OwnerRetired)
+            with { OwnedCompletionTag = action.PublishedCompletionTag };
+        var failed = action.DockViewingFailure;
+        if (failed is null && action.ConfirmedDockContactTimestamp is null) return result;
+        object? context = failed is { Result: 0x03000013 } view && owner?.CurrentOriginId == view.Origin
+            ? PlannerContext(owner, view.Goal) : null;
+        return result with { Status = action.ConfirmedDockContactTimestamp.HasValue ? "confirmed" : result.Status,
+            Report = new DockReport(failed?.Result, context, action.ConfirmedDockContactTimestamp) };
+    }
+
     private async Task<CommandResult> GoHome(CancellationToken token)
     {
         var engine = Robot.Engine;
@@ -28,6 +74,7 @@ public sealed partial class CozmoBridge
         void Stage(string detail)
         {
             stages.Add(detail);
+            Add("go-home-stage", new { stage = detail });
             engine.EmitStackLog(CozmoC2Settings.GoHomeName + ": " + detail);
         }
         CommandResult Fail(string reason)
@@ -44,8 +91,31 @@ public sealed partial class CozmoBridge
             obj.OriginId == owner.CurrentOriginId;
         async Task<string?> Scan(Func<bool> goal)
         {
-            Stage("looking around in place");
-            return await runtime.ScanForC2Goal("Hiking_LookInPlace360", goal, token).ConfigureAwait(false);
+            Stage("looking around in place with head down");
+            // Host search policy: the native charger align compound sets head
+            // zero at 0x0054E1C4..0x0054E270. Use the same native head action,
+            // then eight bounded relative turn steps at native turn defaults.
+            var lowered=await FromAction(Robot.Motion.QueueAiHeadAngleAsync(0,token)).ConfigureAwait(false);
+            if(lowered.EngineResult!=0 || lowered.OwnerRetired==true)return "charger search head move failed: "+lowered.Detail;
+            for(int step=0;step<8;step++)
+            {
+                Task<CommandResult> turn;
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(!Current())return "robot owner retired during charger search";
+                    if(goal())return null;
+                    if(Robot.Sensors.CliffDetectedByEvent || Robot.Sensors.CliffDetectedNow ||
+                        Robot.Sensors.OffTreadsState!=OffTreadsState.OnTreads)return "charger search interrupted by physical state";
+                    Stage($"charger search turn {step+1}/8");
+                    turn=FromAction(Robot.Motion.QueueAiTurnInPlaceAsync(MathF.PI/4,TurnInPlaceAction.DefaultMaxSpeed,
+                        TurnInPlaceAction.DefaultAccel,absolute:false,cancellationToken:token));
+                }
+                var result=await turn.ConfigureAwait(false);
+                if(result.EngineResult!=0 || result.OwnerRetired==true)return "charger search turn failed: "+result.Detail;
+                // Allow the normal camera/vision worker to publish the new view.
+                await Task.Delay(TimeSpan.FromMilliseconds(500),token).ConfigureAwait(false);
+            }
+            using(engine.EnterSynchronousOwner())return Current() && goal()?null:"charger not observed during low-head sweep";
         }
         Stage("locating charger");
         if (!engine.Options.C2.ChargerDock || !engine.Options.C2.ChargerMemory) return Fail("charger dock and memory must be enabled");
@@ -54,6 +124,7 @@ public sealed partial class CozmoBridge
             return Fail(failure);
         Task<CommandResult>? drive = null;
         uint origin;
+        RoomPose? approachGoal=null;
         using (engine.EnterSynchronousOwner())
         {
             token.ThrowIfCancellationRequested();
@@ -64,6 +135,7 @@ public sealed partial class CozmoBridge
                 if (GoHomeGoal(owner) is not { } goal) return Fail("charger map is unanchored");
                 using var flat = new Pose3d(Mat3.AboutZ(goal.HeadingRad), new Vec3(goal.XMm, goal.YMm, 0));
                 using var pre = ChargerGeometry.PreDockPose(flat);
+                approachGoal=new RoomPose(pre.Translation.X,pre.Translation.Y,pre.AngleAroundZ);
                 Stage("driving to remembered charger viewing pose");
                 drive = FromAction(Robot.Motion.QueueAiGotoPoseAsync((float)pre.Translation.X,
                     (float)pre.Translation.Y, (float)pre.AngleAroundZ, token));
@@ -73,7 +145,7 @@ public sealed partial class CozmoBridge
         {
             var result = await drive.ConfigureAwait(false);
             if (result.EngineResult != 0 || result.OwnerRetired == true)
-            { Stage("approach failed: " + result.Detail); return result with { Report = new { stages } }; }
+            { Stage("approach failed: " + result.Detail); return result with { Report = new { stages, plannerContext = PlannerRefused(result) ? PlannerContext(owner,approachGoal) : null } }; }
         }
         Task<string?>? search = null;
         using (engine.EnterSynchronousOwner())
@@ -88,10 +160,13 @@ public sealed partial class CozmoBridge
             token.ThrowIfCancellationRequested();
             if (!Current() || !LiveCharger()) return Fail("live charger unavailable for mounting");
             Stage("approaching and mounting live charger");
-            mount = FromAction(Robot.Motion.QueueAiMountChargerAsync(engine.C2ChargerMemory.Get(owner)!.WorldObjectId, token));
+            mount = MountWithReport(engine.C2ChargerMemory.Get(owner)!.WorldObjectId, token);
         }
         var mounted = await mount.ConfigureAwait(false);
-        Stage(mounted.EngineResult == 0 && mounted.OwnerRetired != true ? "mounted" : "mount failed: " + mounted.Detail);
-        return mounted with { Report = new { stages } };
+        Stage(Robot.Sensors.OnChargerContacts && Current() ? "charger contacts observed" : mounted.EngineResult == 0 && mounted.OwnerRetired != true ? "mounted" : "mount failed: " + mounted.Detail);
+        var dock = mounted.Report as DockReport;
+        return mounted with { Report = new { stages, contactTimestamp = dock?.ContactTimestamp,
+            viewingEngineResult = dock?.ViewingEngineResult, plannerContext = dock?.PlannerContext ??
+                (dock?.ViewingEngineResult is null && PlannerRefused(mounted) ? PlannerContext(owner, null) : null) } };
     }
 }

@@ -12,6 +12,14 @@ internal sealed partial class C2RoomMap
     // (0x006810F2..0x00681172). Keep the original producer's footprint for 24 h.
     internal static readonly TimeSpan HazardLifetime = TimeSpan.FromHours(24);
 
+    // C2 docking policy. Session 8's four rejected starts were 87–194 mm
+    // from the charger. Only omit an archived visual edge if its entire
+    // footprint fits in the 250 mm approach area. Live native map processing
+    // and all cliff footprints continue to use their original paths.
+    internal static bool KeepDockAreaHazard(MemoryMapContentType type, Vec2[]? currentPolygon, Vec2? charger)
+        => type != MemoryMapContentType.InterestingEdge || charger is not { } point ||
+           currentPolygon is not { Length: > 0 } || currentPolygon.Any(vertex => (vertex - point).LengthSq > 250.0 * 250.0);
+
     internal void RememberHazard(EngineRobot owner, uint origin, Vec2[] polygon, SourceMapData data)
     {
         if (!ReferenceEquals(owner.Engine.Robot, owner) || owner.Lifetime.Destroying || origin != owner.CurrentOriginId ||
@@ -46,6 +54,9 @@ internal sealed partial class C2RoomMap
         if (owner is null || owner.Lifetime.Destroying) return [];
         var now = DateTimeOffset.UtcNow;
         var current = new RoomOrigin(owner.C2MapOwnerEpoch, owner.CurrentOriginId);
+        Vec2? dock = owner.Engine.Options.C2.ChargerDock && owner.Engine.Options.C2.ChargerMemory &&
+            owner.Engine.C2ChargerMemory.Get(owner) is { Anchored: true } charger && charger.OriginId == current.Id
+            ? new(charger.XMm, charger.YMm) : null;
         var result = new List<MappedHazard>();
         lock (_gate)
         {
@@ -62,6 +73,7 @@ internal sealed partial class C2RoomMap
                         var position = path.Pose.Apply(new(p.X, p.Y, 0));
                         return new Vec2(position.XMm, position.YMm);
                     }).ToArray() : null;
+                    if (!KeepDockAreaHazard(h.Type, polygon, dock)) continue;
                     result.Add(new(source, h.Type, h.ObjectId, h.Polygon.ToArray(), polygon,
                         Math.Max(0, (long)(now - h.SeenAt).TotalMilliseconds)));
                 }

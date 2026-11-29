@@ -134,6 +134,7 @@ public sealed partial class CozmoBridge
                         return Finish("no clear unexplored leg", true);
                     visited.Add(new(goal.XMm, goal.YMm));
                     Log(FormattableString.Invariant($"driving leg {legs + 1} to ({goal.XMm:F0}, {goal.YMm:F0}) mm"));
+                    Add("explore-leg", new { leg = legs + 1, goal.XMm, goal.YMm, goal.HeadingRad, state = "started" });
                     drive = Robot.Motion.QueueAiGotoPoseAsync((float)goal.XMm, (float)goal.YMm, (float)goal.HeadingRad, stop.Token);
                 }
                 var result = await drive.ConfigureAwait(false);
@@ -141,6 +142,7 @@ public sealed partial class CozmoBridge
                 if (!result.Admitted || result.OwnerRetired || result.EngineResult != 0)
                     return Finish($"native drive failed: {result.Detail}, result {result.EngineResult}", false);
                 legs++;
+                Add("explore-leg", new { leg = legs, state = "completed" });
             }
             return Finish("three legs completed", true);
         }

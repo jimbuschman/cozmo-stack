@@ -424,6 +424,31 @@ public sealed class ChargerMountCliffReplayTests
         Assert.Equal(1, events[1].GetProperty("payload").GetProperty("reasonCode").GetByte());
     }
 
+    [Fact]
+    public async Task C2DockWaitsForSessionEightLateContactBeforeRetry()
+    {
+        using var f=new Fixture(sourceNvEmpty:true);
+        var owner=f.Robot;
+        RobotState? captured=null;
+        if(Environment.GetEnvironmentVariable("COZMO_SESSION8_CHARGER_BUNDLE") is {Length:>0} bundle)
+        {
+            // Decode before arming the bounded host wait; capture parsing itself
+            // does not represent elapsed time in the robot's feedback window.
+            captured=RecordedRobotInput.ReadInbound(bundle,at=>at>=1003369,1003500,[0xF0])
+                .Select(row=>(RobotState)row.Message).First(state=>state.Has(RobotStatusFlag.IsOnCharger));
+        }
+        var pending=f.Rig.Robot.Motion.C2WaitForChargerContact(owner,()=>ReferenceEquals(owner,f.Rig.Engine.Robot),CancellationToken.None);
+        Assert.False(pending.IsCompleted);
+        if(captured is not null)
+        {
+            Rebase(f,captured,owner.StoredState!.Timestamp+30);
+            f.Rig.Data(captured);
+            f.Rig.Tick();
+        }
+        else f.Motors(RobotStatusFlag.IsOnCharger);
+        Assert.True(await pending.WaitAsync(TimeSpan.FromSeconds(2)));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(3)]

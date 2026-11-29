@@ -428,6 +428,24 @@ internal sealed class SourceQuadTree
         }
     }
 
+    // Host diagnostic of the native leaf timestamp beside its actual bounds.
+    internal (MemoryMapContentType Type, SourceQuadBounds Bounds, uint Last)[] CaptureTimedCells(double x,double y,double radius)
+    {
+        lock(_geometryGate)
+        {
+            var cells=new List<(MemoryMapContentType,SourceQuadBounds,uint)>();
+            void Visit(SourceQuadNode node)
+            {
+                var b=node.Bounds;
+                if(b.MinX>x+radius || b.MaxX<x-radius || b.MinY>y+radius || b.MaxY<y-radius)return;
+                if(node.Children.Count==0)cells.Add((node.Content.Data.Type,b,node.Content.Data.Last));
+                else foreach(var child in node.Children)Visit(child!);
+            }
+            Visit(Root);
+            return cells.ToArray();
+        }
+    }
+
     // Host observation only. Take the same gate as Insert/ray and return detached counts.
     internal IReadOnlyDictionary<MemoryMapContentType,int> ContentCounts()
     {
