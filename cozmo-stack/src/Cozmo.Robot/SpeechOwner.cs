@@ -166,11 +166,11 @@ public sealed partial class CozmoRobot
         QueueEnglishSpeech(text, true, cancellationToken);
 
     internal Task<AiSpeechActionResult> SayEnglishSentenceWithTriggerAsync(string text, AnimationTrigger trigger,
-        int tracksToLock, CancellationToken cancellationToken) =>
-        QueueEnglishSpeech(text, false, cancellationToken, trigger, tracksToLock);
+        int tracksToLock, CancellationToken cancellationToken, bool speechExpression = false) =>
+        QueueEnglishSpeech(text, false, cancellationToken, trigger, tracksToLock, speechExpression);
 
     private Task<AiSpeechActionResult> QueueEnglishSpeech(string text, bool fitName, CancellationToken cancellationToken,
-        AnimationTrigger? trigger = null, int tracksToLock = 0)
+        AnimationTrigger? trigger = null, int tracksToLock = 0, bool speechExpression = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         var owner = Engine.Robot;
@@ -226,7 +226,7 @@ public sealed partial class CozmoRobot
             { HostCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         // RespondToRenameFace sets the trigger before StartActing at 0x006008E2;
         // ReactToPickup passes a body lock (4) at 0x00607A1C.
-        if (trigger.HasValue) action.SetCannedTrigger(trigger.Value, tracksToLock);
+        if (trigger.HasValue) action.SetCannedTrigger(trigger.Value, tracksToLock, speechExpression && Engine.Options.C2.SpeechExpression);
         if (!action.SetTag(tag))
         {
             action.Prep(); action.WatcherEnding();

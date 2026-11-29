@@ -188,6 +188,14 @@ public sealed partial class CozmoBridge
     private async Task<CommandResult> SayText(string text, string? trigger, int tracksToLock, CancellationToken token)
     {
         bool reactionDisabled = Robot.Engine.Robot?.ActionList.ExternalActionsDisabled == true;
+        bool autoExpression = Robot.Engine.Options.C2.SpeechExpression && trigger is null && tracksToLock == 0;
+        SpeechExpression.Decision? expression = null;
+        if (autoExpression)
+        {
+            expression = SpeechExpression.Choose(true, text, null);
+            trigger = expression.Trigger;
+            Robot.Engine.EmitStackLog($"{CozmoC2Settings.SpeechExpressionName}: {expression.Reason}, trigger={trigger ?? "none"}, similarity={expression.Similarity:F3}, margin={expression.Margin:F3}");
+        }
         AnimationTrigger selected = default;
         if (trigger is not null && (!Enum.TryParse(trigger, out selected) || selected.ToString() != trigger ||
             !Enum.IsDefined(selected) || selected is AnimationTrigger.ProceduralLive or AnimationTrigger.ReactToMotorCalibration))
@@ -195,11 +203,12 @@ public sealed partial class CozmoBridge
         if (trigger is null && tracksToLock != 0)
             return CommandResult.Action(false, null, "tracksToLock requires an animation trigger", false);
         var result = trigger is null ? await Robot.SayEnglishSentenceAsync(text, token).ConfigureAwait(false) :
-            await Robot.SayEnglishSentenceWithTriggerAsync(text, selected, tracksToLock, token).ConfigureAwait(false);
+            await Robot.SayEnglishSentenceWithTriggerAsync(text, selected, tracksToLock, token, expression?.Trigger is not null).ConfigureAwait(false);
         string detail = result.Detail == "Speech action was not admitted"
             ? reactionDisabled ? "External actions are disabled by a reaction" : "Action admission failed"
             : result.Detail;
         return CommandResult.Action(result.Admitted, result.EngineResult, detail, result.OwnerRetired,
+            expression is not null ? new { trigger, tracksToLock, speechExpression = expression } :
             trigger is null ? null : new { trigger, tracksToLock });
     }
 }

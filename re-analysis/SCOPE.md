@@ -79,6 +79,7 @@ Candidates so far:
   discarding it); the charger remembered permanently, its pose averaged over sightings and held flat (feeds docking);
   longer memory of cliffs, edges and obstacles; the map saved between sessions.
 - **C2:charger-dock** (operator approved 2026-11-26): current-origin fused flat pose, three distinct sightings, heading confidence >= 0.95, freshness within 2 s, square-on within 7.5 degrees; native pre-dock viewing approach and fresh observation wait (5 s), at most two retries. Only UnexpectedMovement is held; cliff protection unchanged. Baseline unchanged; offline regression passed, robot validation pending.
+- **C2:pet-verification** requires a second independent scored pet observation and checks for a recent overlapping face before the native initial-pet reaction. Robot validation pending.
 - **C2:person-follow** (robot validation pending). Person tracking (operator 2026-11-26): if TRACK-FACE-LLM-2 shows the engine's one-ID tracking is the limit, follow the
   face nearest the last tracked position across face-ID changes.
 - **C2:link-reconnect** repeats the startup gate on Wi-Fi timeout and reports the new connection and lost state through the same MCP session. Failed gates retry every 5 s (host policy), with a still-lost report each minute until recovered or cancelled. Scheduled charger sleep instead waits for an explicit connect request; operator reaction locks are restored and reported after reconnect. Robot validation pending.

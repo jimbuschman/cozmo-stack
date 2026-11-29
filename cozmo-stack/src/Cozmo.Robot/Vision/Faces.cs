@@ -1175,6 +1175,24 @@ public sealed class OkaoPetDetector : IPetDetector, IDisposable
 
 public sealed class PetEntry
 {
+    // C2 reaction evidence only. The 0x48 report still carries the detector's
+    // actual score (including -1 for a tracked box) at 0x0050BA60..0x0050BA68.
+    internal uint? LastScoredImage { get; private set; }
+    internal uint? ConfirmedImage { get; private set; }
+    internal const uint ConfirmationWindowMs = 1000;
+    internal void ObserveScore(PetEntry? previous, int score)
+    {
+        if (previous?.Type == Type && LastObservedTimestamp >= previous.LastObservedTimestamp)
+        {
+            LastScoredImage = previous.LastScoredImage;
+            ConfirmedImage = previous.ConfirmedImage;
+        }
+        // The shipped PetTracker.DetectionThreshold in vision_config.json is 900.
+        if (score < 900) return;
+        if (LastScoredImage is uint prior && LastObservedTimestamp > prior &&
+            LastObservedTimestamp - prior <= ConfirmationWindowMs) ConfirmedImage = LastObservedTimestamp;
+        LastScoredImage = LastObservedTimestamp;
+    }
     public int Id { get; internal set; }
     public PetType Type { get; internal set; }
     public FaceRect Rect { get; internal set; }
@@ -1274,6 +1292,8 @@ public sealed class PetWorld
             }
             var pet = new PetEntry { Id = input.Id, Type = input.Type, Rect = input.Rect, LastObservedTimestamp = timestamp,
                 TimesObserved = existing ? unchecked(old.Pet.TimesObserved + 1) : 1 };
+            if (_nativeOwner?.Engine.Options.C2.PetVerification == true)
+                pet.ObserveScore(existing ? old.Pet : null, input.Score);
             next.TryAdd(input.Id, (pet, input));
         }
         long epoch;
