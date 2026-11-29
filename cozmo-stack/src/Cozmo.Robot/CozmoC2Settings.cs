@@ -26,6 +26,8 @@ public sealed record CozmoC2Settings
     public const string MapExploreName = "C2:map-explore";
     public bool MapExplore { get; init; }
     public bool GoHome { get; init; }
+    public const string MapImageName = "C2:map-image";
+    public bool MapImage { get; init; }
     public bool MapSave { get; init; }
     public bool ObstacleMemory { get; init; }
     public bool MapReanchor { get; init; }
@@ -34,7 +36,7 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, ChargerMemory = true, ChargerDock = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, ChargerMemory = true, ChargerDock = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true };
     public IReadOnlyList<string> ActiveExtensions
     {
         get
@@ -53,6 +55,7 @@ public sealed record CozmoC2Settings
             if (LinkReconnect) active.Add(LinkReconnectName);
             if (FaceRequests) active.Add(FaceRequestsName);
             if (MapExplore) active.Add(MapExploreName);
+            if (MapImage) active.Add(MapImageName);
             return active;
         }
     }

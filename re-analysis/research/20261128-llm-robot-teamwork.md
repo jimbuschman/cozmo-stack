@@ -224,6 +224,171 @@ Freeplay off, and give them back after handover. Do not lock cliff protection.
 - sweep_look as a head-only scan: Cozmo must turn his body; Hiking_LookInPlace360 is his native scan.
 - Daemon face tracking as a new subsystem: Cozmo's engine already tracks faces natively (track-face).
 
+## Full system architecture
+
+Added 2026-11-28 at the operator's request: the whole Reachy stack, audio included, and what it means for Cozmo.
+Third clone: `huggingface/speech-to-speech` at 654f626 (cited as `s2s:`).
+
+### A. Processes and where they run
+
+| Component | Where | What it does | Evidence |
+|---|---|---|---|
+| Robot daemon, hardware backend | robot computer | motor control loop at 50 Hz, hardware error check at 1 Hz, stall detection | sdk:`daemon/backend/robot/backend.py:40`, `:70-74`, `:149` |
+| Daemon move player | robot computer | evaluates a queued Move at 100 Hz by default | sdk:`daemon/backend/abstract.py:883-913` |
+| Daemon state push | robot computer | pose push at about 30 Hz; mic-array direction of arrival read at about 10 Hz | sdk:`daemon/backend/abstract.py:1565-1566`, `:1583`, `:1632` |
+| Daemon face tracker | robot computer, own thread, lowest priority | YuNet on the newest frame only (leaky one-buffer queue), downscaled to 320 px wide | sdk:`vision/face_tracking.py:1`, `:27-28`, `:248-285` |
+| SDK client (`ReachyMini`) | inside the app process | commands to the daemon (set_target, goto_target, head tracking on/off, look_at_image) | sdk:`reachy_mini.py:274-294`, `:674`, `:775-831` |
+| Conversation app | on the robot for the Wireless version (the README configures the backend URL "on the robot") | movement manager at 60 Hz, local VAD, gestures, tools, idle policy, realtime client | app:`moves.py:49`; app:`README.md:147-166` |
+| Realtime backend, `deployed` (default) | Hugging Face servers, allocated through a Space proxy | OpenAI-Realtime-compatible speech-to-speech session | app:`config.py:96-113`; app:`README.md:110`, `:132-138` |
+| Realtime backend, `local` | user's own machine (laptop, LAN or SSH tunnel) | the speech-to-speech server on `ws://…:8765/v1/realtime` | app:`README.md:110-111`, `:140-166` |
+| Web UI | app process, FastAPI/uvicorn on port 7860 | settings, personalities, tools, transcript, VAD monitor | app:`main.py:14`, `:317-320`; app:`README.md:39`, `:126` |
+| MCP client | app process | calls tools on Hugging Face Spaces via their Gradio MCP endpoint only (search, weather, time, docs) | app:`README.md:226`, `:235`, `:375`; app:`mcp_client.py:74-93` |
+
+### B. Models, tier and what each decides without the LLM
+
+| Model | Runs | Input → decision | Evidence |
+|---|---|---|---|
+| Silero VAD v6.2.1 (app, local) | robot CPU, ONNX Runtime, SHA-256-pinned download | 32 ms chunks of 16 kHz mic audio → "user is speaking". Speech at p ≥ 0.6 (0.45 while a barge-in candidate), at least 160 ms; holds through 400 ms silence. Decides the listening pose and ducking. | app:`audio/local_vad.py:25-33`, `:104`; app:`README.md:109`, `:124`, `:128` |
+| Gesture classifier (MiniLM, fine-tuned) | robot CPU, ONNX int8, one thread, about 200 MB RAM; tens of ms per sentence | Text → one recorded emotion move or none. Two trained heads: `react` (what the user said) and `say` (each sentence the robot says). | app:`gestures.py:19-25`, `:56-93`, `:112-143`; app:`README.md:107-108`; timing app:`huggingface_realtime.py:292` |
+| YuNet face detector | robot CPU (daemon), score ≥ 0.6, NMS 0.3 | Frame → face boxes → head aim. Never seen by the LLM. | sdk:`vision/face_detector.py:1-12`, `:60-80` |
+| Server VAD | backend | Turn start/stop; `interrupt_response=True` lets the backend cut its own reply | app:`huggingface_realtime.py:493`, `:1032-1043` |
+| STT | backend. Deployed: Qwen3-ASR (named in the language list). Local default: Parakeet TDT 0.6b-v3 | Audio → transcript | app:`config.py:76`; s2s:`README.md:19`, `:245`; s2s:`arguments_classes/module_arguments.py:80` |
+| End-of-turn model (local backend) | Smart Turn v3.2, CPU ONNX, on by default | Checks Silero's end of speech by content and prosody; incomplete turns wait 600 ms, output stays speculative up to 2 s; 800 ms reopen window | s2s:`VAD/smart_turn.py:1-24`; s2s:`arguments_classes/vad_arguments.py:144-147`; s2s:`README.md:860-870` |
+| Local backend VAD | Silero, threshold 0.6, min speech 384 ms, min silence 64 ms, pad 500 ms | Segments the turn | s2s:`arguments_classes/vad_arguments.py:6-101` |
+| LLM | backend. Local default Qwen/Qwen3.5-4B (MLX 4-bit on macOS). Deployed model: not named in any clone | Words, tool calls, and the camera image when `camera` is called | s2s:`arguments_classes/language_model_base_arguments.py:8`; s2s:`arguments_classes/language_model_arguments.py:5`; app:`README.md:37` |
+| TTS | backend. Qwen3-TTS-12Hz-1.7B-CustomVoice (deployed voice list; local default) | Text → voice ("Aiden" default) | app:`config.py:52-56`, `:112`; s2s:`arguments_classes/qwen3_tts_arguments.py:8` |
+| Vision | the realtime backend's LLM. No separate vision model in the app | Image → description | app:`README.md:37`, `:214`; app:`huggingface_realtime.py:929-950` |
+
+The app sends `gpt-4o-transcribe` as the transcription model name (app:`huggingface_realtime.py:490`). How the HF
+server maps that name is not shown in the clones.
+
+**Gesture classifier detail.** It embeds the text (mean-pooled, normalised, keeps the last 62 tokens, "the feeling
+they landed on"), then applies the chosen head's linear layer (app:`gestures.py:95-110`, `:121-125`). The best
+non-"none" move plays if its probability reaches the level threshold, even when "none" is likelier: when_necessary
+0.8, when_sure 0.4 (default), when_unsure and every_sentence 0.05 (app:`gestures.py:28-32`, `:115-130`;
+app:`config.py:154-157`). every_sentence fills gestureless sentences with a nod or a thinking look, unless the robot
+already reacted to the user (app:`gestures.py:33`, `:145-148`; app:`huggingface_realtime.py:305-309`).
+- Gestures are cut to 3 s and slowed to a stop over 0.5 s (app:`gestures.py:27`, `:34`, `:39-53`).
+- `react` fires on the user's final transcript (app:`huggingface_realtime.py:1127-1130`). `say` fires on each
+  assistant sentence, delayed until queued audio ahead of it has played (`:1132-1140`).
+- A reply that moves the robot through a tool gets no gesture (`:1133-1135`). One gesture at a time; at every_sentence
+  a confident `say` may follow a `react` (`:261-263`, `:300-304`).
+- Gestures go through the movement manager's `play_gesture`, which skips them if a non-breathing move is playing or
+  queued (app:`moves.py:301-307`). The model loads only after the first reply finishes, because loading freezes
+  Python threads for most of a second (app:`huggingface_realtime.py:242-259`).
+
+### C. Rule-based layers (no model)
+
+- **Idle policy.** After 180 s with no conversation activity, if no model response is active and the movement manager
+  is idle, pick one weighted local tool: 60% nothing, 16% dance, 16% emotion, 8% head (app:`conversation_handler.py:42`,
+  `:115-131`; app:`huggingface_realtime.py:508-510`; app:`idle_policy.py:60-65`). The LLM never sees it (`:890`).
+- **Move queue and blending.** One worker thread, single `set_target` call point; primary moves run one at a time;
+  breathing starts when idle and not listening; listening freezes the antennas, then blends back over 0.4 s; a pose
+  cut off while listening settles slowly to rest (app:`moves.py:3-24`, `:54-62`, `:276`, `:335-345`, `:502-518`).
+- **Head tracking.** Daemon eases toward the face with alpha 0.15 per step, holds through short gaps, recentres after
+  2 s of loss (sdk:`daemon/backend/abstract.py:356-357`, `:775-812`). A centre filter smooths the face position
+  (alpha 0.3, or 0.6 for fast movement) (sdk:`vision/face_tracking.py:44-71`). The app pauses tracking (weight 0)
+  while the robot speaks, once a face is locked (app:`moves.py:456-472`).
+- **Barge-in.** While the robot plays audio, a local Silero speech candidate ducks playback to 25%. Playback stops only
+  when server VAD confirms the user's turn. A rejected candidate restores volume after 64 ms of silence
+  (app:`huggingface_realtime.py:1332-1346`; app:`audio/local_vad.py:33`; app:`README.md:126`). On a stop, the app
+  cancels gestures, zeroes the gain, cancels the response and discards its late audio (app:`huggingface_realtime.py:389-422`).
+- **Listening state** is local OR server VAD. Either freezes the antennas and suppresses idle movement
+  (app:`huggingface_realtime.py:332-342`; app:`README.md:124`).
+
+### D. Data flow
+
+```mermaid
+flowchart LR
+  subgraph Robot["Robot computer"]
+    MIC[Mic 16 kHz] --> VAD[Silero VAD<br/>32 ms]
+    CAM[Camera] --> YU[YuNet tracker<br/>320 px, low priority]
+    YU --> TRK[Daemon head aim<br/>alpha 0.15, recentre 2 s]
+    MM[Movement manager 60 Hz<br/>queue, breathing, blends] --> DMN[Daemon motor loop 50 Hz]
+    TRK --> DMN
+    VAD -->|listening| MM
+    VAD -->|candidate: duck 25%| PB[Playback]
+    GES[MiniLM gesture heads<br/>say / react] -->|play_gesture| MM
+    IDLE[Idle policy, 180 s] --> MM
+    TOOLS[Tools: dance, emotion,<br/>move_head, camera, head_tracking] --> MM
+    TOOLS -->|on / off| TRK
+  end
+  subgraph Backend["Realtime backend (HF or local)"]
+    SVAD[Server VAD / Smart Turn] --> STT[STT]
+    STT --> LLM[LLM]
+    LLM --> TTS[TTS]
+  end
+  MIC -->|audio stream| SVAD
+  STT -->|user transcript| GES
+  TTS -->|audio + sentence text| PB
+  TTS -->|sentence text| GES
+  LLM -->|tool calls| TOOLS
+  TOOLS -->|results, camera JPEG| LLM
+  SVAD -->|turn confirmed: stop| PB
+```
+
+### E. Who decides what, and how fast
+
+| Decision | Owner | Latency tier |
+|---|---|---|
+| Motor targets, interpolation | daemon | 10–20 ms (50–100 Hz) |
+| Blend, breathing, settle | app movement manager | 17 ms (60 Hz) |
+| Where the head looks at a face | daemon YuNet + easing | one detector frame plus easing; never the LLM |
+| "Someone is speaking": listen pose, duck | Silero in the app | 32 ms chunks, 160 ms minimum |
+| End of the user's turn, stop playback | server VAD (+ Smart Turn locally) | hundreds of ms |
+| Which gesture fits a sentence | MiniLM classifier | tens of ms |
+| What to say, which tool, what the image shows | LLM | seconds |
+| Idle action | rule + random weights | 180 s |
+
+### F. Mapping to Cozmo, tier by tier
+
+Cozmo cannot run models on the robot. Every new tier runs on the PC beside the stack, over the same Wi-Fi link.
+Cozmo has no microphone, so any "hear" tier needs a PC microphone.
+
+| Tier | Reachy | Cozmo now | Gap |
+|---|---|---|---|
+| Motors, safety stops | daemon 50 Hz | firmware + engine motion, firmware cliff stop | none |
+| Reflexes | face tracking only | engine reactions (cliff, pickup, on back/side/face, shaken, cube moved, pet…), track-face, marker detection, map (SCOPE.md B) | none; Cozmo is far richer |
+| Personality loop | random idle every 180 s | Freeplay activities and behaviours, needs, mood (`cozmo-stack/src/Cozmo.Robot/Behavior/Mood.cs:61`, `:302`); animation groups pick a clip by Happy/Sad/Default mood, weight and cooldown (`Animation/AnimationLibrary.cs:6-16`) | none; Cozmo is far richer |
+| **Middle tier: fast local decisions about speech and timing** | Silero listen pose, barge-in, gesture classifier, idle gating | **nothing**. say-text speaks plain text (`Cozmo.Bridge/CozmoBridge.ActionResults.cs:182-190`); Freeplay runs whatever Claude is doing | the main gap |
+| Mind | realtime LLM, voice | Claude through MCP, text only | voice in the loop needs STT/TTS work (earlier report) |
+
+Ranked changes for the middle tier (none changes engine behaviour; each would be a named C2 host extension):
+
+1. **Hold Freeplay while Claude is mid-task (no mic).** Reachy's idle runs only when nothing else moves and the
+   conversation has been quiet (app:`conversation_handler.py:121-124`). Cozmo's Freeplay and reactions can take the
+   body between Claude's steps; repeated mount failures set off a frustration drive-off
+   (`20261126-llm-session-6-track-face-notes.md:79-80`). A host rule: while Claude's commands keep arriving, hold a
+   named reaction lock for the task-breaking triggers and pause Freeplay. Release after a stated quiet period, or when
+   Claude says it's done. Never lock cliff protection. Directly helps the steering pattern of the main report.
+2. **Speech with a gesture, using the engine's own path (no mic).** The engine's SayTextAction already carries a canned
+   AnimationTrigger played with the speech (`Cozmo.Robot/Animation/SayTextAction.cs:22`, `:36-37`), set by native
+   behaviours (`Behavior/CliffPickupBehaviors.cs:610`, `NativeRespondToRenameFace.cs:73`,
+   `Vision/NativeLastFaceRunner.cs:298`). The bridge's say-text does not expose it (`CozmoBridge.Commands.cs:76-77`).
+   Step one: an optional `trigger` on say-text, chosen by Claude. The engine's animation group then picks the clip by
+   his mood, so the personality stays his.
+3. **A local "say" classifier (no mic).** Like Reachy's `say` head: map each sentence Claude gives him to one
+   AnimationTrigger or none, so Claude doesn't spend tokens on it. Reachy's weights are trained on Reachy's move
+   labels and cannot be reused. Cozmo needs his own label set: a curated subset of shipped triggers. A starting point
+   without training is sentence embeddings compared with a short written description of each trigger, with a
+   threshold like Reachy's. That design is unmeasured.
+4. **Listening pose (needs mic).** PC microphone + Silero VAD. When someone speaks, play the shipped `VC_Listening`
+   trigger (`Cozmo.Robot/Behavior/AnimationTrigger.g.cs:565`; the original app's voice-command feature) and hold
+   Freeplay movement, as Reachy freezes its antennas and suppresses idle. The original's sequencing of VC_Listening is
+   not read yet. Extract it from the binary and app code before building.
+5. **Barge-in (needs mic).** Speech while he talks cancels the say-text action (cancel-action exists). Reachy's rule
+   to copy: duck on a local candidate, stop only on a confirmed turn. Cozmo's speech goes through the robot speaker,
+   so "duck" may not be available. Stopping is.
+6. **React to what he hears (needs mic and STT).** Reachy's `react` head on the user's transcript, mapped to Cozmo's
+   reaction triggers (or VC_Refuse_* when needs are low; shipped at `AnimationTrigger.g.cs:555-580`).
+7. **Local routines instead of Claude per step (no mic; largest, unproven).** A host loop that steers him toward a
+   target until his own detector registers it would need a local detector that recognises the charger or a cube
+   beyond marker range. Cozmo has only marker detection, and Reachy only has a face detector, so nothing here is
+   proven. Keep Claude per step (LLM-TEAMWORK-1) until sessions show the per-step cost matters.
+
+Does not transfer: Reachy's 180 s random idle (Freeplay is Cozmo's own and better); daemon face tracking (the engine
+has track-face); antenna and breathing motion; and ducking a speaker the robot owns.
+
 ## Uncertainty
 
 - No session has yet tested whether text in the `instructions` string changes Claude's choices more than the guide
