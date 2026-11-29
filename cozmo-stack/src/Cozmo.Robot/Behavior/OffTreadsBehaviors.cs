@@ -596,6 +596,12 @@ public sealed class ReactToReturnedToTreadsBehavior : SteppedBehavior
         var scope = Scope;
         bool Current() => ReturnedCurrent(version) && !owner.Lifetime.Destroying && ReferenceEquals(owner.Engine.Robot, owner) &&
             EngineRunning && ReferenceEquals(scope, Scope);
+        // C2 observes the exact pitch used by the original callback, before
+        // the native head calibration resets the firmware's pitch estimate.
+        if (owner.Engine.Options.C2.SlopePutdown && Context.Robot.State.Latest is { } state &&
+            owner.BehaviorManagerOwner is { } manager)
+            foreach (var strategy in manager.Reactions.Select(reaction => reaction.Strategy).OfType<PlacedOnSlopeStrategy>())
+                strategy.ObserveC2ReturnedPitch(state.Timestamp, deg, Context.Robot.State.HeadCalibrationCompletionEpoch);
         owner.Engine.EmitSourceLog(EngineLogLevel.Event, null, "BehaviorReactToReturnedToTreads.CalibratingHead",
             FormattableString.Invariant($"{deg:F6}")); // 0x00608618..0x00608622, "%f"
         if (!Current()) return;

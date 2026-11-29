@@ -89,7 +89,7 @@ Candidates so far:
 - **C2:map-save** persists room maps per robot body serial and restores them unanchored on connection. Robot validation pending.
 - **C2:map-obstacle-memory** retains hazard footprints for 24 hours and carries them into collision checks after a map rejoin. Robot validation pending.
 - **C2:map-reanchor** retains unanchored landmark maps and rejoins them using a known cube or charger. Robot validation pending.
-- **C2:slope-putdown** waits for stable pitch and gyro after a pickup before one extra native-threshold slope check. Robot validation pending.
+- **C2:slope-putdown** waits for stable, fresh F0 pitch and gyro after a pickup before one extra native-threshold slope check. When ReturnedToTreads recalibrates the head, retain its pre-calibration pitch and wait for the native head-calibration completion and corroborating post-calibration feedback. Robot validation pending.
 - **C2:charger-drive-off** (robot validation pending). Drive on and off the charger by command, including a wake-and-drive-off request during `ReactToOnCharger`
   (operator, 2026-11-19 evening session, F8/F21).
 

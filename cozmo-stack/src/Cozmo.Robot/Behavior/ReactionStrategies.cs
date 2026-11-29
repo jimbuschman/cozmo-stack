@@ -287,6 +287,20 @@ public sealed class PlacedOnSlopeStrategy : ReactionTriggerStrategy
 
     private double _lastGyroActiveSec;      // C16: starts at 0.0
     private bool _c2AwaitingStablePutdown;
+    private uint? _c2LastPickupTimestamp, _c2LastEvaluatedState;
+    private (uint Timestamp, float PitchDeg, uint CalibrationEpoch)? _c2BeforeHeadCalibration;
+    private bool _c2ReportedPitchWait;
+
+    // Host C2 observation of the native ReturnedToTreads pitch read at
+    // 0x006085E4..0x006085F8, before the calibration at 0x00608648..66.
+    // It applies only to the same armed pickup episode, never to a later tilt.
+    internal void ObserveC2ReturnedPitch(uint timestamp, float pitchDeg, uint calibrationEpoch)
+    {
+        if (!_c2AwaitingStablePutdown || !float.IsFinite(pitchDeg) ||
+            _c2LastPickupTimestamp is not { } pickup || unchecked((int)(timestamp - pickup)) <= 0) return;
+        _c2BeforeHeadCalibration = (timestamp, pitchDeg, calibrationEpoch);
+        _c2ReportedPitchWait = false;
+    }
     private double _lastPickedUpSec;        // C16: starts at 0.0
 
     internal sealed record Evaluation(double AtSec, double? PitchDeg, double? MaxAbsGyroRadps,
@@ -334,7 +348,17 @@ public sealed class PlacedOnSlopeStrategy : ReactionTriggerStrategy
         // reaction or expiry retires it so unrelated later tilt cannot trigger it.
         if (robot.Engine.Options.C2.SlopePutdown)
         {
-            if (pickedUp) _c2AwaitingStablePutdown = true;
+            uint? timestamp = robot.State.Latest?.Timestamp;
+            bool newState = timestamp.HasValue && (_c2LastEvaluatedState is not { } last ||
+                unchecked((int)(timestamp.Value - last)) > 0);
+            _c2LastEvaluatedState = timestamp;
+            if (pickedUp)
+            {
+                _c2AwaitingStablePutdown = true;
+                _c2LastPickupTimestamp = timestamp;
+                _c2BeforeHeadCalibration = null;
+                _c2ReportedPitchWait = false;
+            }
             else if (_c2AwaitingStablePutdown)
             {
                 var active = Manager?.CurrentReactionTrigger;
@@ -344,11 +368,35 @@ public sealed class PlacedOnSlopeStrategy : ReactionTriggerStrategy
                     _c2AwaitingStablePutdown = false;
                 else if (!pickupOk && quietOk && treads == OffTreadsState.OnTreads &&
                     active is not ReactionTrigger.RobotPickedUp && float.IsFinite(pitchDeg) &&
-                    pitchDeg != 0 && float.IsFinite(maxGyro) && maxGyro <= GyroQuietRadps)
+                    pitchDeg != 0 && float.IsFinite(maxGyro) && maxGyro <= GyroQuietRadps &&
+                    newState && timestamp is { } stamp && _c2LastPickupTimestamp is { } pickedAt &&
+                    unchecked((int)(stamp - pickedAt)) > 0 && !robot.State.HeadCalibrating)
                 {
-                    _c2AwaitingStablePutdown = false;
-                    wants = pitchOk;
-                    robot.Engine.EmitStackLog($"{CozmoC2Settings.SlopePutdownName}: settled put-down after {sincePickup:F2}s, pitch {pitchDeg:F1} degrees, slope check {wants}");
+                    // Session 8 F0 pitch resets to zero during head calibration and
+                    // returns through a low nonzero ramp (1.05 degrees at 709718 ms).
+                    // The engine's own pre-calibration reading was 17.395576 degrees.
+                    // Do not consume the one C2 check on that reset/ramp. Require
+                    // a new F0 after native calibration and corroboration of a
+                    // pre-calibration positive slope by the unchanged native gate.
+                    if (_c2BeforeHeadCalibration is { } before &&
+                        (robot.State.HeadCalibrationCompletionEpoch == before.CalibrationEpoch ||
+                         robot.State.HeadCalibrationCompletedAtState is not { } finishedAt ||
+                         unchecked((int)(stamp - finishedAt)) <= 0 || unchecked((int)(stamp - before.Timestamp)) <= 0 ||
+                         (before.PitchDeg > MinPitchDeg && before.PitchDeg < MaxPitchDeg && !pitchOk)))
+                    {
+                        if (!_c2ReportedPitchWait)
+                        {
+                            robot.Engine.EmitStackLog($"{CozmoC2Settings.SlopePutdownName}: waiting for post-calibration pitch (native put-down {before.PitchDeg:F1} degrees, live {pitchDeg:F1})");
+                            _c2ReportedPitchWait = true;
+                        }
+                    }
+                    else
+                    {
+                        _c2AwaitingStablePutdown = false;
+                        wants = pitchOk && (_c2BeforeHeadCalibration is not { } observed ||
+                            observed.PitchDeg > MinPitchDeg && observed.PitchDeg < MaxPitchDeg);
+                        robot.Engine.EmitStackLog($"{CozmoC2Settings.SlopePutdownName}: settled put-down after {sincePickup:F2}s, pitch {pitchDeg:F1} degrees, slope check {wants}");
+                    }
                 }
             }
         }

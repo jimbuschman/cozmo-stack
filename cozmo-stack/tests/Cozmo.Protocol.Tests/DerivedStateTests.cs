@@ -1009,6 +1009,57 @@ public class DerivedStateTests
     }
 
     [Fact]
+    public async Task ReturnedToTreadsNativeCallbackPreventsTheC2SlopeCheckConsumingThePitchReset()
+    {
+        using var f = new PickupPyramidNativeExecutionTests.Fixture(sourceNvEmpty:true, keepNeedsFull:true,
+            engineOptions:new CozmoEngineOptions { ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),
+                BlockPoolPath="", C2=new CozmoC2Settings { SlopePutdown=true } });
+        var manager = f.Robot.BehaviorManagerOwner!;
+        f.Rig.Robot.SetEnableFreeplayActivity(false);
+        f.Rig.Tick(4000);
+        manager.Activity = null;
+        var strategy = Assert.IsType<PlacedOnSlopeStrategy>(Assert.Single(manager.Reactions,
+            row => row.Strategy.Trigger == ReactionTrigger.RobotPlacedOnSlope).Strategy);
+        var reaction = Assert.IsType<ReactToReturnedToTreadsBehavior>(Assert.Single(manager.Reactions,
+            row => row.Strategy.Trigger == ReactionTrigger.ReturnedToTreads).Behavior);
+        const RobotStatusFlag settled = RobotStatusFlag.HeadInPos | RobotStatusFlag.LiftInPos;
+        void State(float pitch, float gyro, RobotStatusFlag status, double advance)
+        {
+            var sample = f.Rig.MakeState(status, origin:f.Robot.CurrentOriginId, frame:f.Robot.PoseFrameId);
+            sample.Pose.Pitch = pitch;
+            sample.Gyro.X = gyro;
+            f.Rig.Data(sample);
+            f.Rig.Tick(advance);
+        }
+        State(.3f,.2f,settled|RobotStatusFlag.IsPickedUp,60);
+        Assert.False(strategy.WantsToRun(f.Rig.Robot,f.Rig.Engine.Timer.SecondsF));
+        State(.3f,.2f,settled,60);
+        Assert.True(await manager.SwitchToBehaviorBase(reaction,f.Rig.Engine.Timer.SecondsF));
+        f.Rig.Tick();
+        for (int tick = 0; tick < 8; tick++) f.Rig.Tick();
+        State(.3f,.2f,settled,60);
+        f.Rig.Tick();
+        Assert.True(reaction.Recalibrated, string.Join("\n",f.Rig.Log.TakeLast(35)));
+        Assert.IsType<Cozmo.Robot.Manipulation.NativeHeadCalibrationRunner>(f.Robot.ActionList.GetCurrentAction());
+        f.Rig.Data(new MotorCalibration { MotorID=MotorID.MOTOR_HEAD, CalibStarted=true });
+        f.Rig.Tick();
+        State(0,.2f,settled,30);
+        Assert.False(strategy.WantsToRun(f.Rig.Robot,f.Rig.Engine.Timer.SecondsF));
+        f.Rig.Data(new MotorCalibration { MotorID=MotorID.MOTOR_HEAD, CalibStarted=false });
+        f.Rig.Tick();
+        State(.018f,0,settled,1500);
+        Assert.False(strategy.WantsToRun(f.Rig.Robot,f.Rig.Engine.Timer.SecondsF));
+        State(.3f,0,settled,30);
+        bool due = strategy.WantsToRun(f.Rig.Robot,f.Rig.Engine.Timer.SecondsF);
+        Assert.True(due || f.Rig.Log.Any(line => line.Contains("C2:slope-putdown: settled put-down") && line.Contains("slope check True")),
+            $"{strategy.LastEvaluation}; active {manager.CurrentReactionTrigger}; " + string.Join("\n",f.Rig.Log.TakeLast(60)));
+        Assert.Contains(f.Rig.Log, line => line.Contains("C2:slope-putdown: waiting for post-calibration pitch"));
+        Assert.DoesNotContain(f.Rig.Log, line => line.Contains("C2:slope-putdown: settled put-down") && line.Contains("slope check False"));
+        State(.3f,0,settled,30);
+        Assert.False(strategy.WantsToRun(f.Rig.Robot,f.Rig.Engine.Timer.SecondsF));
+    }
+
+    [Fact]
     public void MotorCalibrationReactionEndsWhenBothMotorsReportOrOnTimeout()
     {
         using var rig = new M4ControlTests.Rig();
