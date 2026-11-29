@@ -138,6 +138,39 @@ public sealed class AiTrackFaceControlTests
         Assert.Equal(expected, (await task).FaceId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SessionEightNamedTargetWinsAfterTemporaryTrackAndSessionIdChanges(bool initiallyNamed)
+    {
+        using var f = FollowFixture();
+        var faces = f.M.Vision.Faces;
+        uint stamp = f.Robot.StoredState!.Timestamp;
+        Vec3 point = new(300, 25, 100);
+        ObserveFollowFace(f, -1, stamp, point);
+        if (initiallyNamed) Assert.True(faces.ChangeFaceID(-1, 1, "Jim"));
+        using var cancel = new CancellationTokenSource();
+        var task = f.Rig.Robot.Motion.QueueAiTrackFaceAsync(initiallyNamed ? 1 : -1, true, cancel.Token);
+        f.Rig.Tick();
+        if (initiallyNamed) Assert.True(faces.ChangeFaceID(1, -1, ""));
+        ObserveFollowFace(f, -2, stamp + 300, point);
+        ObserveFollowFace(f, -2, stamp + 350, point + new Vec3(33, 0, 0));
+        f.Rig.Tick();
+        Assert.Equal(-2, f.Robot.NativeTrackingFaceId);
+        Assert.True(faces.ChangeFaceID(-2, 5));
+        f.Rig.Tick();
+        Assert.Equal(5, f.Robot.NativeTrackingFaceId);
+        // A previously named target can be identified outside the positional
+        // window. An initially unknown one still requires a unique nearby face.
+        ObserveFollowFace(f, -3, stamp + 700, point + new Vec3(initiallyNamed ? 180 : 35, 0, 0));
+        Assert.True(faces.ChangeFaceID(-3, 1, "Jim"));
+        f.Rig.Tick();
+        Assert.Equal(1, f.Robot.NativeTrackingFaceId);
+        cancel.Cancel();
+        f.Rig.Tick();
+        Assert.Equal(1, (await task).FaceId);
+    }
+
     private static void ObserveFollowFace(PickupPyramidNativeExecutionTests.Fixture f, int id, uint stamp, Vec3 point)
     {
         var world = f.M.Vision.Faces;
