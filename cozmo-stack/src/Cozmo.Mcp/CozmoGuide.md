@@ -1,5 +1,9 @@
 # Cozmo operating guide
 
+## Connecting over HTTP
+
+Start the bridge in its own terminal with the usual options and `--http-port 8787`. Register it once with `claude mcp add --transport http cozmo http://127.0.0.1:8787/mcp`. Keep the terminal open. The supervisor restarts a failed worker on the same port and keeps each worker’s evidence in a separate directory. After a restart, read fresh state before deciding whether an interrupted command needs another attempt. The stdio launch command remains available.
+
 ## Working together
 
 Call `get_context` at the start of each turn. Pass the previous cursor to read new significant events, and check gap, truncated and sighting ages before relying on old positions.

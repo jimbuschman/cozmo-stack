@@ -59,7 +59,7 @@ internal static class SessionProcessSupervisor
                 catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException) { }
             }
             using var cancel = cancellation.Register(CloseInput);
-            var feeding = Task.Run(async () =>
+            var feeding = arguments.Contains("--http-port", StringComparer.Ordinal) ? Task.CompletedTask : Task.Run(async () =>
             {
                 try { await input.CopyToAsync(child.StandardInput.BaseStream, stopInput.Token).ConfigureAwait(false); }
                 catch (Exception error) when (error is IOException or ObjectDisposedException or OperationCanceledException or InvalidOperationException) { }

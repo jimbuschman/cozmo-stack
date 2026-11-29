@@ -5,6 +5,7 @@
     <CETCompat>false</CETCompat>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <InternalsVisibleTo Include="Cozmo.Protocol.Tests" />
     <EmbeddedResource Include="CozmoGuide.md" LogicalName="Cozmo.Mcp.CozmoGuide.md" />
     <ProjectReference Include="..\Cozmo.Bridge\Cozmo.Bridge.csproj" />
