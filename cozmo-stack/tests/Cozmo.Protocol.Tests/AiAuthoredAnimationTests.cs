@@ -469,6 +469,41 @@ public sealed class AiAuthoredAnimationTests
     }
 
     [Fact]
+    public async Task SayTextBridgeSelectsTheNativeCannedChildAndTrackMask()
+    {
+        if (!OperatingSystem.IsWindows() || ShippedLibraries.FindLibDir() is null) return;
+        var options = new CozmoEngineOptions { ResourcesPath = PickupPyramidNativeExecutionTests.Resources(),
+            SpeechSoundBankDirectory = GraphRig.FindMeta(), LabLocaleLanguage = "en", BlockPoolPath = "" };
+        using var f = new PickupPyramidNativeExecutionTests.Fixture(preloadAnimations: true, pumpAnimations: true,
+            sourceNvEmpty: true, engineOptions: options);
+        using var bridge = new Cozmo.Bridge.CozmoBridge(f.Rig.Robot);
+        var refused = await BridgeCommandTests.Invoke(bridge, "say-text", """{"text":"Hello","trigger":"NotATrigger"}""");
+        Assert.Equal("not-admitted", refused.GetProperty("status").GetString());
+        Assert.Contains("NotATrigger", refused.GetProperty("detail").GetString());
+        var sink = new Sink();
+        f.Robot.CannedSpeechSinkForTest = () => sink;
+        f.Rig.Robot.DirectSpeechComponentForTest = new TextToSpeechComponent((_, _, _) => new float[22050]);
+        using var cancel = new CancellationTokenSource();
+        var result = BridgeCommandTests.Invoke(bridge, "say-text",
+            """{"text":"Hello","trigger":"NamedFaceInitialGreeting","tracksToLock":4}""", cancel.Token);
+        var action = Assert.IsType<SayTextAction>(f.Robot.ActionList.GetCurrentAction());
+        var until = DateTime.UtcNow.AddSeconds(25);
+        while (action.ChildForTest is null && !result.IsCompleted && DateTime.UtcNow < until)
+        {
+            sink.CompleteOne();
+            f.Motors();
+            await Task.Delay(10);
+        }
+        var child = Assert.IsType<TriggerLiftSafeAnimationAction>(action.ChildForTest);
+        Assert.Equal(AnimationTrigger.NamedFaceInitialGreeting, child.Request.Trigger);
+        Assert.Equal(4, child.Request.Argument4);
+        cancel.Cancel();
+        f.Rig.Tick();
+        Assert.Equal("NamedFaceInitialGreeting", (await result.WaitAsync(TimeSpan.FromSeconds(3))).GetProperty("report")
+            .GetProperty("trigger").GetString());
+    }
+
+    [Fact]
     public async Task RealAuthoredAudioPlaysAndForeverCancellationAbortsStream()
     {
         if(!OperatingSystem.IsWindows() || ShippedLibraries.FindLibDir() is null)return;
