@@ -14,6 +14,55 @@ namespace Cozmo.Protocol.Tests;
 [Collection("ObjectID process statics")]
 public sealed class PetFalseDetectionRecordedReplayTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void SessionEightAllThreeRecordedPetReactionsMeetTheNativeObservationGate()
+    {
+        string? root = Environment.GetEnvironmentVariable("COZMO_PET_REPLAY_ROOT");
+        if (string.IsNullOrWhiteSpace(root)) return;
+        string bundle = Path.Combine(root, "20261128-100204-LLM-SESSION");
+        var expected = new[] { (Id:1, Stamp:294710u, Score:940f, Type:PetType.Dog),
+            (Id:6, Stamp:462480u, Score:904f, Type:PetType.Cat),
+            (Id:9, Stamp:637470u, Score:975f, Type:PetType.Dog) };
+        var observations = new Dictionary<int, List<(uint Stamp, uint Count, float Score, PetType Type, double At)>>();
+        var switches = new List<double>();
+        foreach (string line in File.ReadLines(Path.Combine(bundle, "events.jsonl")))
+        {
+            using var doc = JsonDocument.Parse(line);
+            var row = doc.RootElement;
+            if (row.GetProperty("kind").GetString() != "engine-to-game") continue;
+            var tag = row.GetProperty("tag").GetString();
+            if (tag == "0x88")
+            {
+                byte[] body = Convert.FromHexString(row.GetProperty("bodyHex").GetString()!);
+                if (body[1] == (byte)ReactionTrigger.PetInitialDetection) switches.Add(row.GetProperty("atMs").GetDouble());
+            }
+            else if (tag == "0x48")
+            {
+                byte[] bytes = Convert.FromHexString(row.GetProperty("bodyHex").GetString()!);
+                var body = new CladReader(bytes);
+                int id = body.I32();
+                uint stamp = body.U32(), count = body.U32();
+                float score = body.F32();
+                if (!expected.Any(item => item.Id == id) || count > 3) continue;
+                if (!observations.TryGetValue(id, out var entries)) observations[id] = entries = [];
+                entries.Add((stamp, count, score, (PetType)bytes[^1], row.GetProperty("atMs").GetDouble()));
+            }
+        }
+        Assert.Equal(3, switches.Count);
+        // Native PetTracker threshold 900, then 0x00611BB8..BC accepts
+        // strictly more than two observations (tracking-only scores are -1).
+        for (int i = 0; i < expected.Length; i++)
+        {
+            var item = expected[i];
+            var triple = observations[item.Id];
+            Assert.Equal(new[] { 1u, 2u, 3u }, triple.Select(p => p.Count));
+            Assert.Equal(item.Stamp, triple[0].Stamp);
+            Assert.Equal(new[] { item.Score, -1f, -1f }, triple.Select(p => p.Score));
+            Assert.All(triple, p => Assert.Equal(item.Type, p.Type));
+            Assert.InRange(switches[i] - triple[2].At, 0, 1);
+        }
+    }
+
     [Theory]
     // A fresh OMCV session starts its search at a different phase from the long captures.
     // Shift the start of pet-mode warm-up by the listed number of frames to align
@@ -23,6 +72,11 @@ public sealed class PetFalseDetectionRecordedReplayTests(ITestOutputHelper outpu
     [InlineData("20261119-094833-LLM-SESSION", 694593.2093, 696765u, 1, false)]
     [InlineData("20261119-182433-LLM-SESSION", 867116.7066, 869565u, 3, true)]
     [InlineData("20261119-182433-LLM-SESSION", 1018136.9626, 1021365u, 0, true)]
+    // Session 8 is a long-running detector whose exact OMCV tracking state is
+    // unavailable at the replay cut. Use the raw scene with a fresh stock
+    // instance; the false detection and native reaction must occur, but not
+    // at the original frame index. The original event triples are checked separately.
+    [InlineData("20261128-100204-LLM-SESSION", 295312.1578, 294710u, 0, false)]
     public async Task StockDetectorReproducesThePetReactionFromCapturedPixels(
         string session, double firstReportAt, uint firstStamp, int petWarmupSkip, bool blueToy)
     {
@@ -135,7 +189,7 @@ public sealed class PetFalseDetectionRecordedReplayTests(ITestOutputHelper outpu
                 petWarmupSkip--;
             }
             robot.PoseHistory.Clear();
-            foreach (var state in states.Values.Where(state => state.Timestamp >= time - 120 && state.Timestamp <= time + 45))
+            foreach (var state in states.Values.Where(state => state.Timestamp >= time - (session == "20261128-100204-LLM-SESSION" ? 300 : 120) && state.Timestamp <= time + 45))
             {
                 state.PoseOriginId = robot.CurrentOriginId;
                 using var pose = new Pose3d(Rotation3d.FromAngleAxis(state.Pose.Angle, new Vec3(0, 0, 1)),
@@ -164,11 +218,33 @@ public sealed class PetFalseDetectionRecordedReplayTests(ITestOutputHelper outpu
             var reaction = manager.CheckReactions(rig.Engine.Timer.Seconds);
             manager.HostReactionChecksEnabled = false;
             rig.Engine.DrainAppDelivery();
+            if (session == "20261128-100204-LLM-SESSION")
+            {
+                if (reaction?.Trigger == ReactionTrigger.PetInitialDetection) break;
+                continue;
+            }
             if (time < thirdStamp) Assert.Null(reaction);
             else Assert.True(reaction?.Trigger == ReactionTrigger.PetInitialDetection,
                 $"Trigger {reaction?.Trigger}, current {manager.Current?.Id}, action {robot.ActionList.GetCurrentAction()}, " +
                 $"platform {rig.Robot.Sensors.OnChargerPlatform}, enabled {manager.IsReactionTriggerEnabled(ReactionTrigger.PetInitialDetection)}, " +
                 $"pets {string.Join(", ", vision.Pets.Pets.Select(p => $"{p.Id}/{p.TimesObserved}"))}, reports {observations.Count}.");
+        }
+
+        if (session == "20261128-100204-LLM-SESSION")
+        {
+            var petBehavior = Assert.IsType<NativeReactToPetBehavior>(manager.Current);
+            int selected = Assert.Single(petBehavior.Targets);
+            var triple = observations.Where(pet => pet.PetId == selected).Take(3).ToArray();
+            Assert.Equal(new[] { 1u, 2u, 3u }, triple.Select(pet => pet.TimesObserved));
+            // PetWorld 0x0050B8C8..F4 admits an absent ID when the
+            // corresponding IMU gate permits it, even if the tracker had
+            // already acquired it. The tracked result correctly has score -1.
+            Assert.True(triple[0].Score == -1 || triple[0].Score is >= 900 and <= 1000);
+            Assert.Equal(first.Type, triple[0].Type);
+            Assert.All(triple, pet => Assert.Equal(first.Type, pet.Type));
+            Assert.Equal((byte)ReactionTrigger.PetInitialDetection, Assert.Single(switches)[1]);
+            output.WriteLine($"Fresh stock guest false detection {triple[0].Type} score {triple[0].Score} at {triple[0].Timestamp}; original {first.Type} score {first.Score} at {firstStamp}. Three-observation native reaction reproduced.");
+            return;
         }
 
         // The guest allocates a new ID sequence for each replay, so compare all

@@ -15,6 +15,43 @@ namespace Cozmo.Protocol.Tests;
 public sealed class McpServerTests
 {
     [Fact]
+    public async Task RestartedHttpWorkerRequiresNewSessionBeforeServingTools()
+    {
+        using var fixture = new Fixture();
+        using var bridge = new CozmoBridge(fixture.Rig.Robot);
+        using var client = new HttpClient();
+        Task<HttpResponseMessage> Post(Uri uri, string body) => client.PostAsync(uri,
+            new StringContent(body, Encoding.UTF8, "application/json"));
+        const string init = """{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}""";
+        const string ready = """{"jsonrpc":"2.0","method":"notifications/initialized"}""";
+        const string state = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_state","arguments":{}}}""";
+        Uri address;
+        await using (var first = new McpHttpHost(0, () => new(bridge)))
+        {
+            address = await first.StartAsync(default);
+            using var hello = await Post(address, init);
+            client.DefaultRequestHeaders.Add("Mcp-Session-Id", hello.Headers.GetValues("Mcp-Session-Id").Single());
+            using var ack = await Post(address, ready);
+            Assert.Equal(System.Net.HttpStatusCode.Accepted, ack.StatusCode);
+            using var reply = await Post(address, state);
+            Assert.Contains("structuredContent", await reply.Content.ReadAsStringAsync());
+        }
+        await using var second = new McpHttpHost(address.Port, () => new(bridge));
+        Assert.Equal(address, await second.StartAsync(default));
+        using var expired = await Post(address, state);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, expired.StatusCode);
+        client.DefaultRequestHeaders.Remove("Mcp-Session-Id");
+        using var fresh = await Post(address, init);
+        client.DefaultRequestHeaders.Add("Mcp-Session-Id", fresh.Headers.GetValues("Mcp-Session-Id").Single());
+        using var accepted = await Post(address, ready);
+        using var after = await Post(address, state);
+        Assert.Contains("structuredContent", await after.Content.ReadAsStringAsync());
+        client.DefaultRequestHeaders.Add("Origin", "https://unrelated.example");
+        using var denied = await Post(address, state);
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
+    [Fact]
     public async Task ClientDiscoversEmbeddedGuideAndItsStateFieldReference()
     {
         using var f = new Fixture();

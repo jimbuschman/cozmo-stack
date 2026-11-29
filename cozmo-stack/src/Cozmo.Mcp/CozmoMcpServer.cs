@@ -53,7 +53,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         }
     }
 
-    private async Task ReceiveAsync(string line, TextWriter output, CancellationToken session)
+    internal async Task ReceiveAsync(string line, TextWriter output, CancellationToken session)
     {
         JsonDocument document;
         try { document = JsonDocument.Parse(line); }

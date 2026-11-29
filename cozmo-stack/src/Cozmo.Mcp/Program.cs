@@ -20,7 +20,7 @@ public static class Program
         Console.SetOut(Console.Error);
         try
         {
-            var flags = new HashSet<string>(["--resources", "--banks", "--robot-ip", "--out", "--needs", "--animation-budget-bytes", "--event-stream-port", "--significant-events"], StringComparer.Ordinal);
+            var flags = new HashSet<string>(["--resources", "--banks", "--robot-ip", "--out", "--needs", "--animation-budget-bytes", "--event-stream-port", "--significant-events", "--http-port"], StringComparer.Ordinal);
             var values = new Dictionary<string, string>(StringComparer.Ordinal);
             bool validate = false;
             bool channel = false;
@@ -29,7 +29,7 @@ public static class Program
             {
                 if (args[i] is "--help" or "-h")
                 {
-                    Console.Error.WriteLine("cozmo-mcp --resources <cozmo_resources> [--banks <SoundBanks>] [--robot-ip <172.31.1.1>] [--out <session-directory>] [--needs full|real] [--animation-budget-bytes <1..30000>] [--event-stream-port <port>] [--significant-events <type,type,...>] [--channel] [--baseline] [--validate]");
+                    Console.Error.WriteLine("cozmo-mcp --resources <cozmo_resources> [--banks <SoundBanks>] [--robot-ip <172.31.1.1>] [--out <session-directory>] [--needs full|real] [--animation-budget-bytes <1..30000>] [--event-stream-port <port>] [--significant-events <type,type,...>] [--http-port <loopback-port> | --channel] [--baseline] [--validate]");
                     return 0;
                 }
                 if (args[i] == "--channel") { channel = true; continue; }
@@ -58,6 +58,14 @@ public static class Program
                 streamPort = port;
             }
             string[]? significantTypes = values.GetValueOrDefault("--significant-events")?.Split(',', StringSplitOptions.TrimEntries);
+            int? httpPort = null;
+            if (values.TryGetValue("--http-port", out var httpValue))
+            {
+                if (!int.TryParse(httpValue, out var port) || port is < 1 or > 65535 || port == streamPort)
+                    throw new ArgumentException("--http-port requires a distinct TCP port from 1 to 65535.");
+                if (channel) throw new ArgumentException("--channel requires stdio. HTTP clients can use read_events.");
+                httpPort = port;
+            }
             if (significantTypes?.Any(string.IsNullOrWhiteSpace) == true)
                 throw new ArgumentException("--significant-events requires nonempty comma-separated event types.");
             var c2 = baseline ? CozmoC2Settings.Baseline : CozmoC2Settings.McpDefaults;
@@ -73,9 +81,22 @@ public static class Program
             try
             {
                 if (Environment.GetEnvironmentVariable(SessionProcessSupervisor.WorkerMarker) != "1")
-                    return await SessionProcessSupervisor.RunAsync(directory, args,
-                        SessionProcessSupervisor.WorkerStart(directory, args), Console.OpenStandardInput(),
-                        Console.OpenStandardOutput(), Console.OpenStandardError(), cancel.Token);
+                {
+                    string runDirectory = directory;
+                    for (int attempt = 0; ; attempt++)
+                    {
+                        var workerArgs = args.ToArray();
+                        int outputIndex = Array.IndexOf(workerArgs, "--out");
+                        if (outputIndex >= 0) workerArgs[outputIndex + 1] = runDirectory;
+                        int code = await SessionProcessSupervisor.RunAsync(runDirectory, workerArgs,
+                            SessionProcessSupervisor.WorkerStart(runDirectory, workerArgs), Console.OpenStandardInput(),
+                            Console.OpenStandardOutput(), Console.OpenStandardError(), cancel.Token);
+                        if (!httpPort.HasValue || cancel.IsCancellationRequested) return code;
+                        Console.Error.WriteLine($"HTTP MCP worker exited with {code}. Restarting with a new session journal.");
+                        await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, 1 << Math.Min(5, attempt))), cancel.Token);
+                        runDirectory = Path.Combine(directory, $"restart-{attempt + 1:D3}-{Guid.NewGuid():N}");
+                    }
+                }
 
                 using var evidence = new SessionEvidence(directory, args);
                 AppDomain.CurrentDomain.UnhandledException += (_, e) =>
@@ -103,6 +124,10 @@ public static class Program
                 await using var localEvents = streamPort is { } listenPort
                     ? new BridgeEventStream(bridge, listenPort, cancel.Token) : null;
                 if (localEvents is not null) Log($"Local events at 127.0.0.1:{localEvents.Port}");
+                await using var http = httpPort.HasValue
+                    ? new McpHttpHost(httpPort.Value, () => new CozmoMcpServer(bridge, Log, evidence.Record))
+                    : null;
+                if (http is not null) Log($"HTTP MCP listening at {await http.StartAsync(cancel.Token)}");
                 // Serve initialization immediately while the real engine loads its resources.
                 // The bridge exposes native readiness and admission, including not-ready results.
                 var startup = Task.Run(() =>
@@ -117,7 +142,14 @@ public static class Program
                 });
                 try
                 {
-                    await new CozmoMcpServer(bridge, Log, evidence.Record, channel).RunAsync(Console.In, protocolOutput, cancel.Token);
+                    if (http is null)
+                        await new CozmoMcpServer(bridge, Log, evidence.Record, channel).RunAsync(Console.In, protocolOutput, cancel.Token);
+                    else
+                    {
+                        // Only the supervisor owns this pipe. EOF closes the worker
+                        // on orderly shutdown or if its parent process disappears.
+                        await Console.OpenStandardInput().ReadAsync(new byte[1], cancel.Token);
+                    }
                     evidence.Finish("closed", bridge.GetState(), exitCode: 0);
                 }
                 catch (Exception error)
