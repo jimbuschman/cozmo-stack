@@ -12,6 +12,7 @@ public sealed record BridgeCameraImage(byte[] Png, JsonElement Metadata);
 public sealed partial class CozmoBridge
 {
     private readonly object cameraGate = new();
+    private TaskCompletionSource cameraChanged = NewEventSignal();
     private sealed record ReceivedCameraFrame(EngineRobot? Owner, CameraFrame Frame, double? Head);
     private ReceivedCameraFrame? receivedCamera;
     private (EngineRobot Owner, CameraFrame Frame, uint Origin)? returnedImage;
@@ -63,7 +64,7 @@ public sealed partial class CozmoBridge
         Robot.Sensors.UnexpectedMovementDetected -= UnexpectedMovement;
         Robot.Sensors.RobotHiccupsStarted -= OnHiccupsStarted;
         Robot.State.StateUpdated -= PowerState;
-        lock (cameraGate) { receivedCamera = null; processedCamera = null; returnedImage = null; }
+        lock (cameraGate) { receivedCamera = null; processedCamera = null; returnedImage = null; cameraChanged.TrySetResult(); }
     }
     private void CameraReceived(CameraFrame frame)
     {
@@ -79,6 +80,9 @@ public sealed partial class CozmoBridge
                 frame.Timestamp < previous.Frame.Timestamp))
                 processedCamera = null;
             receivedCamera = new(owner, frame, head);
+            var changed = cameraChanged;
+            cameraChanged = NewEventSignal();
+            changed.TrySetResult();
         }
     }
 
@@ -129,6 +133,30 @@ public sealed partial class CozmoBridge
         if (owner.Lifetime.Destroying || !ReferenceEquals(engine.Robot, owner))
             return Task.FromResult(CommandResult.Action(false, null, "Robot owner retired during the headlight request", true));
         return Task.FromResult(CommandResult.Confirmed(new { enabled }));
+    }
+
+    private async Task<uint?> WaitForFreshImageId(EngineRobot owner, uint origin, uint oldId, uint completedStamp,
+        CameraFrame? frameAtCompletion, CancellationToken token)
+    {
+        // Bridge-only bound: no camera mode changes or fabricated image ids.
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+        while (!wait.IsCancellationRequested)
+        {
+            Task signal;
+            lock (cameraGate)
+            {
+                if (Volatile.Read(ref disposed) || !ReferenceEquals(Robot.Engine.Robot, owner) ||
+                    owner.Lifetime.Destroying || owner.CurrentOriginId != origin) return null;
+                if (receivedCamera is { } received && ReferenceEquals(received.Owner, owner) &&
+                    !ReferenceEquals(received.Frame, frameAtCompletion) && received.Frame.ImageId != oldId && unchecked((int)(received.Frame.Timestamp - completedStamp)) > 0)
+                    return received.Frame.ImageId;
+                signal = cameraChanged.Task;
+            }
+            try { await signal.WaitAsync(wait.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return null; }
+        }
+        return null;
     }
 
     /// <summary>Decodes a snapshot without requesting frames or changing vision modes.</summary>

@@ -12,6 +12,8 @@ With normal MCP defaults, `C2:speech-expression` chooses a shipped gesture for s
 
 If Cozmo is holding an unmarked object, call `set-carrying` with `enabled:true` and an optional note. The C2 carry guard holds animation lift tracks (not direct lift commands), without disabling any reactions. Look at `carryGuard` in state/context; the native `isCarrying` and `carriedObjectId` still describe known marked objects. It clears when the robot detects being picked up, on an explicit put-down request, or when you turn it off. Disabled with `--baseline`.
 
+For visual steering, `turn-toward-image-point` reports `expectedPixel` from the measured final body/head angles; this is an angular prediction only, not a depth or parallax estimate. `approach-image-point` takes the latest returned image ID, x, optional y, and a positive `distanceMm`; it turns then drives at most 200 mm at 50 mm/s, with native cliff and unexpected-movement handling left enabled. Choose a short, visibly clear route. It stops on a cliff/pickup/unexpected movement and returns the stop reason, its native result, and a fresh image ID if one arrives within two seconds after the drive. Call `get_camera_image` to inspect it; if no fresh frame arrived, do not treat the old frame as fresh.
+
 ## Working together
 
 Call `get_context` at the start of each turn. Pass the previous cursor to read new significant events, and check gap, truncated and sighting ages before relying on old positions.

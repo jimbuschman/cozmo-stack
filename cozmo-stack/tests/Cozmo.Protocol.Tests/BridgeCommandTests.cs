@@ -3,6 +3,7 @@ using Cozmo.Bridge;
 using Cozmo.Robot;
 using Cozmo.Robot.Animation;
 using Cozmo.Robot.Behavior;
+using Cozmo.Robot.Manipulation;
 using Cozmo.Robot.Vision;
 using Xunit;
 using Fixture = Cozmo.Protocol.Tests.PickupPyramidNativeExecutionTests.Fixture;
@@ -87,6 +88,117 @@ public sealed class BridgeCommandTests
         var angles = result.GetProperty("report");
         Assert.Equal(-Math.Atan2(40, 290), angles.GetProperty("bodyRadians").GetDouble(), 4);
         Assert.Equal(-0.15 + Math.Atan2(30, 291), angles.GetProperty("headRadians").GetDouble(), 4);
+    }
+
+    [Fact]
+    public void ExpectedPixelInvertsNativeAimAnglesUsingMeasuredPose()
+    {
+        using var f = new Fixture(sourceNvEmpty: true);
+        var cal = f.Rig.Robot.CameraSettings.Calibration!.Scaled(320, 240);
+        var target = TurnTowardsImagePoint.Angles(cal, 200, 90, 0.3, -0.15);
+        var before = CozmoBridge.ExpectedPixel(cal, target.BodyRad, target.HeadRad, 0.3, -0.15)!;
+        Assert.Equal(200, before.X, 4);
+        Assert.Equal(90, before.Y!.Value, 4);
+        var after = CozmoBridge.ExpectedPixel(cal, target.BodyRad, target.HeadRad, target.BodyRad, target.HeadRad)!;
+        Assert.Equal(cal.CenterX, after.X);
+        Assert.Equal(cal.CenterY, after.Y!.Value);
+        Assert.True(after.WithinFrame);
+        Assert.Null(CozmoBridge.ExpectedPixel(cal, target.BodyRad, null, target.BodyRad, 0)!.Y);
+        Assert.Null(CozmoBridge.ExpectedPixel(cal, Math.PI, null, 0, 0));
+    }
+
+    [Fact]
+    public async Task ImageApproachCompletesNativeDriveAndWaitsForPostDriveFrame()
+    {
+        using var f = new Fixture(sourceNvEmpty: true);
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        f.Motors(); f.Image(220, cube: true);
+        Assert.Equal(220u, bridge.GetCameraImage().Metadata.GetProperty("imageId").GetUInt32());
+        var stale = await Invoke(bridge, "approach-image-point", """{"imageId":219,"x":160,"distanceMm":40}""");
+        Assert.False(stale.GetProperty("admitted").GetBoolean());
+        using var cancel = new CancellationTokenSource();
+        var approach = Invoke(bridge, "approach-image-point", """{"imageId":220,"x":160,"distanceMm":40}""", cancel.Token);
+        int mark = f.Rig.Mark();
+        for (int i = 0; i < 100 && !f.Rig.SentSince(mark).OfType<ExecutePath>().Any() && !approach.IsCompleted; i++)
+        {
+            f.Motors(); await Task.Delay(5);
+        }
+        var path = Assert.Single(f.Rig.SentSince(mark).OfType<ExecutePath>());
+        var drive = Assert.IsType<Robot.Manipulation.DriveStraightAction>(f.Robot.ActionList.GetCurrentAction());
+        Assert.Equal(40d, drive.DistanceMm);
+        f.Rig.Data(new PathFollowingEvent { EventId = path.EventId, EventType = (byte)PathEventType.Started });
+        f.X += 40; f.Motors();
+        f.Rig.Data(new PathFollowingEvent { EventId = path.EventId, EventType = (byte)PathEventType.Completed });
+        f.Rig.Tick();
+        // No captured post-drive frame yet: do not mislabel the original image.
+        Assert.False(approach.IsCompleted);
+        for (uint id = 221; id < 250 && !approach.IsCompleted; id++)
+        {
+            f.Motors(); f.Image(id, cube: true); await Task.Delay(10);
+        }
+        var reply = await approach.WaitAsync(TimeSpan.FromSeconds(4));
+        var report = reply.GetProperty("report");
+        Assert.Equal(0u, report.GetProperty("turnEngineResult").GetUInt32());
+        Assert.Equal(0u, report.GetProperty("driveEngineResult").GetUInt32());
+        Assert.Null(report.GetProperty("stopReason").GetString());
+        Assert.True(report.GetProperty("freshImageAvailable").GetBoolean());
+        Assert.True(report.GetProperty("freshImageId").GetUInt32() > 220);
+        Assert.Equal(160d, report.GetProperty("turn").GetProperty("expectedPixel").GetProperty("x").GetDouble(), 3);
+    }
+
+    [Fact]
+    public async Task ImageApproachCannotStartSecondLegAfterBridgeDisposes()
+    {
+        using var f = new Fixture(sourceNvEmpty: true);
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        f.Motors(); f.Image(230, cube: true);
+        bridge.GetCameraImage();
+        var approach = Invoke(bridge, "approach-image-point", """{"imageId":230,"x":200,"distanceMm":40}""");
+        var turn = Assert.IsType<NativeTurnInPlaceRunner>(f.Robot.ActionList.GetCurrentAction());
+        int mark = f.Rig.Mark();
+        bridge.Dispose();
+        var reply = await approach.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal("unknown", reply.GetProperty("status").GetString());
+        for (int i = 0; i < 30; i++) { f.Motors(); await Task.Delay(5); }
+        Assert.True(turn.DestructionObserved);
+        Assert.Empty(f.Rig.SentSince(mark).OfType<ExecutePath>());
+        Assert.IsNotType<Robot.Manipulation.DriveStraightAction>(f.Robot.ActionList.GetCurrentAction());
+    }
+
+    [Fact]
+    public async Task ImageApproachCapsNativeDriveAndCliffStopPreventsContinuation()
+    {
+        using var f = new Fixture(sourceNvEmpty: true);
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        f.Motors(); f.Image(210, cube: true);
+        Assert.Equal(210u, bridge.GetCameraImage().Metadata.GetProperty("imageId").GetUInt32());
+        using var cancel = new CancellationTokenSource();
+        var approach = Invoke(bridge, "approach-image-point", """{"imageId":210,"x":160,"distanceMm":900}""", cancel.Token);
+        for (int i = 0; i < 100 && f.Robot.ActionList.GetCurrentAction() is not Robot.Manipulation.DriveStraightAction && !approach.IsCompleted; i++)
+        {
+            f.Motors(); await Task.Delay(5);
+        }
+        var drive = Assert.IsType<Robot.Manipulation.DriveStraightAction>(f.Robot.ActionList.GetCurrentAction());
+        Assert.Equal(200d, drive.DistanceMm);
+        Assert.Equal(50f, drive.SpeedMmps);
+        Assert.False(drive.ShouldPlayAnimation);
+        f.Rig.Data(new RobotStopped { Field0 = 1 });
+        f.Rig.Data(new CliffEvent { Timestamp = f.Robot.StoredState!.Timestamp, DetectedFlags = 3, DidStopForCliff = true });
+        f.Rig.Tick();
+        // A camera frame strictly newer than the completion state provides the return ID.
+        for (uint id = 211; id < 250 && !approach.IsCompleted; id++)
+        {
+            f.Motors(RobotStatusFlag.CliffDetected); f.Image(id, cube: true); await Task.Delay(10);
+        }
+        var reply = await approach.WaitAsync(TimeSpan.FromSeconds(4));
+        var report = reply.GetProperty("report");
+        Assert.Equal(900f, report.GetProperty("requestedDistanceMm").GetSingle());
+        Assert.Equal(200f, report.GetProperty("commandedDistanceMm").GetSingle());
+        Assert.Contains("cliff", report.GetProperty("stopReason").GetString()!, StringComparison.OrdinalIgnoreCase);
+        Assert.NotEqual(0u, report.GetProperty("driveEngineResult").GetUInt32());
+        Assert.True(report.GetProperty("freshImageAvailable").GetBoolean());
+        Assert.True(report.GetProperty("freshImageId").GetUInt32() > 210);
+        Assert.NotSame(drive, f.Robot.ActionList.GetCurrentAction());
     }
 
     // 0x005404F2/0x00540506 -> 0x006415C4..0x0064169A: requested tracks in
@@ -480,7 +592,7 @@ public sealed class BridgeCommandTests
         var entries = bridge.GetCommandCatalogue().EnumerateArray().ToArray();
         Assert.Equal(new[]
         {
-            "turn-toward-image-point", "head", "lift", "drive-straight", "turn-in-place", "turn-to-face", "turn-to-cube", "track-face",
+            "turn-toward-image-point", "approach-image-point", "head", "lift", "drive-straight", "turn-in-place", "turn-to-face", "turn-to-cube", "track-face",
             "animation", "say-text", "pickup", "set-carrying", "put-down", "roll", "stack", "flip", "wheelie", "go-to-pose",
             "drive-off-charger", "explore", "go-home", "mount-charger", "search-for-face", "come-here", "face-directed-response", "teach-face", "enroll-face", "rename-face", "erase-face", "set_camera_color", "set-headlight",
             "set-backpack-lights", "set-cube-lights", "connect", "lock-reactions", "unlock-reactions", "cancel-action", "request-behavior", "request-spark", "play-arbitrary-anim", "freeplay", "wake", "set_needs_mode", "set_needs",

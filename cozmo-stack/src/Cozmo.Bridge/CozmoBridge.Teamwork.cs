@@ -13,6 +13,7 @@ public sealed partial class CozmoBridge
         uint origin;
         float body;
         float? head;
+        CameraCalibration scaled;
         Task<CommandResult> turn;
         using (engine.EnterSynchronousOwner())
         {
@@ -37,7 +38,7 @@ public sealed partial class CozmoBridge
             if (owner.PoseHistory.ComputeStateAt(timestamp, ref resolved, history, false) != 0 ||
                 history.State.PoseOriginId != origin)
                 return Refused("No exposure pose in the current origin. Read get_camera_image again.");
-            var scaled = cal.Scaled(EncodedImageDecoder.Columns, EncodedImageDecoder.Rows);
+            scaled = cal.Scaled(EncodedImageDecoder.Columns, EncodedImageDecoder.Rows);
             // ComputeTurnTowardsImagePointAngles 0x0051879C uses the exposure pose.
             var angles = TurnTowardsImagePoint.Angles(scaled, x, y ?? scaled.CenterY, history.Pose.AngleAroundZ, history.State.HeadAngle);
             body = (float)angles.BodyRad;
@@ -51,13 +52,148 @@ public sealed partial class CozmoBridge
             Task<CommandResult> move;
             using (engine.EnterSynchronousOwner())
             {
-                if (!ReferenceEquals(owner, engine.Robot) || owner.Lifetime.Destroying || owner.CurrentOriginId != origin)
-                    return Refused("Owner or origin changed during turn.") with { Report = new { imageId = id, bodyRadians = body } };
+                if (Volatile.Read(ref disposed) || !ReferenceEquals(owner, engine.Robot) || owner.Lifetime.Destroying || owner.CurrentOriginId != origin)
+                    return Refused("Bridge, owner or origin changed during turn.") with { Report = new { imageId = id, bodyRadians = body } };
                 move = FromAction(Robot.Motion.QueueAiHeadAngleAsync(tilt, token));
             }
             result = await move.ConfigureAwait(false);
         }
-        return result with { Report = new { imageId = id, bodyRadians = body, headRadians = head } };
+        PixelPrediction? expectedPixel = null;
+        using (engine.EnterSynchronousOwner())
+        {
+            if (result.EngineResult == 0 && ReferenceEquals(owner, engine.Robot) &&
+                !owner.Lifetime.Destroying && owner.CurrentOriginId == origin && owner.StoredState is { } state)
+            {
+                // Host diagnostic only: invert the native angular aim model at
+                // 0x0051879C using the measured final heading and head angle.
+                // Without a depth observation, translation/parallax is not known.
+                expectedPixel = ExpectedPixel(scaled, body, head, owner.GetCheckedMainPose().AngleAroundZ, state.HeadAngle);
+            }
+        }
+        return result with { Report = new { imageId = id, bodyRadians = body, headRadians = head, expectedPixel } };
+    }
+
+    internal sealed record PixelPrediction(double X, double? Y, bool WithinFrame);
+
+    internal static PixelPrediction? ExpectedPixel(CameraCalibration cal, double targetBody, double? targetHead,
+        double observedBody, double observedHead)
+    {
+        double h = Math.IEEERemainder(targetBody - observedBody, Math.Tau);
+        double? v = targetHead is { } tilt ? tilt - observedHead : null;
+        if (!double.IsFinite(h) || Math.Abs(h) >= Math.PI / 2 ||
+            v is { } pitch && (!double.IsFinite(pitch) || Math.Abs(pitch) >= Math.PI / 2)) return null;
+        double x = cal.CenterX - cal.FocalLengthX * Math.Tan(h);
+        double? y = v is { } p ? cal.CenterY - cal.FocalLengthY * Math.Tan(p) : null;
+        return new(x, y, x >= 0 && x < cal.Columns && (y is null || y >= 0 && y < cal.Rows));
+    }
+
+    // Bounded bridge orchestration, not an engine action or navigation algorithm.
+    // Uses the same native camera turn and DriveStraight factory (0x00529EF6..1A).
+    internal const float ApproachMaximumDistanceMm = 200f;
+    internal const float ApproachSpeedMmps = 50f;
+
+    private async Task<CommandResult> ApproachPixel(uint id, int x, int? y, float requestedDistance, CancellationToken token)
+    {
+        var engine = Robot.Engine;
+        EngineRobot? owner;
+        uint origin;
+        float distance = Math.Min(requestedDistance, ApproachMaximumDistanceMm);
+        using (engine.EnterSynchronousOwner())
+        {
+            owner = engine.Robot;
+            if (owner is null || owner.Lifetime.Destroying || !engine.IsReadyDelivered || engine.ConnectionState != 2)
+                return CommandResult.NotReady();
+            origin = owner.CurrentOriginId;
+        }
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        string? interruption = null;
+        void Halt(string reason)
+        {
+            if (Interlocked.CompareExchange(ref interruption, reason, null) == null) stop.Cancel();
+        }
+        void Cliff(CliffReport report) { if (report.Sensors != CliffSensors.None) Halt("cliff detected"); }
+        // The native D4 enabled-cliff path ends behavior, cancels actions and
+        // broadcasts RobotStopped at 0x00535436..80, before this observer.
+        void Stopped() => Halt("cliff stop (RobotStopped)");
+        void Unexpected(UnexpectedMovementReport report) => Halt("unexpected movement");
+        void Treads(OffTreadsState from, OffTreadsState to) { if (to != OffTreadsState.OnTreads) Halt("robot off treads"); }
+        string? Block()
+        {
+            if (Volatile.Read(ref interruption) is { } reason) return reason;
+            if (Volatile.Read(ref disposed)) return "bridge session ended";
+            if (!ReferenceEquals(owner, engine.Robot) || owner.Lifetime.Destroying || owner.CurrentOriginId != origin)
+                return "robot or map origin changed";
+            if (Robot.Sensors.CliffDetectedByEvent || Robot.Sensors.CliffDetectedNow) return "cliff detected";
+            if (!Robot.Sensors.CliffSensorEnabled) return "cliff protection disabled";
+            if (Robot.Sensors.OffTreadsState != OffTreadsState.OnTreads) return "robot off treads";
+            if (Robot.Sensors.OnChargerPlatform || Robot.Sensors.OnChargerContacts) return "robot on charger";
+            return token.IsCancellationRequested ? "caller cancelled" : null;
+        }
+
+        CommandResult? turn = null, drive = null;
+        Robot.Sensors.CliffDetectedInternal += Cliff;
+        Robot.Sensors.RobotStoppedInternal += Stopped;
+        Robot.Sensors.UnexpectedMovementDetectedInternal += Unexpected;
+        Robot.Sensors.OffTreadsStateChangedInternal += Treads;
+        try
+        {
+            string? blocked;
+            Task<CommandResult>? turning;
+            using (engine.EnterSynchronousOwner())
+            {
+                blocked = Block();
+                turning = blocked is null ? TurnToPixel(id, x, y, stop.Token) : null;
+            }
+            if (turning is null) return Refused(blocked!) with { Report = Report(blocked, null) };
+            turn = await turning.ConfigureAwait(false);
+            Task<CommandResult>? driving;
+            using (engine.EnterSynchronousOwner())
+            {
+                blocked = Block(); // observes the complete native D4 dispatch before admitting the next action
+                driving = turn.EngineResult == 0 && blocked is null
+                    ? FromAction(Robot.Motion.QueueAiDriveStraightAsync(distance, ApproachSpeedMmps, false, stop.Token))
+                    : null;
+            }
+            if (driving is null)
+            {
+                string reason = blocked ?? turn.Detail ?? "turn failed";
+                return (blocked is null ? turn : turn with { Detail = reason, Status = "interrupted" })
+                    with { Report = Report(reason, null) };
+            }
+            drive = await driving.ConfigureAwait(false);
+            uint? completedStamp;
+            CameraFrame? frameAtCompletion;
+            using (engine.EnterSynchronousOwner())
+            {
+                blocked = Block();
+                completedStamp = ReferenceEquals(owner, engine.Robot) && owner.CurrentOriginId == origin
+                    ? owner.StoredState?.Timestamp : null;
+                lock (cameraGate) frameAtCompletion = receivedCamera?.Frame;
+            }
+            uint? fresh = completedStamp is { } timestamp
+                ? await WaitForFreshImageId(owner, origin, id, timestamp, frameAtCompletion, token).ConfigureAwait(false) : null;
+            string? endReason = blocked ?? (drive.EngineResult == 0 ? null : drive.Detail ?? "drive failed");
+            // Never turn a native interruption into a success report.
+            return (endReason is not null && drive.EngineResult == 0
+                ? drive with { Status = "interrupted", Detail = endReason }
+                : drive with { Detail = endReason ?? drive.Detail })
+                with { Report = Report(endReason, fresh) };
+        }
+        finally
+        {
+            Robot.Sensors.CliffDetectedInternal -= Cliff;
+            Robot.Sensors.RobotStoppedInternal -= Stopped;
+            Robot.Sensors.UnexpectedMovementDetectedInternal -= Unexpected;
+            Robot.Sensors.OffTreadsStateChangedInternal -= Treads;
+        }
+
+        object Report(string? reason, uint? freshImageId) => new
+        {
+            imageId = id, requestedDistanceMm = requestedDistance, commandedDistanceMm = distance,
+            distanceCapMm = ApproachMaximumDistanceMm, speedMmps = ApproachSpeedMmps,
+            turn = turn?.Report, turnEngineResult = turn?.EngineResult, driveEngineResult = drive?.EngineResult,
+            stopReason = reason, freshImageId, freshImageAvailable = freshImageId.HasValue
+        };
     }
 
     private static CommandResult Refused(string reason) => new("not-admitted", false, null, null, reason);
