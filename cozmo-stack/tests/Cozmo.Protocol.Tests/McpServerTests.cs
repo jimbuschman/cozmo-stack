@@ -135,7 +135,7 @@ public sealed class McpServerTests
         await using var client = new Client(bridge);
         await client.Initialize();
         var tools = (await client.Request("tools/list", new { })).GetProperty("result").GetProperty("tools");
-        Assert.Equal(49, tools.GetArrayLength());
+        Assert.Equal(50, tools.GetArrayLength());
         var context = Data(await client.Tool("get_context", new { since = 0 }));
         Assert.True(context.GetProperty("current").GetProperty("connection").GetProperty("connected").GetBoolean());
         Assert.Empty(context.GetProperty("outstanding").EnumerateArray());

@@ -35,6 +35,7 @@ public interface IAnimationSink
     bool LastSendSucceeded => true;
     // C2 host-only overlay; baseline sinks and tests never suppress motion.
     bool SuppressAnimationBodyMotion => false;
+    bool SuppressAnimationLiftMotion => false;
     /// <summary>0x93 animHeadAngle {u16 duration, s8 angle} (C2), the variability already drawn.</summary>
     void Head(sbyte angleDeg, uint durationMs);
     /// <summary>0x94 animLiftHeight {u16 duration, u8 height} (C3), the variability already drawn.</summary>
@@ -340,6 +341,24 @@ public sealed class StreamSendBuffer
 
     internal static bool IsAnimationBodyMotion(string? tagName) =>
         tagName is "animBodyMotion" or "animTurnToRecordedHeading";
+
+    internal static bool IsAnimationLiftMotion(string? tagName) => tagName == "animLiftHeight";
+
+    internal int DiscardAnimationLiftMotion()
+    {
+        lock (_gate)
+        {
+            int discarded = 0;
+            for (var node = _fifo.First; node is not null;)
+            {
+                var next = node.Next;
+                if (IsAnimationLiftMotion(node.Value.TagName)) { _fifo.Remove(node); discarded++; }
+                node = next;
+            }
+            return discarded;
+        }
+    }
+
 
     /// <summary>Messages still buffered for <paramref name="owner"/>.</summary>
     public int PendingFor(object owner)
@@ -2176,6 +2195,10 @@ public sealed class AnimationScheduler
         // C2:cliff-hold-still. Native 0x0057CA48..7A always buffers these
         // two motion tracks; our selectable overlay skips them, not the timeline.
         if (StreamSendBuffer.IsAnimationBodyMotion(tagName) && _sink.SuppressAnimationBodyMotion)
+            return 0;
+        // C2:carry-guard skips only the native animLiftHeight stream message
+        // from 0x0057C9E6..0x0057C9F4, not the keyframe timeline.
+        if (StreamSendBuffer.IsAnimationLiftMotion(tagName) && _sink.SuppressAnimationLiftMotion)
             return 0;
         return Stream.Buffer(_owner, size, isAudio, () =>
         {

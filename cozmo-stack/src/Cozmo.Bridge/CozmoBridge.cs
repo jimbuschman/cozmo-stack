@@ -168,6 +168,7 @@ public sealed partial class CozmoBridge
             physicalReactionChecks = connected ? ReadPhysicalReactionChecks() : [],
             isCarrying = connected ? carried.HasValue : (bool?)null,
             carriedObjectId = carried,
+            carryGuard = connected && Robot.Engine.Options.C2.CarryGuard ? Robot.Engine.Robot?.C2CarryGuard : null,
             isOnCharger = raw?.Has(RobotStatusFlag.IsOnCharger),
             isCharging = connected && raw is not null ? Robot.State.Charging : (bool?)null,
             knownChargers = connected ? world.LocatedObjects.Where(o => o.OriginId == world.CurrentOriginId && o.Type == ObjectType.Charger_Basic)

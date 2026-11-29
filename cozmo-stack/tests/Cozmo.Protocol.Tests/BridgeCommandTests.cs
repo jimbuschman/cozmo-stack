@@ -481,7 +481,7 @@ public sealed class BridgeCommandTests
         Assert.Equal(new[]
         {
             "turn-toward-image-point", "head", "lift", "drive-straight", "turn-in-place", "turn-to-face", "turn-to-cube", "track-face",
-            "animation", "say-text", "pickup", "put-down", "roll", "stack", "flip", "wheelie", "go-to-pose",
+            "animation", "say-text", "pickup", "set-carrying", "put-down", "roll", "stack", "flip", "wheelie", "go-to-pose",
             "drive-off-charger", "explore", "go-home", "mount-charger", "search-for-face", "come-here", "face-directed-response", "teach-face", "enroll-face", "rename-face", "erase-face", "set_camera_color", "set-headlight",
             "set-backpack-lights", "set-cube-lights", "connect", "lock-reactions", "unlock-reactions", "cancel-action", "request-behavior", "request-spark", "play-arbitrary-anim", "freeplay", "wake", "set_needs_mode", "set_needs",
         }, entries.Select(entry => entry.GetProperty("name").GetString()));
@@ -496,6 +496,11 @@ public sealed class BridgeCommandTests
         var animation = entries.Single(e => e.GetProperty("name").GetString() == "animation").GetProperty("argumentsSchema").GetProperty("properties");
         Assert.Contains(animation.GetProperty("trigger").GetProperty("enum").EnumerateArray(), name => name.GetString() == "CodeLabHappy");
         Assert.Equal(1, animation.GetProperty("loops").GetProperty("default").GetInt32());
+        var carrying = entries.Single(e => e.GetProperty("name").GetString() == "set-carrying").GetProperty("argumentsSchema");
+        Assert.Equal(new[] { "enabled" }, carrying.GetProperty("required").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal("boolean", carrying.GetProperty("properties").GetProperty("enabled").GetProperty("type").GetString());
+        Assert.Equal("string", carrying.GetProperty("properties").GetProperty("note").GetProperty("type").GetString());
+
     }
 
     [Theory]

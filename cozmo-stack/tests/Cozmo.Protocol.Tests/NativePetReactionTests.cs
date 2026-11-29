@@ -191,16 +191,27 @@ public sealed class NativePetReactionTests
         owner.ActionList.Cancel(tracker.Tag);
     }
 
-    [Fact]
-    public void ConfiguredReactionUsesAudioFromEngineResourcesAndThenTracksPet()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ConfiguredReactionUsesAudioFromEngineResourcesAndThenTracksPet(bool extension, bool carrying)
     {
         if (ShippedLibraries.FindLibDir() is null) return;
-        var options = new CozmoEngineOptions { ResourcesPath = PickupPyramidNativeExecutionTests.Resources(), BlockPoolPath = "" };
+        var options = new CozmoEngineOptions { ResourcesPath = PickupPyramidNativeExecutionTests.Resources(), BlockPoolPath = "",
+            C2 = CozmoC2Settings.Baseline with { CarryGuard = extension } };
         var sink = new Sink();
         using var f = new Fixture(preloadAnimations: true, pumpAnimations: true, sourceNvEmpty: true, engineOptions: options,
             engineCreated: engine => engine.RuntimeAudioSinkForTest = () => sink);
         Assert.NotNull(f.Rig.Engine.RuntimeWwiseAudio);
         Assert.Same(f.Rig.Engine.RuntimeWwiseAudio, f.Robot.GetCannedSpeechOwner());
+        using var bridge = new Cozmo.Bridge.CozmoBridge(f.Rig.Robot);
+        if (carrying)
+        {
+            var declared = BridgeCommandTests.Invoke(bridge, "set-carrying", """{"enabled":true,"note":"print"}""").GetAwaiter().GetResult();
+            Assert.Equal("submitted", declared.GetProperty("status").GetString());
+            Assert.True(f.Robot.C2CarryGuardActive);
+        }
         f.Rig.DefaultTickMs=0;
         var detector=new Detector {Result=new[]{Pet(7, PetType.Dog)}};
         f.M.Vision.PetDetector=detector;f.Rig.Robot.SetVisionWhileMoving(true);f.Rig.Tick(20);
@@ -244,6 +255,11 @@ public sealed class NativePetReactionTests
         Assert.Contains(messages.Skip(ownedStart+1).Take(ownedEnd-ownedStart-1).OfType<AudioSample>(),
             sample=>sample.Samples.Any(b=>b!=0xFF && b!=0x7F));
         Assert.Contains("petdetection",animation.GetAnimationCompletionName(),StringComparison.OrdinalIgnoreCase);
+        var petClip = f.Rig.Robot.Animations.Library!.GetClip(animation.GetAnimationCompletionName()!);
+        Assert.Contains(petClip.Keyframes, frame => frame is LiftKeyframe);
+        var playback = messages.Skip(ownedStart+1).Take(ownedEnd-ownedStart-1).ToArray();
+        Assert.Equal(!carrying, playback.OfType<LiftHeight>().Any());
+        Assert.Contains(playback, m => m is FaceImage);
         manager.Stop(BehaviorStopReason.Interrupted,f.Rig.Engine.Timer.SecondsF);
     }
 }

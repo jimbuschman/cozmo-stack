@@ -188,6 +188,10 @@ public sealed class CozmoSensors
     internal event Action<OffTreadsState, OffTreadsState>? WhiteboardOffTreadsStateChanged;
     internal void DispatchOffTreadsStateChanged(OffTreadsState from, OffTreadsState to)
     {
+        // C2:carry-guard clears on native pickup detection (InAir, 0x0060DDCE),
+        // before subscribers can start ReactToPickup. This does not change reaction admission.
+        if (to == OffTreadsState.InAir && _robot.Engine.Robot is { C2CarryGuardActive: true } carryOwner)
+            carryOwner.SetC2CarryGuard(_robot, false, null, "pickup detected");
         _robot.Engine.QueueAppEvent(_robot.Engine.CaptureAppEvent(OffTreadsStateChanged,from,to));
         ConfiguredBehaviorOffTreadsStateChanged?.Invoke(from,to); // phase 1 configured behavior container
         // Other M15-066 phase-1/2 subscribers remain unbound; M15-068 order remains open.

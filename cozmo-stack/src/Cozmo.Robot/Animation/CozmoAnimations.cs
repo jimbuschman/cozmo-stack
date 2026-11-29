@@ -36,6 +36,7 @@ public sealed class RobotAnimationSink : IAnimationSink
     /// <summary>Whether the last message this sink sent went out (the stream counts only successful sends, 0x0057BFAE).</summary>
     public bool LastSendSucceeded { get; private set; } = true;
     public bool SuppressAnimationBodyMotion => _robot.Engine.Robot?.C2CliffHoldActive == true;
+    public bool SuppressAnimationLiftMotion => _robot.Engine.Robot?.C2CarryGuardActive == true;
 
     private void Send(RobotMessage m) => LastSendSucceeded = _robot.SendMessage(m, flush: true);
 

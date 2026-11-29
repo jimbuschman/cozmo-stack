@@ -1068,6 +1068,7 @@ public sealed partial class CozmoMotion
         }
         // C2 overlay already covers this bit; native action locks still retain their owners.
         if ((scopedOwner ?? _robot.Engine.Robot)?.C2CliffHoldActive == true) newly &= unchecked((byte)~BodyTrack);
+        if ((scopedOwner ?? _robot.Engine.Robot)?.C2CarryGuardActive == true) newly &= unchecked((byte)~LiftTrack);
         if (newly != 0)
         {
             var message=new DisableAnimTracks { Field0 = newly };
@@ -1111,6 +1112,7 @@ public sealed partial class CozmoMotion
         }
         // C2 overlay remains a firmware animation-only lock, even when a native action unlocks.
         if ((scopedOwner ?? _robot.Engine.Robot)?.C2CliffHoldActive == true) enable &= unchecked((byte)~BodyTrack);
+        if ((scopedOwner ?? _robot.Engine.Robot)?.C2CarryGuardActive == true) enable &= unchecked((byte)~LiftTrack);
         if (enable != 0)
         {
             var message=new EnableAnimTracks { Field0 = enable };
@@ -1130,6 +1132,19 @@ public sealed partial class CozmoMotion
             if (IsTrackLockedLocked(BodyTrack)) return true;
             RobotMessage message = hold ? new DisableAnimTracks { Field0 = BodyTrack } : new EnableAnimTracks { Field0 = BodyTrack };
             return owner.SendCheckedOwned(message, () => owner.C2CliffHoldActive == hold);
+        }
+    }
+
+    // C2 carry guard coalesces with native lift-track ownership, but does
+    // not reserve a movement action track (the firmware mask is animation-only).
+    internal bool SetC2CarryAnimationTrack(EngineRobot owner, bool hold)
+    {
+        lock (_gate)
+        {
+            if (owner.Lifetime.Destroying || !ReferenceEquals(_robot.Engine.Robot, owner)) return false;
+            if (IsTrackLockedLocked(LiftTrack)) return true;
+            RobotMessage message = hold ? new DisableAnimTracks { Field0 = LiftTrack } : new EnableAnimTracks { Field0 = LiftTrack };
+            return owner.SendCheckedOwned(message, () => owner.C2CarryGuardActive == hold);
         }
     }
 
@@ -1299,7 +1314,16 @@ public sealed partial class CozmoMotion
                 string name = k < AnimTrackNames.Length ? AnimTrackNames[k] : "(null)";
                 _robot.Engine.EmitSourceLog(EngineLogLevel.Info, "Unnamed", "MovementComponent.UnlockAllTracks", $"Unlocking track {name}");
                 _trackLocks[k].Clear();
-                _robot.SendMessage(new EnableAnimTracks { Field0 = (byte)k });   // the index k, not 1<<k
+                // Native 0x00640F84 sends the index (M10-004). C2 retains
+                // the animation-only lift bit even across the manager's complete unlock.
+                // In baseline keep the exact index byte, including zero.
+                byte firmwareEnable = (byte)k;
+                if (_robot.Engine.Robot?.C2CarryGuardActive == true && (firmwareEnable & LiftTrack) != 0)
+                {
+                    firmwareEnable &= unchecked((byte)~LiftTrack);
+                    if (firmwareEnable == 0) continue;
+                }
+                _robot.SendMessage(new EnableAnimTracks { Field0 = firmwareEnable });
             }
         }
     }
