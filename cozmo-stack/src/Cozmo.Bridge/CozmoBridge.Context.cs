@@ -105,7 +105,8 @@ public sealed partial class CozmoBridge
                     truncated = trimmed || page.Cursor < lastCursor || sightings.Count > recent.Length || actions.Length > 8,
                     hasMoreEvents = page.Cursor < lastCursor, originId = origin,
                     current = new { timestampUtc = now, activity = state.GetProperty("activity"), behavior = state.GetProperty("behavior"),
-                        reaction = state.GetProperty("reaction"), needs = state.GetProperty("needs"), connection = state.GetProperty("connection") },
+                        reaction = state.GetProperty("reaction"), needs = state.GetProperty("needs"), connection = state.GetProperty("connection"),
+                        isCarrying = state.GetProperty("isCarrying"), carriedObjectId = state.GetProperty("carriedObjectId"), carryGuard = state.GetProperty("carryGuard") },
                     outstanding = actions.Take(8), sightings = recent, events = grouped,
                 }, Json);
                 if (Encoding.UTF8.GetByteCount(snapshot.GetRawText()) <= ContextByteLimit) return snapshot;

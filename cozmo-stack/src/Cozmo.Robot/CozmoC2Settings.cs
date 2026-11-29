@@ -32,6 +32,8 @@ public sealed record CozmoC2Settings
     public bool SpeechExpression { get; init; }
     public const string PetVerificationName = "C2:pet-verification";
     public bool PetVerification { get; init; }
+    public const string CarryGuardName = "C2:carry-guard";
+    public bool CarryGuard { get; init; }
     public bool MapSave { get; init; }
     public bool ObstacleMemory { get; init; }
     public bool MapReanchor { get; init; }
@@ -40,7 +42,7 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, ChargerMemory = true, ChargerDock = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, ChargerMemory = true, ChargerDock = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true };
     public IReadOnlyList<string> ActiveExtensions
     {
         get
@@ -62,6 +64,7 @@ public sealed record CozmoC2Settings
             if (MapImage) active.Add(MapImageName);
             if (SpeechExpression) active.Add(SpeechExpressionName);
             if (PetVerification) active.Add(PetVerificationName);
+            if (CarryGuard) active.Add(CarryGuardName);
             return active;
         }
     }

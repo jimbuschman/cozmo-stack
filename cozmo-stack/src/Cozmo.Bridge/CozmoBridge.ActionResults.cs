@@ -130,6 +130,11 @@ public sealed partial class CozmoBridge
             owner.Lifetime.Destroying || !owner.FirstFullStateHandled)
             return CommandResult.NotReady();
 
+        // An explicit put-down request releases the unmarked-load declaration
+        // even if the native engine has no marked object to place.
+        if (owner.C2CarryGuardActive)
+            engine.InvokeEngineRequest(() => owner.SetC2CarryGuard(Robot, false, null, "put-down requested"));
+
         if (owner.NativeBehaviorRuntime?.Manipulation is not { } manipulation)
             return CommandResult.Action(false, null, "MISSING: M15-022 original ground-placement owners unavailable", false);
 
