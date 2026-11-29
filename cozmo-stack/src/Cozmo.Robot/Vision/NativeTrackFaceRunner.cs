@@ -24,6 +24,7 @@ internal sealed class NativeTrackFaceRunner : NativeVisionRunner
     private Vec3? _lastFollowPosition;
     private PoseTreeNode? _lastFollowOrigin;
     private int _recognizedFollowId;
+    private int? _enrolledFollowId;
     private uint _timestamp;
     private float _savedIdle = -1;
     private RetainedSubscription? _changed;
@@ -100,6 +101,8 @@ internal sealed class NativeTrackFaceRunner : NativeVisionRunner
         if (FollowPerson)
         {
             if (_faceId > 0) _recognizedFollowId = _faceId;
+            if (_faceId > 0 && M.Vision.Faces.GetNativeFace(_owner, _faceId) is { HasName: true })
+                _enrolledFollowId = _faceId;
             int resolved = M.Vision.Faces.ResolveRecentC2Remaps(_owner, _faceId);
             if (resolved != _faceId && M.Vision.Faces.GetNativeFace(_owner, _faceId) is null)
                 AdoptFollowId(resolved, "ID changed before tracker initialization");
@@ -135,7 +138,9 @@ internal sealed class NativeTrackFaceRunner : NativeVisionRunner
                 (latest > entry.LastObservedTimestamp && latest - entry.LastObservedTimestamp > 250) ||
                 !ReferenceEquals(entry.NativeObservationOrigin, _lastFollowOrigin) ||
                 entry.NativeTrackingTranslation is not { } candidate ||
-                (entry.Id > 0 && _recognizedFollowId > 0 && entry.Id != _recognizedFollowId) ||
+                (entry.Id > 0 && _recognizedFollowId > 0 && entry.Id != _recognizedFollowId &&
+                    !(entry.HasName && (_enrolledFollowId is null || entry.Id == _enrolledFollowId))) ||
+                (_enrolledFollowId is int enrolled && entry.Id > 0 && entry.Id != enrolled) ||
                 (entry.Id <= 0 && entry.TimesObserved < 2) ||
                 world.GetNativeFace(_owner, entry.Id) is null) continue;
             double distance = (candidate - point).Length;
@@ -156,6 +161,19 @@ internal sealed class NativeTrackFaceRunner : NativeVisionRunner
         using (LogCallbackDeferral.EnterGated(_owner.PoseTreeGate))
         {
             var face = M.Vision.Faces.GetNativeFace(_owner, _faceId);
+            // C2 binds the first named identity of this target. FaceWorld's
+            // accepted TrackedFace copy at 0x004F5136 supplies the name, pose
+            // and timestamp. A positive session-only ID is not an enrollment.
+            if (FollowPerson && _enrolledFollowId is int enrolled && enrolled != _faceId &&
+                M.Vision.Faces.GetNativeFace(_owner, enrolled) is { HasName: true } known &&
+                known.LastObservedTimestamp > _timestamp && known.NativeTrackingTranslation is not null &&
+                ReferenceEquals(known.NativeObservationOrigin, _lastFollowOrigin) &&
+                (M.Robot.CameraSettings.LastProcessedImageTimestamp <= known.LastObservedTimestamp ||
+                    M.Robot.CameraSettings.LastProcessedImageTimestamp - known.LastObservedTimestamp <= 250))
+            {
+                AdoptFollowId(enrolled, "fresh observation of the enrolled target");
+                face = known;
+            }
             if (FollowPerson && (face is null || face.LastObservedTimestamp <= _timestamp))
                 face = FollowNearbyFace();
             if (!Current) return EngineActionResult.Cancelled;
@@ -168,6 +186,7 @@ internal sealed class NativeTrackFaceRunner : NativeVisionRunner
             }
             if (FollowPerson)
             {
+                if (face.Id > 0 && face.HasName) _enrolledFollowId ??= face.Id;
                 _lastFollowOrigin = face.NativeObservationOrigin;
                 _lastFollowPosition = translation;
             }
