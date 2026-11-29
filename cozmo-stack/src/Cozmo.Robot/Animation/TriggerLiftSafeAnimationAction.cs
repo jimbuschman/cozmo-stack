@@ -23,6 +23,7 @@ internal class TriggerAnimationAction : ActionRunner
     private EngineRobot? _speechOwner;
     private EngineRobot? _scopedOwner;
     private bool _authoredSpeech;
+    private bool _c2SpeechExpression;
     private Func<Wwise.WwiseRobotAudioPath>? _nextAuthoredPath;
     private EngineRobot? _ordinaryOwner;
     private volatile bool _ordinaryRetired;
@@ -60,6 +61,7 @@ internal class TriggerAnimationAction : ActionRunner
     { _directOwnerCurrent=ownerCurrent;_directDiagnosticReported=diagnosticReported; }
     internal void SetSpeechPath(Wwise.WwiseRobotAudioPath path, EngineRobot owner, bool authored = false, Func<Wwise.WwiseRobotAudioPath>? nextPath = null)
     { _speechPath = path; _speechOwner = owner; _scopedOwner = owner; _authoredSpeech = authored; _nextAuthoredPath=nextPath; }
+    internal void EnableC2SpeechExpression() => _c2SpeechExpression = true;
     internal void UseOrdinaryAuthoredAudio(EngineRobot owner) { _ordinaryOwner=owner; _scopedOwner=owner; }
     internal void UseBoundedOrdinaryAuthoredAudio(EngineRobot owner) { UseOrdinaryAuthoredAudio(owner); _boundedOrdinary=true; }
     internal void SetScopedOwner(EngineRobot owner) => _scopedOwner = owner;
@@ -138,6 +140,14 @@ internal class TriggerAnimationAction : ActionRunner
         // no audio-worker pre-admission. CreateAudioAnimation aborts and clears the predecessor
         // before constructing the successor (0x00599FF8..0x0059A0B6). The streamer owns that handoff.
         if (_boundedOrdinary) _cachedClip = _selectedClip;
+        if (_c2SpeechExpression && _authoredSpeech && _speechPath is not null)
+        {
+            // C2 only: most shipped emotion clips lack the WavePortal event.
+            // Preserve native trigger/mood/cooldown selection, then compose a private
+            // copy with the shipped SayText playback event (0x561636..0x5616D4).
+            // Streamer A15/A17 wait for audio completion after the visual tail.
+            clip = _cachedClip = C2SpeechClip.Compose(clip);
+        }
         _started = _ended = _failed = false;
         _ticket = _speechPath is null
             ? _ordinaryOwner is { } scoped

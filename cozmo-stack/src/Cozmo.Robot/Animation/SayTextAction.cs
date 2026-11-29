@@ -21,6 +21,7 @@ internal sealed class SayTextAction : ActionRunner
     private readonly uint _voiceSwitch;
     private AnimationTrigger? _cannedTrigger;
     private int _cannedTracks;
+    private bool _c2SpeechExpression;
     private Task<CannedSpeechLease>? _cannedOpening;
     private CannedSpeechLease? _cannedSession;
     private AnimationClip? _fittedClip;
@@ -33,8 +34,8 @@ internal sealed class SayTextAction : ActionRunner
     private TriggerAnimationAction? _child;
     internal TaskCompletionSource<(uint Result, bool OwnerRetired)>? HostCompletion;
     internal TriggerAnimationAction? ChildForTest => _child;
-    internal void SetCannedTrigger(AnimationTrigger trigger, int tracksToLock = 0)
-    { _cannedTrigger = trigger; _cannedTracks = tracksToLock; }
+    internal void SetCannedTrigger(AnimationTrigger trigger, int tracksToLock = 0, bool speechExpression = false)
+    { _cannedTrigger = trigger; _cannedTracks = tracksToLock; _c2SpeechExpression = speechExpression; }
 
     internal SayTextAction(CozmoRobot robot, EngineRobot owner, string text, byte style, float durationScalar, float pitch, bool direct = false,
         TextToSpeechComponent? speechForTest = null, Func<float[], Task<IDirectSpeechSession>>? openForTest = null, bool fitName = false)
@@ -172,6 +173,7 @@ internal sealed class SayTextAction : ActionRunner
                     return EngineActionResult.Cancelled;
                 }
                 child.SetSpeechPath(_cannedSession.Path, _owner, authored: true);
+                if (_c2SpeechExpression) child.EnableC2SpeechExpression();
                 child.Watcher = Watcher;
                 _child = child;
                 _configuration = _cannedSession.Configure(_voiceSwitch, Pitch);

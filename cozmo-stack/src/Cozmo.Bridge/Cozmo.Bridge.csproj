@@ -4,4 +4,8 @@
     <InternalsVisibleTo Include="cozmo-mcp" />
     <ProjectReference Include="..\Cozmo.Robot\Cozmo.Robot.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.23.2" />
+    <PackageReference Include="Microsoft.ML.Tokenizers" Version="1.0.2" />
+  </ItemGroup>
 </Project>
