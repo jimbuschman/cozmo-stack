@@ -11,6 +11,8 @@ public sealed record CozmoC2Settings
     public const string ChargerMemoryName = "C2:charger-memory";
     public const string ChargerDockName = "C2:charger-dock";
     public bool CliffHoldStill { get; init; }
+    public const string CliffTipoverName = "C2:cliff-tipover";
+    public bool CliffTipover { get; init; }
     public bool ChargerMemory { get; init; }
     public const string ChargerDriveOffName = "C2:charger-drive-off";
     public const string SlopePutdownName = "C2:slope-putdown";
@@ -42,13 +44,14 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, ChargerMemory = true, ChargerDock = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true };
     public IReadOnlyList<string> ActiveExtensions
     {
         get
         {
             var active = new List<string>();
             if (CliffHoldStill) active.Add(CliffHoldStillName);
+            if (CliffTipover) active.Add(CliffTipoverName);
             if (ChargerMemory) active.Add(ChargerMemoryName);
             if (ChargerDock) active.Add(ChargerDockName);
             if (ChargerDriveOff) active.Add(ChargerDriveOffName);
@@ -90,6 +93,13 @@ public sealed partial class EngineRobot
     private volatile bool _c2CliffHoldActive;
     private bool _c2CliffDetected, _c2CliffDecisionPending, _c2CliffReactionStarted;
     private long _c2CliffEpisode;
+    private bool _c2FrontStopConfirmed;
+    // Host policy: a two-second correlation window covers the observed <1 s
+    // stop-to-InAir sequence. It never authorizes motion while off treads.
+    private const uint C2CliffTipoverWindowMs = 2000;
+    private uint? _c2FrontStopAt;
+    private bool _c2TipoverAnimationHold;
+    internal bool C2FrontStopConfirmed(long episode) => C2Current && episode == _c2CliffEpisode && _c2FrontStopConfirmed;
     internal long C2CliffReactionStarted()
     {
         if (C2Current && _c2CliffHoldActive) _c2CliffReactionStarted = true;
@@ -106,6 +116,8 @@ public sealed partial class EngineRobot
         // The next stop may interrupt an older reaction; its stop callback must
         // not release a hold belonging to this newer episode.
         _c2CliffEpisode++;
+        _c2FrontStopAt = null;
+        _c2FrontStopConfirmed = false;
         _c2CliffReactionStarted = false;
         _c2CliffDecisionPending = true;
         UpdateCliffHold(host, "RobotStopped while cliff detection enabled");
@@ -114,9 +126,12 @@ public sealed partial class EngineRobot
     // 0x00535548..0x005356E2: accept CliffEvent and update detected-by-event.
     // A clear report during an active cliff reaction does not release until that
     // reaction has made its native retreat/finish decision.
-    internal void C2ObserveCliffEvent(CozmoRobot host, bool detected)
+    internal void C2ObserveCliffEvent(CozmoRobot host, byte flags, bool stoppedForCliff)
     {
         if (!C2Current) return;
+        bool detected = flags != 0;
+        _c2FrontStopConfirmed = stoppedForCliff && flags == 3; // 0x007D292C: FL/FR bits 0/1.
+        if (_c2FrontStopConfirmed) _c2FrontStopAt = Engine.Timer.TimeStampMs;
         if (detected && !_c2CliffHoldActive)
         {
             _c2CliffEpisode++;
@@ -142,8 +157,32 @@ public sealed partial class EngineRobot
     {
         if (!C2Current || episode != _c2CliffEpisode) return;
         _c2CliffDecisionPending = false;
+        _c2FrontStopConfirmed = false;
         _c2CliffReactionStarted = false;
         UpdateCliffHold(host, reason);
+    }
+
+    // 0x0060DDCE admits pickup for InAir with no cliff exception; the fallback
+    // animation at 0x00607958..0x00607970 has tracksToLock=0. Preserve pickup
+    // admission, but extend the separate body-motion hold through this episode.
+    internal void C2ObserveCliffOffTreads(CozmoRobot host, OffTreadsState from, OffTreadsState to)
+    {
+        if (!C2Current || !Engine.Options.C2.CliffTipover) return;
+        if (from == OffTreadsState.OnTreads && to == OffTreadsState.InAir &&
+            _c2FrontStopAt is uint at && unchecked(Engine.Timer.TimeStampMs - at) <= C2CliffTipoverWindowMs)
+        {
+            _c2TipoverAnimationHold = true;
+            UpdateCliffHold(host, "front-cliff InAir episode");
+            if (C2Current) Engine.EmitStackLog($"{CozmoC2Settings.CliffTipoverName}: InAir after front cliff; suppressing animation body until returned to treads");
+        }
+        else if (to == OffTreadsState.OnTreads)
+        {
+            _c2FrontStopAt = null;
+            if (!_c2TipoverAnimationHold) return;
+            _c2TipoverAnimationHold = false;
+            UpdateCliffHold(host, "returned to treads after front-cliff InAir episode");
+            if (C2Current) Engine.EmitStackLog($"{CozmoC2Settings.CliffTipoverName}: off-treads body hold ended");
+        }
     }
 
     private bool C2Current => Engine.Options.C2.CliffHoldStill && !Lifetime.Destroying
@@ -151,7 +190,7 @@ public sealed partial class EngineRobot
 
     private void UpdateCliffHold(CozmoRobot host, string reason)
     {
-        bool hold = _c2CliffDetected || _c2CliffDecisionPending;
+        bool hold = _c2CliffDetected || _c2CliffDecisionPending || _c2TipoverAnimationHold;
         if (_c2CliffHoldActive == hold) return;
         _c2CliffHoldActive = hold;
         // 0x0057CA48..7A: body and recorded-heading turn enter the streamer FIFO.
