@@ -57,6 +57,31 @@ public sealed class CliffSparkBehaviorGapsTests
     }
 
     [Fact]
+    public void SessionNineRawFramesShowBrakingAndNoPickupBodyCommands()
+    {
+        if (Environment.GetEnvironmentVariable("COZMO_SESSION9_CLIFF_BUNDLE") is not { Length: > 0 } bundle) return;
+        // D4 1448265.3, C0 1448766, pickup F0 1449531; 43 s until
+        // return to treads. The motion telemetry and wire messages, not the
+        // list of authored clip tracks, establish what reached the robot.
+        var raw = RecordedRobotInput.ReadInbound(bundle, at => at >= 1448260, 1492712,
+            [0xD4, 0xC0, 0xF0], discardRetries: true).ToArray();
+        var stop = Assert.Single(raw.Where(x => x.Message is RobotStopped));
+        var cliff = Assert.Single(raw.Where(x => x.Message is CliffEvent c && c.DetectedFlags == 3));
+        Assert.True(Assert.IsType<CliffEvent>(cliff.Message).DidStopForCliff);
+        var wheels = raw.Where(x => x.Message is RobotState).Select(x => (x.At, State: (RobotState)x.Message)).ToArray();
+        Assert.Contains(wheels, x => x.At > stop.At && x.At < stop.At + 70 && x.State.LwheelSpeedMmps > 0);
+        Assert.Contains(wheels, x => x.At > stop.At && x.At < cliff.At && x.State.LwheelSpeedMmps == 0 && x.State.RwheelSpeedMmps == 0);
+        var pickup = wheels.First(x => x.At > cliff.At && x.State.Has(RobotStatusFlag.IsPickedUp));
+        Assert.InRange(pickup.At - cliff.At, 400, 1000);
+        Assert.All(wheels.Where(x => x.At >= cliff.At), x => { Assert.Equal(0, x.State.LwheelSpeedMmps); Assert.Equal(0, x.State.RwheelSpeedMmps); });
+        var traffic = RecordedRobotInput.ReadOutbound(bundle, at => at >= stop.At, 1492712,
+            [0x32, 0x33, 0x39, 0x3A, 0x3B, 0x3D, 0x3E, 0x3F, 0x41, 0x92, 0x99]).Select(x => x.Message).ToArray();
+        Assert.Contains(traffic, x => x is StopAllMotors);
+        Assert.Contains(traffic.OfType<DriveWheels>(), x => x.LwheelSpeedMmps == 0 && x.RwheelSpeedMmps == 0);
+        Assert.All(traffic, x => Assert.True(x is StopAllMotors or DriveWheels { LwheelSpeedMmps: 0, RwheelSpeedMmps: 0 }));
+    }
+
+    [Fact]
     public void ConfiguredCliffStopActionStreamsTheShippedBodyTrackWithoutTogglingCliffStop()
     {
         // An isolated real configured reaction, not a reconstruction of the earlier 100-sample
@@ -114,7 +139,7 @@ public sealed class CliffSparkBehaviorGapsTests
         // fabricated movement feedback: physical fall prevention is not asserted.
         using var f = new Fixture(preloadAnimations: true, pumpAnimations: true, sourceNvEmpty: true, keepNeedsFull: true,
             engineOptions: new CozmoEngineOptions { ResourcesPath = PickupPyramidNativeExecutionTests.Resources(),
-                BlockPoolPath = "", C2 = CozmoC2Settings.McpDefaults });
+                BlockPoolPath = "", C2 = CozmoC2Settings.McpDefaults with { CliffTipover = false } });
         using var bridge = new CozmoBridge(f.Rig.Robot);
         Assert.Contains(CozmoC2Settings.CliffHoldStillName,
             bridge.GetState().GetProperty("c2Extensions").EnumerateArray().Select(x => x.GetString()));
@@ -219,6 +244,75 @@ public sealed class CliffSparkBehaviorGapsTests
                 Assert.DoesNotContain(f.Rig.SentSince(releaseMark).OfType<EnableAnimTracks>(), x => (x.Field0 & CozmoMotion.BodyTrack) != 0);
         }
         finally { cliff.Stop(BehaviorStopReason.Interrupted); }
+    }
+
+    [Theory]
+    [InlineData(true, 3, false, true)]
+    [InlineData(false, 3, false, false)]
+    [InlineData(true, 7, false, false)]
+    [InlineData(true, 3, true, false)]
+    public void C2FrontCliffAdvancesNativeRetreatBeforePickup(bool enabled, byte flags, bool pickedUp, bool expectRetreat)
+    {
+        using var f = new Fixture(preloadAnimations: true, pumpAnimations: true, sourceNvEmpty: true, keepNeedsFull: true,
+            engineOptions: new CozmoEngineOptions { ResourcesPath = PickupPyramidNativeExecutionTests.Resources(),
+                BlockPoolPath = "", C2 = CozmoC2Settings.McpDefaults with { CliffTipover = enabled } });
+        var manager = f.Robot.BehaviorManagerOwner!;
+        f.Rig.Robot.SetEnableFreeplayActivity(false); f.Rig.Tick(4000);
+        manager.Activity = null; manager.Stop(BehaviorStopReason.Interrupted, f.Rig.Engine.Timer.SecondsF);
+        manager.DisableAllReactionsWithLock("cliff-test-isolation");
+        var cliff = Assert.IsType<ReactToCliffBehavior>(manager.Reactions.Single(r => r.Strategy.Trigger == ReactionTrigger.CliffDetected).Behavior);
+        f.Motors(RobotStatusFlag.CliffDetected);
+        f.Rig.Data(new RobotStopped { Field0 = 1 }); f.Rig.Tick();
+        cliff.StartAsync(f.Runtime.Context, new BehaviorScope(), default).GetAwaiter().GetResult();
+        try
+        {
+            int mark = f.Rig.Mark();
+            f.Rig.Data(new CliffEvent { Timestamp = f.Robot.StoredState!.Timestamp, DetectedFlags = flags, DidStopForCliff = true });
+            for (int i = 0; i < 4; i++)
+            {
+                f.Motors(RobotStatusFlag.CliffDetected | (pickedUp ? RobotStatusFlag.IsPickedUp : 0));
+                cliff.Update(f.Runtime.Context, f.Rig.Engine.Timer.TimeStampMs);
+            }
+            if (expectRetreat)
+            {
+                var retreat = Assert.IsType<DriveStraightAction>(cliff.OwnedRunner);
+                Assert.Equal(-60, retreat.DistanceMm);
+                Assert.Equal(100, retreat.SpeedMmps);
+                Assert.True(f.Robot.C2CliffHoldActive);
+                Assert.Contains(f.Rig.SentSince(mark).OfType<AppendPathSegmentLine>(), line => line.Speed.SpeedMmps == -100);
+            }
+            else Assert.IsNotType<DriveStraightAction>(cliff.OwnedRunner);
+            Assert.DoesNotContain(f.Rig.SentSince(mark).OfType<AppendPathSegmentLine>(), line => line.Speed.SpeedMmps > 0);
+            Assert.DoesNotContain(f.Rig.SentSince(mark).OfType<BodyMotion>(), body => body.Speed > 0);
+            Assert.DoesNotContain(f.Rig.SentSince(mark), message => message is EnableStopOnCliff);
+        }
+        finally { cliff.Stop(BehaviorStopReason.Interrupted); }
+    }
+
+    [Theory]
+    [InlineData(true, 800, true)]
+    [InlineData(false, 800, false)]
+    [InlineData(true, 3000, false)]
+    public void C2CliffPickupBodyHoldPersistsOnlyForCorrelatedInAir(bool enabled, int delayMs, bool expectHold)
+    {
+        using var f = new Fixture(sourceNvEmpty: true,
+            engineOptions: new CozmoEngineOptions { ResourcesPath = PickupPyramidNativeExecutionTests.Resources(),
+                BlockPoolPath = "", C2 = CozmoC2Settings.McpDefaults with { CliffTipover = enabled } });
+        var sensors = f.Rig.Robot.Sensors;
+        var manager = f.Robot.BehaviorManagerOwner!;
+        manager.DisableAllReactionsWithLock("cliff-test-isolation");
+        f.Rig.Data(new RobotStopped { Field0 = 1 }); f.Rig.Tick();
+        f.Rig.Data(new CliffEvent { Timestamp = f.Robot.StoredState!.Timestamp, DetectedFlags = 3, DidStopForCliff = true });
+        f.Rig.Tick(); // process the inbound cliff before advancing the host clock
+        f.Rig.Tick(delayMs);
+        sensors.DispatchOffTreadsStateChanged(OffTreadsState.OnTreads, OffTreadsState.InAir);
+        f.Rig.Data(new CliffEvent { Timestamp = f.Robot.StoredState!.Timestamp, DetectedFlags = 0 });
+        f.Rig.Tick();
+        Assert.Equal(expectHold, f.Robot.C2CliffHoldActive);
+        // InAir is not reclassified and the mask does not take an action lock.
+        Assert.False(f.Rig.Robot.Motion.AreAnyTracksLocked(CozmoMotion.BodyTrack));
+        sensors.DispatchOffTreadsStateChanged(OffTreadsState.InAir, OffTreadsState.OnTreads);
+        Assert.False(f.Robot.C2CliffHoldActive);
     }
 
     [Fact]

@@ -27,6 +27,7 @@ namespace Cozmo.Robot.Behavior;
 public sealed partial class ReactToCliffBehavior : SteppedBehavior
 {
     private long _generation;
+    private bool _c2RetreatStarted;
     protected override IDisposable? EnterHostExecutionOwner(BehaviorContext? context) => context?.Robot.Engine.EnterSynchronousOwner();
     protected override void HostRunStarting() => Interlocked.Increment(ref _generation);
     protected override long CaptureHostExecutionVersion() => Interlocked.Read(ref _generation);
@@ -181,6 +182,7 @@ public sealed partial class ReactToCliffBehavior : SteppedBehavior
     {
         long version=CaptureHostExecutionVersion();
         _c2CliffEpisode = _physical?.Robot.C2CliffReactionStarted() ?? 0;
+        _c2RetreatStarted = false;
         // 0x00604D6A..0x00604D84: MoodManager::TriggerEmotionEvent(robot+0x440, "CliffReact", MoodManager::GetCurrentTimeInSeconds())
         Context.Mood?.Trigger(EmotionEventName, Clock() / 1000.0);
         if(!HostExecutionVersionCurrent(version))return;
@@ -304,6 +306,7 @@ public sealed partial class ReactToCliffBehavior : SteppedBehavior
     /// </summary>
     private void TransitionToBackingUp()
     {
+        _c2RetreatStarted = true;
         if (_physical is { } native && native.Robot.Engine.Options.C2.CliffHoldStill)
         {
             long version = CaptureHostExecutionVersion();
@@ -360,6 +363,30 @@ public sealed partial class ReactToCliffBehavior : SteppedBehavior
     /// <summary><c>UpdateInternal</c> 0x00605408: +0x125 set: cleared and the behaviour ends (returns 2); else the base <c>IBehavior::UpdateInternal</c> (tail call 0x00605418).</summary>
     protected override void OnUpdate()
     {
+        // C2:cliff-tipover (session 9 K1). The engine waits for the reaction
+        // animation (0x00605170..0x006051BC) before its -60 mm retreat
+        // (0x00605318..0x0060536C). Advance that same decision once the stop
+        // is confirmed, both front sensors alone see a cliff, and the body
+        // is stationary and still supported. Never override actual pickup/falling.
+        if (_finish == 0 && !_c2RetreatStarted && _quit == 0 && _physical is { } tip &&
+            tip.Robot.Engine.Options.C2.CliffTipover && tip.Robot.C2CliffHoldActive &&
+            tip.M.Robot.Sensors.CliffDetectedByEvent &&
+            tip.Robot.C2FrontStopConfirmed(_c2CliffEpisode) &&
+            // Only advance an already admitted stop/reaction animation. The
+            // 0x006056B8..0x00605718 suspicious-cliff wait must finish first.
+            OwnedRunner is (CompoundActionParallel or TriggerLiftSafeAnimationAction) &&
+            tip.M.Robot.Sensors.OffTreadsState == OffTreadsState.OnTreads &&
+            !tip.M.Robot.Sensors.PickedUp && !tip.M.Robot.Sensors.Falling && !tip.M.Robot.Motion.BodyMoving)
+        {
+            long version = CaptureHostExecutionVersion();
+            _c2RetreatStarted = true;
+            StopActing(); // 0x005BD34C: cancel the current reaction action without its callback.
+            if (!HostExecutionVersionCurrent(version) || !EngineRunning || !tip.CanRun) return;
+            tip.Robot.Engine.EmitStackLog($"{CozmoC2Settings.CliffTipoverName}: advancing native front-cliff retreat before reaction animation");
+            if (!HostExecutionVersionCurrent(version) || !EngineRunning || !tip.CanRun) return;
+            TransitionToBackingUp();
+            return;
+        }
         if (_finish == 0) return;
         _finish = 0;
         Finish();

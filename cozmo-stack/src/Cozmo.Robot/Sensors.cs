@@ -188,6 +188,9 @@ public sealed class CozmoSensors
     internal event Action<OffTreadsState, OffTreadsState>? WhiteboardOffTreadsStateChanged;
     internal void DispatchOffTreadsStateChanged(OffTreadsState from, OffTreadsState to)
     {
+        // C2:cliff-tipover retains the existing independent animation body mask
+        // before native pickup subscribers can queue their own animation.
+        _robot.Engine.Robot?.C2ObserveCliffOffTreads(_robot, from, to);
         // C2:carry-guard clears on native pickup detection (InAir, 0x0060DDCE),
         // before subscribers can start ReactToPickup. This does not change reaction admission.
         if (to == OffTreadsState.InAir && _robot.Engine.Robot is { C2CarryGuardActive: true } carryOwner)
@@ -1021,7 +1024,7 @@ public sealed class CozmoSensors
                 else _robot.Engine.EmitSourceLog(EngineLogLevel.Info, "Unnamed", "RobotImplMessaging.HandleCliffEvent.Undetected", "");
                 if(originalCliffOwner.Lifetime.Destroying || !ReferenceEquals(_robot.Engine.Robot,originalCliffOwner))break;
                 lock (_gate) _cliffDetectedByEvent = any;
-                originalCliffOwner.C2ObserveCliffEvent(_robot, any);
+                originalCliffOwner.C2ObserveCliffEvent(_robot, c.DetectedFlags, c.DidStopForCliff);
                 if(originalCliffOwner.Lifetime.Destroying || !ReferenceEquals(_robot.Engine.Robot,originalCliffOwner))break;
                 var report = new CliffReport(c.Timestamp, (CliffSensors)c.DetectedFlags, c.DidStopForCliff);
                 lock (_gate)
