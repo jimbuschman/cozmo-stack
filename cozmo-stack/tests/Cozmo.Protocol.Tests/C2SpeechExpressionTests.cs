@@ -41,6 +41,8 @@ public sealed class C2SpeechExpressionTests(ITestOutputHelper output)
             ("That was an unexpected surprise!", "CodeLabSurprise"),
             ("I am very sad and lonely.", "CodeLabUnhappy"),
             ("I won the match!", "CodeLabWin"),
+            ("Hmm, I wonder where my cube went?", "CodeLabWondering"), // session 9 holdout
+            ("Hello Jim! It's so good to see you!", "CodeLabHappy"),
             ("The red cube is sitting on the table.", null),
             ("I will move to the left.", null),
             ("It is five o'clock.", null),
@@ -56,6 +58,9 @@ public sealed class C2SpeechExpressionTests(ITestOutputHelper output)
         double mean = timing.Elapsed.TotalMilliseconds / cases.Length;
         for (int i = 0; i < cases.Length; i++)
             output.WriteLine($"{cases[i].Text}: {actual[i]} (expected {cases[i].Expected ?? "none"})");
+        var sessionNineDock = SpeechExpression.Choose(true, "Wow, I made it onto my charger! That was hard work!", null);
+        output.WriteLine($"Session 9 dock line: {sessionNineDock}");
+        Assert.All(SpeechExpression.Examples, e => Assert.Equal(8, e.Sentences.Length));
         output.WriteLine($"Warm CPU inference mean: {mean:F2} ms over {cases.Length} calls");
         Assert.Equal(1, SpeechExpression.DefaultLoads);
         Assert.Equal(cases.Select(c => c.Expected), actual.Select(a => a.Trigger));

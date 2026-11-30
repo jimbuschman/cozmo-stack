@@ -207,13 +207,45 @@ public sealed partial class CozmoBridge
             return CommandResult.Action(false, null, $"Unknown or unmapped shipped speech animation trigger '{trigger}'", false);
         if (trigger is null && tracksToLock != 0)
             return CommandResult.Action(false, null, "tracksToLock requires an animation trigger", false);
-        var result = trigger is null ? await Robot.SayEnglishSentenceAsync(text, token).ConfigureAwait(false) :
-            await Robot.SayEnglishSentenceWithTriggerAsync(text, selected, tracksToLock, token, expression?.Trigger is not null).ConfigureAwait(false);
-        string detail = result.Detail == "Speech action was not admitted"
-            ? reactionDisabled ? "External actions are disabled by a reaction" : "Action admission failed"
-            : result.Detail;
-        return CommandResult.Action(result.Admitted, result.EngineResult, detail, result.OwnerRetired,
-            expression is not null ? new { trigger, tracksToLock, speechExpression = expression } :
-            trigger is null ? null : new { trigger, tracksToLock });
+        // C2 host speech scope: use the native named manager lock (0x005A27F6,
+        // release 0x005A3A52), only for FacePositionUpdated. Do not preempt an
+        // already running reaction to admit speech; cliff/safety stay enabled.
+        var engine = Robot.Engine;
+        var owner = engine.Robot;
+        var manager = owner?.BehaviorManagerOwner;
+        string? speechLock = null;
+        try
+        {
+            if (engine.Options.C2.SpeechExpression && !reactionDisabled && owner is { Lifetime.Destroying:false } &&
+                manager is not null && !token.IsCancellationRequested)
+            {
+                speechLock = CozmoC2Settings.SpeechExpressionName + ":" + Guid.NewGuid().ToString("N");
+                var mask = new bool[BehaviorManager.TriggerCount];
+                mask[(int)ReactionTrigger.FacePositionUpdated] = true;
+                manager.DisableReactionsWithLock(speechLock, mask, stopCurrent:false);
+                engine.EmitStackLog($"{CozmoC2Settings.SpeechExpressionName}: FacePositionUpdated lock held during speech");
+                if (owner.Lifetime.Destroying || !ReferenceEquals(engine.Robot,owner))
+                    return CommandResult.Action(false,null,"Robot owner retired during speech admission",true);
+            }
+            var result = trigger is null ? await Robot.SayEnglishSentenceAsync(text, token).ConfigureAwait(false) :
+                await Robot.SayEnglishSentenceWithTriggerAsync(text, selected, tracksToLock, token, expression?.Trigger is not null).ConfigureAwait(false);
+            string detail = result.Detail == "Speech action was not admitted"
+                ? reactionDisabled ? "External actions are disabled by a reaction" : "Action admission failed"
+                : result.Detail;
+            return CommandResult.Action(result.Admitted, result.EngineResult, detail, result.OwnerRetired,
+                expression is not null ? new { trigger, tracksToLock, speechExpression = expression } :
+                trigger is null ? null : new { trigger, tracksToLock });
+        }
+        finally
+        {
+            if (speechLock is not null)
+            {
+                using (engine.EnterSynchronousOwner())
+                    if (owner is { Lifetime.Destroying:false } && ReferenceEquals(engine.Robot,owner) &&
+                        ReferenceEquals(owner.BehaviorManagerOwner,manager))
+                        manager!.RemoveDisableReactionsLock(speechLock);
+                engine.EmitStackLog($"{CozmoC2Settings.SpeechExpressionName}: speech scope ended; own reaction lock released or owner retired");
+            }
+        }
     }
 }

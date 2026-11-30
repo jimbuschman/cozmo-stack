@@ -78,6 +78,7 @@ public sealed class McpServerTests
         string text = content.GetProperty("text").GetString()!;
         Assert.Contains("## Working together", text);
         Assert.Contains("turn-toward-image-point", text);
+        Assert.Contains("sending freeplay false during the drive-off cancels that behavior", text);
         var state = Data(await client.Tool("get_state", new { }));
         foreach (var field in state.EnumerateObject()) Assert.Contains("`" + field.Name + "`", text);
         foreach (string term in new[] { "get_camera_image", "waitMs", "truncatedByRobot", "during", "why",
@@ -136,6 +137,12 @@ public sealed class McpServerTests
         await client.Initialize();
         var tools = (await client.Request("tools/list", new { })).GetProperty("result").GetProperty("tools");
         Assert.Equal(51, tools.GetArrayLength());
+        var speech=Assert.Single(tools.EnumerateArray(),t=>t.GetProperty("name").GetString()=="say-text").GetProperty("inputSchema");
+        var speechProperties=speech.GetProperty("properties");
+        Assert.Equal("string",speechProperties.GetProperty("text").GetProperty("type").GetString());
+        Assert.Equal("string",speechProperties.GetProperty("trigger").GetProperty("type").GetString());
+        Assert.Equal(0,speechProperties.GetProperty("tracksToLock").GetProperty("default").GetInt32());
+        Assert.Equal("text",Assert.Single(speech.GetProperty("required").EnumerateArray()).GetString());
         var context = Data(await client.Tool("get_context", new { since = 0 }));
         Assert.True(context.GetProperty("current").GetProperty("connection").GetProperty("connected").GetBoolean());
         Assert.Empty(context.GetProperty("outstanding").EnumerateArray());
