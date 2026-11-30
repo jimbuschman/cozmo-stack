@@ -1,6 +1,6 @@
 # Trial queue (isolated branch only)
 
-**NEXT FOR CODEX (manager, 2026-11-30): all rows approved; start without asking, hand off each, then continue. Order: CHARGER-DETECT-LOSS-1, C2-CHARGER-DOCK-2, LLM-SPEECH-1, LLM-IMAGE-POINT-WINDOW-1, C2-MAP-EXPLORE-3, LLM-REPLY-BOUNDS-1. Session 9 notes: re-analysis/research/20261130-llm-session-9-notes.md.**
+**NEXT FOR CODEX (manager, 2026-11-30): all session 9 rows are merged (main 888bf83c). No OPEN rows; new rows follow from the next robot run. Keep polling main for them.**
 
 Current authority: PLAN-BEHAVIOURS.md and AUTONOMY.md (operator2026-10-26): outstanding Claude FIX first, then the whole drive-off pilot, BEHAVIOURS.md, and one whole behaviour at a time. This file is Codex-owned; authoritative Claude verdicts are read only from REVIEW.md on main. No official fidelity statuses, approvals or subsystem acceptance changes; no main push. Earlier fragment scope, trial limits and states below are historical.
 
