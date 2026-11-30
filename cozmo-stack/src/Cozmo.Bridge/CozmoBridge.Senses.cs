@@ -15,7 +15,47 @@ public sealed partial class CozmoBridge
     private TaskCompletionSource cameraChanged = NewEventSignal();
     private sealed record ReceivedCameraFrame(EngineRobot? Owner, CameraFrame Frame, double? Head);
     private ReceivedCameraFrame? receivedCamera;
-    private (EngineRobot Owner, CameraFrame Frame, uint Origin)? returnedImage;
+    // Host-side delivery cache, not an extension to RobotStateHistory (native
+    // 3000 ms: ctor 0x005308BE, cull 0x00530A02..0x00530A0E). Only retain
+    // immutable angular aim data, never the decoded images or pose-tree nodes.
+    internal static readonly TimeSpan ReturnedImagePoseLifetime = TimeSpan.FromSeconds(60);
+    private sealed record ReturnedImagePose(EngineRobot Owner, uint Timestamp, uint Origin,
+        DateTimeOffset DeliveredAt, double Body, double Head, CameraCalibration? Calibration, string? Failure);
+    private readonly Dictionary<uint, ReturnedImagePose> returnedImages = new();
+
+    // Caller owns cameraGate. Retain each delivered ID for the full host interval.
+    private void CullReturnedImages(DateTimeOffset now)
+    {
+        foreach (uint id in returnedImages.Where(pair => now - pair.Value.DeliveredAt > ReturnedImagePoseLifetime)
+            .Select(pair => pair.Key).ToArray()) returnedImages.Remove(id);
+    }
+
+    // Caller owns the engine; stamp from the same native exposure pose used by
+    // ComputeTurnTowardsImagePointAngles (0x0051879C). Capture before decoding/return.
+    private ReturnedImagePose CaptureReturnedImagePose(EngineRobot owner, CameraFrame frame)
+    {
+        var now=timeProvider.GetUtcNow();
+        uint origin=owner.CurrentOriginId;
+        lock(cameraGate)
+        {
+            CullReturnedImages(now);
+            if(returnedImages.TryGetValue(frame.ImageId,out var prior) && ReferenceEquals(prior.Owner,owner) &&
+                prior.Timestamp==frame.Timestamp && prior.Failure is null)
+                return prior with { DeliveredAt=now };
+        }
+        ReturnedImagePose RefusedPose(string detail) => new(owner,frame.Timestamp,origin,now,0,0,null,detail);
+        if(frame.Timestamp<owner.PoseHistory.OldestTimeStamp || frame.Timestamp>owner.PoseHistory.NewestTimeStamp)
+            return RefusedPose("No exposure pose in the native history window when image was returned. Read get_camera_image again.");
+        var cal=Robot.Vision.NativeOuterCalibrationFor(owner); // NV callback 0x0065AB68, installed 0x0065ADE0.
+        if(cal is null || cal.Columns==0 || cal.Rows==0 || !(cal.FocalLengthX>0 && cal.FocalLengthY>0))
+            return RefusedPose("Camera calibration unavailable.");
+        using var history=new HistRobotState();
+        uint resolved=0;
+        if(owner.PoseHistory.ComputeStateAt(frame.Timestamp,ref resolved,history,false)!=0 || history.State.PoseOriginId!=origin)
+            return RefusedPose("No exposure pose in the current origin. Read get_camera_image again.");
+        return new(owner,frame.Timestamp,origin,now,history.Pose.AngleAroundZ,history.State.HeadAngle,
+            cal.Scaled(EncodedImageDecoder.Columns,EncodedImageDecoder.Rows),null);
+    }
     private ProcessedCameraCapture? processedCamera;
     private double? processedCameraHead;
     private readonly Dictionary<byte, string> clipNames = new();
@@ -64,7 +104,7 @@ public sealed partial class CozmoBridge
         Robot.Sensors.UnexpectedMovementDetected -= UnexpectedMovement;
         Robot.Sensors.RobotHiccupsStarted -= OnHiccupsStarted;
         Robot.State.StateUpdated -= PowerState;
-        lock (cameraGate) { receivedCamera = null; processedCamera = null; returnedImage = null; cameraChanged.TrySetResult(); }
+        lock (cameraGate) { receivedCamera = null; processedCamera = null; returnedImages.Clear(); cameraChanged.TrySetResult(); }
     }
     private void CameraReceived(CameraFrame frame)
     {
@@ -168,18 +208,23 @@ public sealed partial class CozmoBridge
         double? head;
         CameraFrame newest;
         ProcessedCameraCapture? reports;
-        lock (cameraGate)
+        ReturnedImagePose? aim;
+        using (Robot.Engine.EnterSynchronousOwner())
         {
-            owner = Robot.Engine.Robot;
-            if (receivedCamera is not { } received || !ReferenceEquals(owner, received.Owner) ||
-                owner?.Lifetime.Destroying == true)
-                throw new InvalidOperationException("No camera frame has arrived.");
+            lock (cameraGate)
+            {
+                owner = Robot.Engine.Robot;
+                if (receivedCamera is not { } received || !ReferenceEquals(owner, received.Owner) ||
+                    owner?.Lifetime.Destroying == true)
+                    throw new InvalidOperationException("No camera frame has arrived.");
 
-            newest = received.Frame;
-            reports = processedCamera;
-            if (!annotate && !ReferenceEquals(reports?.Frame, newest)) reports = null;
-            frame = reports?.Frame ?? newest;
-            head = reports is null ? received.Head : processedCameraHead;
+                newest = received.Frame;
+                reports = processedCamera;
+                if (!annotate && !ReferenceEquals(reports?.Frame, newest)) reports = null;
+                frame = reports?.Frame ?? newest;
+                head = reports is null ? received.Head : processedCameraHead;
+            }
+            aim=owner is null ? null : CaptureReturnedImagePose(owner,frame);
         }
         var (liftInView, liftRegion) = Robot.Vision.GetLiftImageCoverage(owner, frame.Timestamp);
         var faces = reports?.Faces ?? [];
@@ -210,8 +255,10 @@ public sealed partial class CozmoBridge
         }, Json);
         lock (cameraGate)
         {
-            if (owner is not null && ReferenceEquals(owner, Robot.Engine.Robot) && !owner.Lifetime.Destroying)
-                returnedImage = (owner, frame, owner.CurrentOriginId);
+            var now=timeProvider.GetUtcNow();
+            CullReturnedImages(now);
+            if (aim is not null && ReferenceEquals(aim.Owner, Robot.Engine.Robot) && !aim.Owner.Lifetime.Destroying)
+                returnedImages[frame.ImageId]=aim with { DeliveredAt=now };
         }
         return new(output.ToArray(), metadata);
 

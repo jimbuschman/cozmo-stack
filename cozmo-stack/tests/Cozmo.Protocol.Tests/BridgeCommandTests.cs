@@ -65,29 +65,61 @@ public sealed class BridgeCommandTests
     }
 
     [Fact]
-    public async Task PixelTurnUsesTheDeliveredImagesCalibrationAndRejectsSupersededImage()
+    public async Task PixelTurnUsesStampedExposurePoseForPreviouslyReturnedImageAfterNativeHistoryExpires()
     {
         using var f = new Fixture(sourceNvEmpty: true);
-        using var bridge = new CozmoBridge(f.Rig.Robot);
-        f.Motors();
+        var clock = new BridgeEventPushTests.EventClock();
+        using var bridge = new CozmoBridge(f.Rig.Robot,timeProvider:clock);
+        f.Yaw=.3f; f.Head=-.15f; f.Motors();
         f.Image(101, cube: true);
-        Assert.Equal(101u, bridge.GetCameraImage().Metadata.GetProperty("imageId").GetUInt32());
-        f.Motors();
+        var first=bridge.GetCameraImage().Metadata;
+        Assert.Equal(101u, first.GetProperty("imageId").GetUInt32());
+        uint exposure=first.GetProperty("robotTimestamp").GetUInt32();
+        // Real history cull: advance the fixture's robot state/engine clock 15s,
+        // then return another frame from a different body/head direction.
+        f.Yaw=.7f; f.Head=.1f;
+        for(int i=0;i<250;i++) f.Motors();
+        clock.Advance(TimeSpan.FromSeconds(15));
+        Assert.True(f.Robot.PoseHistory.OldestTimeStamp>exposure);
         f.Image(102, cube: true);
         Assert.Equal(102u, bridge.GetCameraImage().Metadata.GetProperty("imageId").GetUInt32());
-        var stale = await Invoke(bridge, "turn-toward-image-point", """{"imageId":101,"x":200}""");
-        Assert.False(stale.GetProperty("admitted").GetBoolean());
-        var turn = Invoke(bridge, "turn-toward-image-point", """{"imageId":102,"x":200,"y":90}""");
+        var turn = Invoke(bridge, "turn-toward-image-point", """{"imageId":101,"x":200,"y":90}""");
         var runner = Assert.IsType<NativeTurnInPlaceRunner>(f.Robot.ActionList.GetCurrentAction());
         Assert.True(runner.Parameters.IsAbsolute);
-        Assert.Equal(-Math.Atan2(40, 290), runner.Parameters.Angle0x88, 4);
+        Assert.Equal(.3-Math.Atan2(40, 290), runner.Parameters.Angle0x88, 4);
         f.Robot.ActionList.Cancel(runner.Tag);
         f.Rig.Tick();
         var result = await turn.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(result.GetProperty("admitted").GetBoolean(), result.ToString());
         var angles = result.GetProperty("report");
-        Assert.Equal(-Math.Atan2(40, 290), angles.GetProperty("bodyRadians").GetDouble(), 4);
+        Assert.Equal(.3-Math.Atan2(40, 290), angles.GetProperty("bodyRadians").GetDouble(), 4);
         Assert.Equal(-0.15 + Math.Atan2(30, 291), angles.GetProperty("headRadians").GetDouble(), 4);
+        clock.Advance(TimeSpan.FromSeconds(46));
+        var expired=await Invoke(bridge,"turn-toward-image-point","""{"imageId":101,"x":200}""");
+        Assert.False(expired.GetProperty("admitted").GetBoolean());
+        Assert.Contains("expired imageId",expired.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task ReturnedImageOriginChangeRefusesBothPixelCommands()
+    {
+        using var f=new Fixture(sourceNvEmpty:true);
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        f.Motors(); f.Image(103,cube:true);
+        Assert.Equal(103u,bridge.GetCameraImage().Metadata.GetProperty("imageId").GetUInt32());
+        uint origin=f.Robot.CurrentOriginId;
+        f.Robot.Delocalize(false); f.Motors();
+        Assert.NotEqual(origin,f.Robot.CurrentOriginId);
+        int mark=f.Rig.Mark();
+        foreach(string command in new[]{"turn-toward-image-point","approach-image-point"})
+        {
+            string json=command=="approach-image-point" ? """{"imageId":103,"x":200,"distanceMm":40}""" : """{"imageId":103,"x":200}""";
+            var result=await Invoke(bridge,command,json);
+            Assert.False(result.GetProperty("admitted").GetBoolean());
+            Assert.Contains("origin changed",result.GetProperty("detail").GetString());
+        }
+        Assert.Empty(f.Rig.SentSince(mark).OfType<SetBodyAngle>());
+        Assert.Empty(f.Rig.SentSince(mark).OfType<ExecutePath>());
     }
 
     [Fact]
