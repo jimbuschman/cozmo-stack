@@ -17,30 +17,25 @@ public sealed partial class CozmoBridge
         Task<CommandResult> turn;
         using (engine.EnterSynchronousOwner())
         {
-            (EngineRobot Owner, CameraFrame Frame, uint Origin)? snapshot;
-            lock (cameraGate) snapshot = returnedImage;
-            if (snapshot is not { } image || image.Frame.ImageId != id ||
-                !ReferenceEquals(image.Owner, engine.Robot) || image.Owner.Lifetime.Destroying ||
-                image.Owner.CurrentOriginId != image.Origin)
-                return Refused("Unknown or stale imageId. Read get_camera_image again.");
-            owner = image.Owner;
-            origin = image.Origin;
-            uint timestamp = image.Frame.Timestamp;
-            if (timestamp < owner.PoseHistory.OldestTimeStamp || timestamp > owner.PoseHistory.NewestTimeStamp ||
-                timeProvider.GetUtcNow() - image.Frame.ReceivedUtc > TimeSpan.FromMilliseconds(owner.PoseHistory.WindowMs))
-                return Refused("Image is outside the pose history window. Read get_camera_image again.");
-            // Calibration from the robot NV callback 0x0065AB68, installed at 0x0065ADE0.
-            var cal = Robot.Vision.NativeOuterCalibrationFor(owner);
-            if (cal is null || cal.Columns == 0 || cal.Rows == 0 || !(cal.FocalLengthX > 0 && cal.FocalLengthY > 0))
-                return Refused("Camera calibration unavailable.");
-            using var history = new HistRobotState();
-            uint resolved = 0;
-            if (owner.PoseHistory.ComputeStateAt(timestamp, ref resolved, history, false) != 0 ||
-                history.State.PoseOriginId != origin)
-                return Refused("No exposure pose in the current origin. Read get_camera_image again.");
-            scaled = cal.Scaled(EncodedImageDecoder.Columns, EncodedImageDecoder.Rows);
-            // ComputeTurnTowardsImagePointAngles 0x0051879C uses the exposure pose.
-            var angles = TurnTowardsImagePoint.Angles(scaled, x, y ?? scaled.CenterY, history.Pose.AngleAroundZ, history.State.HeadAngle);
+            ReturnedImagePose? image;
+            lock (cameraGate)
+            {
+                CullReturnedImages(timeProvider.GetUtcNow());
+                returnedImages.TryGetValue(id,out image);
+            }
+            if (image is null || !ReferenceEquals(image.Owner,engine.Robot) || image.Owner.Lifetime.Destroying)
+                return Refused("Unknown or expired imageId (60-second returned-image window). Read get_camera_image again.");
+            owner=image.Owner;
+            origin=image.Origin;
+            if(owner.CurrentOriginId!=origin)
+                return Refused("Image pose origin changed. Read get_camera_image again.");
+            if(image.Failure is not null || image.Calibration is null)
+                return Refused(image.Failure ?? "No stamped exposure pose.");
+            scaled=image.Calibration;
+            // Same native angular model 0x0051879C, but based on the image's
+            // stamped pose, not the current head/body or now-culled history.
+            // The queued absolute turn uses the current native pose internally.
+            var angles = TurnTowardsImagePoint.Angles(scaled,x,y??scaled.CenterY,image.Body,image.Head);
             body = (float)angles.BodyRad;
             head = y is null ? null : (float)angles.HeadRad;
             turn = FromAction(Robot.Motion.QueueAiTurnInPlaceAsync(body, TurnInPlaceAction.DefaultMaxSpeed,
