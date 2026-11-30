@@ -503,6 +503,46 @@ public sealed class AiAuthoredAnimationTests
             .GetProperty("trigger").GetString());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SpeechFaceReactionScopeIsC2OnlyAndReleasesOnCancellation(bool enabled)
+    {
+        if (!OperatingSystem.IsWindows() || ShippedLibraries.FindLibDir() is null) return;
+        var options=new CozmoEngineOptions { ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),
+            SpeechSoundBankDirectory=GraphRig.FindMeta(), LabLocaleLanguage="en", BlockPoolPath="",
+            C2=CozmoC2Settings.Baseline with { SpeechExpression=enabled } };
+        using var f=new PickupPyramidNativeExecutionTests.Fixture(preloadAnimations:true,pumpAnimations:true,
+            sourceNvEmpty:true,engineOptions:options);
+        using var bridge=new Cozmo.Bridge.CozmoBridge(f.Rig.Robot);
+        var manager=f.Robot.BehaviorManagerOwner!;
+        var strategy=Assert.IsType<FacePositionUpdatedStrategy>(Assert.Single(manager.Reactions.Where(
+            r=>r.Strategy.Trigger==ReactionTrigger.FacePositionUpdated)).Strategy);
+        var sink=new Sink();
+        f.Robot.CannedSpeechSinkForTest=()=>sink;
+        f.Rig.Robot.DirectSpeechComponentForTest=new TextToSpeechComponent((_,_,_)=>new float[22050]);
+        using var cancel=new CancellationTokenSource();
+        var result=BridgeCommandTests.Invoke(bridge,"say-text", """{"text":"Hello","trigger":"NamedFaceInitialGreeting"}""",cancel.Token);
+        Assert.IsType<SayTextAction>(f.Robot.ActionList.GetCurrentAction());
+        try
+        {
+            Assert.Equal(!enabled,manager.IsReactionTriggerEnabled(ReactionTrigger.FacePositionUpdated));
+            Assert.Equal(!enabled,strategy.AddDesiredFace(99));
+            Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected));
+            Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.RobotPickedUp));
+            if(enabled)
+            {
+                var held=Assert.Single(manager.GetReactionLocks(), l=>l.Id.StartsWith(CozmoC2Settings.SpeechExpressionName+":"));
+                Assert.Equal(new[]{"FacePositionUpdated"},held.Triggers);
+                Assert.Empty(strategy.DesiredFaces);
+            }
+        }
+        finally { cancel.Cancel(); f.Rig.Tick(); }
+        await result.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.FacePositionUpdated));
+        Assert.DoesNotContain(manager.GetReactionLocks(), l=>l.Id.StartsWith(CozmoC2Settings.SpeechExpressionName+":"));
+    }
+
     [Fact]
     public async Task C2SpeechExpressionAdmitsModelSelectedGestureAndReportsIt()
     {

@@ -27,16 +27,17 @@ internal sealed class SpeechExpression : IDisposable
     // Examples describe expressions (rather than an arbitrary sentiment score).
     internal static readonly (AnimationTrigger Trigger, string[] Sentences)[] Examples =
     [
-        (AnimationTrigger.CodeLabHappy, ["I'm so happy to see you!", "You make me smile.", "I feel wonderful today."]),
-        (AnimationTrigger.CodeLabCelebrate, ["Congratulations! What an achievement!", "Let's celebrate this special occasion!", "Hooray, we did it!"]),
-        (AnimationTrigger.CodeLabCurious, ["I wonder how that works.", "I want to know what is in there.", "I'm curious to find out more."]),
-        (AnimationTrigger.CodeLabExcited, ["I'm so excited, I can hardly wait!", "This is going to be amazing!", "I can't wait to get started!"]),
-        (AnimationTrigger.CodeLabFrustrated, ["This is frustrating, nothing is working.", "Argh, I keep making the same mistake.", "I'm annoyed that I can't do it."]),
-        (AnimationTrigger.CodeLabBored, ["I'm bored, there's nothing to do.", "This is so tedious and dull.", "I'm tired of doing the same boring thing."]),
-        (AnimationTrigger.CodeLabScaredCozmo, ["I'm scared of that scary noise.", "That frightens me.", "Oh no, I'm terrified!"]),
-        (AnimationTrigger.CodeLabSurprise, ["Wow, what a surprise!", "I didn't expect that to happen!", "Whoa, that came out of nowhere!"]),
-        (AnimationTrigger.CodeLabUnhappy, ["I'm sad and disappointed.", "I feel lonely and unhappy.", "That makes me feel miserable."]),
-        (AnimationTrigger.CodeLabWin, ["I won the game!", "Victory! I'm the winner!", "I beat my opponent and came first."])
+        (AnimationTrigger.CodeLabHappy, ["I'm so happy to see you!", "You make me smile.", "I feel wonderful today.", "It is lovely spending time together.", "Seeing you brightens my day.", "I am delighted to be here.", "This makes me cheerful.", "I am glad we are friends."]),
+        (AnimationTrigger.CodeLabCelebrate, ["Congratulations! What an achievement!", "Let's celebrate this special occasion!", "Hooray, we did it!", "Three cheers for your success!", "We should throw a party for this.", "Cheers to a job well done!", "Time for a celebration.", "Bravo, that is worth celebrating!"]),
+        (AnimationTrigger.CodeLabCurious, ["I wonder how that works.", "I want to know what is in there.", "I'm curious to find out more.", "How does this machine work?", "What happens if I try this?", "Let me investigate what is hidden inside.", "I am interested in learning about that.", "Can you show me how it works?"]),
+        (AnimationTrigger.CodeLabWondering, ["Where is that cube hiding?", "I cannot remember where I left the cube.", "I wonder what happened to my toy.", "Let me think, where was it last?", "Did somebody move the power cube somewhere?", "Maybe it is hiding somewhere.", "I am trying to remember where I put it.", "What could be the reason for that?"]),
+        (AnimationTrigger.CodeLabExcited, ["I'm so excited, I can hardly wait!", "This is going to be amazing!", "I can't wait to get started!", "I am eager to see what happens next!", "I am thrilled about our plans!", "This adventure is going to be great!", "I can hardly contain my enthusiasm!", "I am looking forward to this!"]),
+        (AnimationTrigger.CodeLabFrustrated, ["This is frustrating, nothing is working.", "Argh, I keep making the same mistake.", "I'm annoyed that I can't do it.", "Why will this not cooperate?", "Ugh, this is getting on my nerves.", "I keep trying and it still fails.", "I am irritated by this problem.", "I cannot get this to work!"]),
+        (AnimationTrigger.CodeLabBored, ["I'm bored, there's nothing to do.", "This is so tedious and dull.", "I'm tired of doing the same boring thing.", "Nothing interesting is happening.", "I wish something would happen.", "I am weary of waiting around.", "This routine is getting monotonous.", "I need something interesting to do."]),
+        (AnimationTrigger.CodeLabScaredCozmo, ["I'm scared of that scary noise.", "That frightens me.", "Oh no, I'm terrified!", "Help, I am frightened!", "I am afraid of the dark.", "That is making me nervous and scared.", "I want to hide from that monster.", "Please make the frightening sound stop."]),
+        (AnimationTrigger.CodeLabSurprise, ["Wow, what a surprise!", "I didn't expect that to happen!", "Whoa, that came out of nowhere!", "Well, I never saw that coming!", "Wait, how did that happen?", "Oh my, that is astonishing!", "I am amazed by that sudden change.", "That startled me!"]),
+        (AnimationTrigger.CodeLabUnhappy, ["I'm sad and disappointed.", "I feel lonely and unhappy.", "That makes me feel miserable.", "I feel down today.", "I miss my friend and feel alone.", "I am upset that you are leaving.", "My heart feels heavy.", "I wish things were not so sad."]),
+        (AnimationTrigger.CodeLabWin, ["I won the game!", "Victory! I'm the winner!", "I beat my opponent and came first.", "I finished in first place!", "The victory is mine!", "I scored the winning point.", "I am the champion!", "I defeated the other player."])
     ];
     private static readonly string[] NeutralExamples =
     [

@@ -82,7 +82,7 @@ public sealed partial class CozmoBridge : IDisposable
              Boolean("ignoreLiftTrack", "Ignore the animation's lift track.", false)],
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiAnimationAsync(Enum.Parse<AnimationTrigger>(a.Text("trigger")),
                 a.UInt("loops"), a.Flag("useSafeLiftMotion"), a.Flag("ignoreBodyTrack"), a.Flag("ignoreHeadTrack"), a.Flag("ignoreLiftTrack"), ct))),
-        new("say-text", "Say English text in Cozmo's voice and wait for the native action. Optional expressive triggers with authored speech include CodeLabWondering, NamedFaceInitialGreeting and AcknowledgeFaceNamed. Success: engineResult=0. Failure: inspect detail for an unknown trigger, unavailable audio or native failure. Completion alone does not establish what was heard.",
+        new("say-text", "Say English text in Cozmo's voice and wait for the native action. Supply optional trigger and tracksToLock alongside text. Expressive triggers with authored speech include CodeLabWondering, NamedFaceInitialGreeting and AcknowledgeFaceNamed. Success: engineResult=0. Failure: inspect detail for an unknown trigger, unavailable audio or native failure. Completion alone does not establish what was heard.",
             [Text("text", "English text to say."), Text("trigger", "Case-sensitive shipped AnimationTrigger name.") with { Optional = true },
              Integer("tracksToLock", "Native track mask (head 1, lift 2, body 4) for the requested animation.", 0, 7, 0)],
             (b, a, ct) => b.SayText(a.Text("text"), a.OptionalText("trigger"), a.Int("tracksToLock"), ct)),
