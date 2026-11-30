@@ -203,10 +203,10 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         });
         return catalogue.Concat(
         [
-            Tool("get_context", "Read the start-of-turn snapshot. Success: at most 8192 UTF-8 bytes of structured state, open actions, recent sightings and grouped significant events. Resume with cursor. Failure: an invalid cursor sets isError; gap and truncated flag incomplete history.",
-                """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0}},"additionalProperties":false}"""),
+            Tool("get_context", "Read the start-of-turn snapshot. Success: at most 8192 UTF-8 bytes of structured state, open actions, recent sightings and grouped significant events. Set limit for list sizes; omitted counts and cursor report remaining data. Resume with cursor. Failure: an invalid cursor sets isError; gap and truncated flag incomplete history.",
+                """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0},"limit":{"type":"integer","minimum":1,"maximum":128,"default":32}},"additionalProperties":false}"""),
             Tool("get_state", "Read timestampUtc, connection (connected/ready/link), pose in the current world origin, batteryVolts, isCarrying/carriedObjectId, isOnCharger/isCharging, activity/highLevelActivity/behavior/reaction, reactionLocks, needs and knownFaces/knownCubes/knownChargers. Success: a latest-state snapshot; cozmo-guide defines fields and units. Failure: disconnected or not-ready flags and null/empty observations mean unavailable data; tool errors set isError. This read does not imply action success.", """{"type":"object","properties":{},"additionalProperties":false}"""),
-            Tool("get_map", "Read the current engine memory map around the robot. Regions have native content types and bounds in world and robot-relative millimeters. Defaults to a 500 mm radius and 64 regions. Success: a read-only map snapshot. Set render to include a world-aligned PNG with the robot and located objects; with C2:map-image it is 384 px and adds faces, remembered hazards, a scale bar, axes and faded panels for unanchored map layers, explained in image. Failure: available=false means the current pose or map is unavailable; invalid arguments set isError.",
+            Tool("get_map", "Read the current engine memory map around the robot. Regions have native content types and bounds in world and robot-relative millimeters. Defaults to a 500 mm radius and 64 regions; nearest 16 hazard/object/landmark details, layer counts and omitted totals. Limit caps all variable detail lists, with a 16 KiB metadata budget. Success: a read-only map snapshot. Set render to include a world-aligned PNG with the robot and located objects; with C2:map-image it is 384 px and adds faces, remembered hazards, a scale bar, axes and faded panels for unanchored map layers, explained in image. Failure: available=false means the current pose or map is unavailable; invalid arguments set isError.",
                 """{"type":"object","properties":{"radiusMm":{"type":"number","minimum":50,"maximum":2000,"default":500},"limit":{"type":"integer","minimum":1,"maximum":128,"default":64},"render":{"type":"boolean","default":false}},"additionalProperties":false}"""),
             Tool("get_camera_image", "See the latest received PNG. With annotate, select the latest vision-processed image and draw its own face/object boxes. If vision has yet to process an image, return the newest received image with visionProcessed=false. Success: PNG and metadata with imageId, latestReceivedImageId, colour/encoding, exposure-time headAngleRad, and liftInView with a pixel liftRegion when visible. A read uses the existing camera and vision settings. Failure: isError when no frame exists or decode fails.",
                 """{"type":"object","properties":{"annotate":{"type":"boolean","default":false}},"additionalProperties":false}"""),
@@ -234,12 +234,16 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
             switch (tool)
             {
                 case "get_context":
-                    if (args.EnumerateObject().Any(key => key.Name != "since")) throw new ArgumentException("Unknown get_context argument.");
+                    if (args.EnumerateObject().Any(key => key.Name is not ("since" or "limit"))) throw new ArgumentException("Unknown get_context argument.");
                     long contextSince = 0;
                     if (args.TryGetProperty("since", out var resume) &&
                         (resume.ValueKind != JsonValueKind.Number || !resume.TryGetInt64(out contextSince) || contextSince < 0))
                         throw new ArgumentException("since must be a nonnegative integer.");
-                    result = bridge.GetContext(contextSince);
+                    int contextLimit=32;
+                    if(args.TryGetProperty("limit",out var contextSize) &&
+                        (contextSize.ValueKind!=JsonValueKind.Number || !contextSize.TryGetInt32(out contextLimit) || contextLimit is <1 or >128))
+                        throw new ArgumentException("limit must be an integer between 1 and 128.");
+                    result = bridge.GetContext(contextSince,contextLimit);
                     break;
                 case "get_camera_image":
                     if (args.EnumerateObject().Any(key => key.Name != "annotate"))

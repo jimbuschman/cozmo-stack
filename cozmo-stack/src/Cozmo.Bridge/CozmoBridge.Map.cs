@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text;
 using Cozmo.Protocol;
 using Cozmo.Robot;
 using Cozmo.Robot.Vision;
@@ -33,6 +35,81 @@ public sealed partial class CozmoBridge
             currentSample ? Math.Max(0, Robot.Engine.Timer.Nanoseconds - odometry!.Value.ReceivedNs) / 1e6 : null);
     }
 
+    // Host response policy only: retain the complete engine and C2 map for
+    // planning/rendering. Metadata is a bounded view, with a configurable
+    // region limit and nearest 16 detailed landmarks/hazards by default.
+    internal const int MapDetailLimit = 16;
+    internal const int MapMetadataByteLimit = 16 * 1024;
+    internal const int MapMaximumPolygonVertices = 64;
+
+    private static double HazardDistance(MappedHazard hazard,WorldPose? pose)
+    {
+        if(pose is null || hazard.CurrentPolygon is not { Length:>0 } polygon)return double.PositiveInfinity;
+        return polygon.Min(v=>(v.X-pose.XMm)*(v.X-pose.XMm)+(v.Y-pose.YMm)*(v.Y-pose.YMm));
+    }
+
+    private JsonElement BoundedMapMetadata(WorldPose? pose,double radiusMm,int limit,SourceQuadBounds root,
+        MemoryMapCell[] cells,MappedHazard[]? hazards,RoomLayer[]? rooms,C2ChargerEstimate? chargerMemory,
+        List<MapObject> objects,object? image,bool available)
+    {
+        var orderedHazards=(hazards??[]).OrderBy(h=>HazardDistance(h,pose)).ThenBy(h=>h.AgeMs).ToArray();
+        var hazardCounts=orderedHazards.GroupBy(h=>h.Origin).ToDictionary(g=>g.Key,g=>g.Count());
+        var orderedRooms=(rooms??[]).OrderByDescending(l=>l.Anchored && l.Origin.Id==pose?.OriginId)
+            .ThenByDescending(l=>l.Anchored).ThenBy(l=>l.Origin.Id).ToArray();
+        var orderedObjects=objects.OrderBy(o=>pose is null?0:Math.Pow(o.XMm-pose.XMm,2)+Math.Pow(o.YMm-pose.YMm,2)).ToArray();
+        var orderedCells=pose is null?Array.Empty<MemoryMapCell>():cells.OrderBy(c=>DistanceSquared(c.Bounds,pose)).ToArray();
+        JsonObject? imageInfo=image is null?null:JsonSerializer.SerializeToNode(image,Json)?.AsObject();
+        int detail=Math.Min(limit,MapDetailLimit),regionLimit=limit;
+        while(true)
+        {
+            // A polygon is an indivisible geometric observation. Do not send a
+            // clipped polygon as if it were its original footprint.
+            var shownHazards=orderedHazards.Where(h=>h.LocalPolygon.Length<=MapMaximumPolygonVertices &&
+                (h.CurrentPolygon?.Length??0)<=MapMaximumPolygonVertices).Take(detail).ToArray();
+            int remaining=detail;
+            var shownRooms=orderedRooms.Take(detail).Select(layer=>
+            {
+                var landmarks=layer.Landmarks.OrderBy(l=>pose is null || layer.ToCurrent is not { } transform
+                    ?double.PositiveInfinity:Math.Pow(transform.Apply(l.Pose).XMm-pose.XMm,2)+Math.Pow(transform.Apply(l.Pose).YMm-pose.YMm,2))
+                    .Take(remaining).ToArray();
+                remaining-=landmarks.Length;
+                int hazardCount=hazardCounts.GetValueOrDefault(layer.Origin);
+                return new { layer.Origin,layer.Anchored,layer.ToCurrent,layer.RejoinedAt,landmarks,
+                    landmarkCount=layer.Landmarks.Length,landmarksOmitted=layer.Landmarks.Length-landmarks.Length,
+                    hazardCount,hazardsOmitted=hazardCount-shownHazards.Count(h=>h.Origin==layer.Origin) };
+            }).ToArray();
+            var shownObjects=orderedObjects.Take(detail).ToArray();
+            var selected=orderedCells.Take(regionLimit).Select(c=>new { type=c.Type.ToString(),worldBoundsMm=Bounds(c.Bounds),robotBoundsMm=RelativeBounds(c.Bounds,pose!) }).ToArray();
+            var boundedImage=imageInfo?.DeepClone().AsObject();
+            if(boundedImage is not null)
+            {
+                foreach(string name in new[]{"faces","unanchoredLayers"})
+                    if(imageInfo![name] is JsonArray all)
+                    {
+                        var shown=new JsonArray(all.Take(detail).Select(n=>n?.DeepClone()).ToArray());
+                        boundedImage[name]=shown;
+                        boundedImage[name+"Omitted"]=all.Count-shown.Count;
+                    }
+            }
+            var omitted=new { regions=cells.Length-selected.Length,roomMaps=orderedRooms.Length-shownRooms.Length,
+                landmarks=orderedRooms.Sum(l=>l.Landmarks.Length)-shownRooms.Sum(l=>l.landmarks.Length),
+                rememberedHazards=orderedHazards.Length-shownHazards.Length,objects=objects.Count-shownObjects.Length };
+            var metadata=JsonSerializer.SerializeToElement(new { available,pose,radiusMm,
+                rootBoundsMm=available?Bounds(root):null,
+                viewportWorldBoundsMm=available?new[]{pose!.XMm-radiusMm,pose.YMm-radiusMm,pose.XMm+radiusMm,pose.YMm+radiusMm}:null,
+                regionCount=cells.Length,truncated=omitted.regions+omitted.roomMaps+omitted.landmarks+omitted.rememberedHazards+omitted.objects>0,
+                limit,detailLimit=detail,omitted,regions=selected,chargerMemory,
+                roomMaps=rooms is null?null:shownRooms,rememberedHazards=hazards is null?null:shownHazards,
+                objects=shownObjects,image=boundedImage },Json);
+            if(Encoding.UTF8.GetByteCount(metadata.GetRawText())<=MapMetadataByteLimit)return metadata;
+            // Deterministically shorten detail and region prefixes, preserving
+            // counts and closest entries. PNG is independent of this cap.
+            if(detail>0)detail/=2;
+            else if(regionLimit>0)regionLimit/=2;
+            else throw new InvalidOperationException("Map metadata exceeds its fixed response budget.");
+        }
+    }
+
     internal MapReply GetMap(double radiusMm, int limit, bool render)
     {
         ThrowIfDisposed();
@@ -61,7 +138,7 @@ public sealed partial class CozmoBridge
             chargerMemory = Robot.Engine.Options.C2.ChargerMemory ? Robot.Engine.C2ChargerMemory.Get(pose is null ? null : Robot.Engine.Robot) : null;
             // MapComponent::GetCurrentMemoryMapHelper 0x0067EA5C..0x0067EA88.
             if (pose is null || world.Maps.CurrentOrigin != pose.OriginId || world.Maps.Current is not { } map)
-                return new(JsonSerializer.SerializeToElement(new { available = false, pose, chargerMemory, roomMaps, rememberedHazards, regions = Array.Empty<object>() }, Json), null);
+                return new(BoundedMapMetadata(pose,radiusMm,limit,default,[],rememberedHazards,roomMaps,chargerMemory,objects,null,false),null);
 
             (root, cells) = map.Tree.CaptureCells(pose.XMm, pose.YMm, radiusMm);
             if (Robot.Engine.Robot!.TryGetNativeOriginOwner(pose.OriginId, out var origin) && origin is not null)
@@ -118,33 +195,11 @@ public sealed partial class CozmoBridge
             }
         }
 
-        var selected = cells.OrderBy(cell => DistanceSquared(cell.Bounds, pose)).Take(limit).Select(cell => new
-        {
-            type = cell.Type.ToString(),
-            worldBoundsMm = Bounds(cell.Bounds),
-            robotBoundsMm = RelativeBounds(cell.Bounds, pose),
-        }).ToArray();
-        var viewport = new[] { pose.XMm - radiusMm, pose.YMm - radiusMm, pose.XMm + radiusMm, pose.YMm + radiusMm };
         byte[]? png = null;
         object? image = null;
         if (c2Image) (png, image) = RenderC2Map(pose, radiusMm, cells, objects, faces, rememberedHazards, roomMaps, chargerMemory);
         else if (render) png = RenderMap(pose, radiusMm, cells, objects);
-        var metadata = JsonSerializer.SerializeToElement(new
-        {
-            available = true,
-            pose,
-            radiusMm,
-            rootBoundsMm = Bounds(root),
-            viewportWorldBoundsMm = viewport,
-            regionCount = cells.Length,
-            truncated = cells.Length > selected.Length,
-            regions = selected,
-            chargerMemory,
-            roomMaps,
-            rememberedHazards,
-            objects,
-            image,
-        }, Json);
+        var metadata=BoundedMapMetadata(pose,radiusMm,limit,root,cells,rememberedHazards,roomMaps,chargerMemory,objects,image,true);
         return new(metadata, png);
     }
 

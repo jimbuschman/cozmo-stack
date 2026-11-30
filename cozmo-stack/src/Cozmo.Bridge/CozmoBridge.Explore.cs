@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Cozmo.Protocol;
 using Cozmo.Robot;
 using Cozmo.Robot.Behavior;
@@ -52,7 +53,7 @@ public sealed partial class CozmoBridge
         return clear;
     }
 
-    private async Task<CommandResult> Explore(int maxSeconds, CancellationToken token)
+    private async Task<CommandResult> Explore(int maxSeconds,int limit,CancellationToken token)
     {
         var engine = Robot.Engine;
         if (!engine.Options.C2.MapExplore) return new("not-admitted", false, null, null, "C2:map-explore disabled");
@@ -150,8 +151,35 @@ public sealed partial class CozmoBridge
             var newHazards = engine.RoomMap.Hazards(owner).Where(h => !initialHazards.Any(old =>
                 old.Origin == h.Origin && old.Type == h.Type && old.ObjectId == h.ObjectId &&
                 old.LocalPolygon.SequenceEqual(h.LocalPolygon))).ToArray();
-            var report = new { reason, completedLegs = legs, chargerIds = chargers.Keys.Order().ToArray(),
-                cubeIds = cubes.Keys.Order().ToArray(), faceIds = faces.Keys.Order().ToArray(), newHazards, blockedLegs };
+            // Host report only: the complete hazard overlay and visited set
+            // still feed exploration/planning. Keep the nearest current-map
+            // hazards, report omissions, and bound the serialized result.
+            WorldPose? pose;
+            using(engine.EnterSynchronousOwner())
+            using(Robot.LocalizationWorld.EnterPoseMutation()) pose=ReadWorldPose();
+            var orderedHazards=newHazards.OrderBy(h=>HazardDistance(h,pose)).ThenBy(h=>h.AgeMs).ToArray();
+            int detail=Math.Min(limit,MapDetailLimit);
+            JsonElement report;
+            while(true)
+            {
+                var selected=orderedHazards.Where(h=>h.LocalPolygon.Length<=MapMaximumPolygonVertices &&
+                    (h.CurrentPolygon?.Length??0)<=MapMaximumPolygonVertices).Take(detail).ToArray();
+                var shownChargers=chargers.Keys.Order().Take(detail).ToArray();
+                var shownCubes=cubes.Keys.Order().Take(detail).ToArray();
+                var shownFaces=faces.Keys.Order().Take(detail).ToArray();
+                var shownBlocked=blockedLegs.Take(detail).ToArray();
+                var layers=orderedHazards.GroupBy(h=>h.Origin).Take(detail).Select(g=>new {
+                    origin=g.Key,hazardCount=g.Count(),hazardsOmitted=g.Count()-selected.Count(h=>h.Origin==g.Key) }).ToArray();
+                report=JsonSerializer.SerializeToElement(new { reason,completedLegs=legs,limit,detailLimit=detail,
+                    chargerIds=shownChargers,cubeIds=shownCubes,faceIds=shownFaces,newHazards=selected,blockedLegs=shownBlocked,
+                    hazardLayers=layers,omitted=new { chargerIds=chargers.Count-shownChargers.Length,
+                        cubeIds=cubes.Count-shownCubes.Length,faceIds=faces.Count-shownFaces.Length,
+                        newHazards=newHazards.Length-selected.Length,blockedLegs=blockedLegs.Count-shownBlocked.Length,
+                        hazardLayers=orderedHazards.Select(h=>h.Origin).Distinct().Count()-layers.Length } },Json);
+                if(System.Text.Encoding.UTF8.GetByteCount(report.GetRawText())<=ContextByteLimit)break;
+                if(detail==0)throw new InvalidOperationException("Explore report exceeds its fixed response budget.");
+                detail/=2;
+            }
             return success ? CommandResult.Confirmed(report) : new("interrupted", false, null, null, reason, Report: report);
         }
         if (Interlocked.CompareExchange(ref exploring, 1, 0) != 0) return Refuse("explore already running");

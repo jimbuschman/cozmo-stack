@@ -6,6 +6,7 @@ using Cozmo.Bridge;
 using Cozmo.Mcp;
 using Cozmo.Protocol;
 using Cozmo.Robot;
+using Cozmo.Robot.Vision;
 using Xunit;
 using Xunit.Abstractions;
 using Fixture = Cozmo.Protocol.Tests.PickupPyramidNativeExecutionTests.Fixture;
@@ -16,6 +17,100 @@ namespace Cozmo.Protocol.Tests;
 [Collection("SteppedBehavior missing-report statics")]
 public sealed class McpResultSizeTests(ITestOutputHelper output)
 {
+    [Fact]
+    public async Task LargeRoomMapKeepsNearestHazardsAndCountsWithoutTruncatingPng()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,engineOptions:new CozmoEngineOptions {
+            ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",C2=CozmoC2Settings.McpDefaults });
+        f.Motors();
+        var owner=f.Robot;
+        uint oldOrigin=owner.CurrentOriginId;
+        void AddLayer()
+        {
+            for(int i=0;i<1200;i++)
+            {
+                double x=20+(i%40)*14,y=20+(i/40)*14;
+                Vec2[] footprint=[new(x,y),new(x+3,y),new(x+3,y+3),new(x,y+3)];
+                owner.Engine.RoomMap.RememberHazard(owner,owner.CurrentOriginId,footprint,
+                    new CliffMapData(new(1,0),(uint)(i+1)));
+            }
+        }
+        AddLayer();
+        owner.Delocalize(false);f.Motors();
+        Assert.NotEqual(oldOrigin,owner.CurrentOriginId);
+        AddLayer();
+        int actual=owner.Engine.RoomMap.Hazards(owner).Length;
+        Assert.Equal(2400,actual);
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        await using var client=new Client(bridge);
+        await client.Initialize();
+        var response=await client.Tool("get_map",new {render=true,limit=3});
+        var map=Data(response);
+        Assert.True(map.GetProperty("available").GetBoolean());
+        var hazards=map.GetProperty("rememberedHazards").EnumerateArray().ToArray();
+        Assert.Equal(3,hazards.Length);
+        Assert.All(hazards,h=>Assert.Equal(owner.CurrentOriginId,h.GetProperty("origin").GetProperty("id").GetUInt32()));
+        Assert.Equal(actual-hazards.Length,map.GetProperty("omitted").GetProperty("rememberedHazards").GetInt32());
+        Assert.Equal(actual,map.GetProperty("roomMaps").EnumerateArray().Sum(l=>l.GetProperty("hazardCount").GetInt32()));
+        Assert.True(map.GetProperty("truncated").GetBoolean());
+        Assert.InRange(Encoding.UTF8.GetByteCount(map.GetRawText()),1,CozmoBridge.MapMetadataByteLimit);
+        Assert.Contains(response.GetProperty("result").GetProperty("content").EnumerateArray(),c=>
+            c.GetProperty("type").GetString()=="image"&&c.GetProperty("mimeType").GetString()=="image/png");
+        output.WriteLine($"2400 hazards: metadata {Encoding.UTF8.GetByteCount(map.GetRawText())} bytes; wire {WireBytes(response)} bytes");
+        var defaultMap=Data(await client.Tool("get_map",new { }));
+        Assert.InRange(defaultMap.GetProperty("rememberedHazards").GetArrayLength(),1,CozmoBridge.MapDetailLimit);
+        Assert.InRange(Encoding.UTF8.GetByteCount(defaultMap.GetRawText()),1,CozmoBridge.MapMetadataByteLimit);
+        Assert.Equal(actual,owner.Engine.RoomMap.Hazards(owner).Length);
+    }
+
+    [Fact]
+    public async Task ExploreLimitBoundsNewHazardsAndSightingsWithoutChangingMemory()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,engineOptions:new CozmoEngineOptions {
+            ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",C2=CozmoC2Settings.McpDefaults });
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        using var cancel=new CancellationTokenSource();
+        var pending=BridgeCommandTests.Invoke(bridge,"explore","""{"maxSeconds":30,"limit":2}""",cancel.Token);
+        var owner=f.Robot;
+        uint stamp=owner.StoredState!.Timestamp;
+        var position=new EngineGamePose(100,0,0,1,0,0,0,owner.CurrentOriginId);
+        for(int i=0;i<32;i++)
+        {
+            double x=30+14*i;
+            Vec2[] polygon=[new(x,0),new(x+3,0),new(x+3,3),new(x,3)];
+            owner.Engine.RoomMap.RememberHazard(owner,owner.CurrentOriginId,polygon,new CliffMapData(new(1,0),stamp));
+            f.Rig.Engine.DeliverObservedObjectToApp(new(stamp,(uint)ObjectFamily.LightCube,(uint)ObjectType.Block_LIGHTCUBE1,
+                (uint)(100+i),0,0,20,20,position,0,true));
+        }
+        f.Rig.Engine.DrainAppDelivery();
+        cancel.Cancel();
+        var result=await pending.WaitAsync(TimeSpan.FromSeconds(3));
+        var report=result.GetProperty("report");
+        Assert.Equal(2,report.GetProperty("newHazards").GetArrayLength());
+        Assert.Equal(2,report.GetProperty("cubeIds").GetArrayLength());
+        Assert.Equal(30,report.GetProperty("omitted").GetProperty("newHazards").GetInt32());
+        Assert.Equal(30,report.GetProperty("omitted").GetProperty("cubeIds").GetInt32());
+        Assert.Equal(32,owner.Engine.RoomMap.Hazards(owner).Length);
+        Assert.InRange(Encoding.UTF8.GetByteCount(report.GetRawText()),1,CozmoBridge.ContextByteLimit);
+    }
+
+    [Fact]
+    public async Task ContextLimitCountsOmittedEventsAndCursorCanResume()
+    {
+        using var f=new Fixture();
+        using var bridge=new CozmoBridge(f.Rig.Robot,64,["notice"]);
+        await using var client=new Client(bridge);await client.Initialize();
+        for(int i=0;i<10;i++)bridge.ReportLinkRecovery("notice","notice "+i);
+        var first=Data(await client.Tool("get_context",new {limit=2}));
+        Assert.Equal(2,first.GetProperty("events").GetArrayLength());
+        Assert.Equal(8,first.GetProperty("omitted").GetProperty("events").GetInt32());
+        Assert.True(first.GetProperty("hasMoreEvents").GetBoolean());
+        var next=Data(await client.Tool("get_context",new {limit=2,since=first.GetProperty("cursor").GetInt64()}));
+        Assert.Equal(2,next.GetProperty("events").GetArrayLength());
+        Assert.Equal(6,next.GetProperty("omitted").GetProperty("events").GetInt32());
+        Assert.InRange(Encoding.UTF8.GetByteCount(next.GetRawText()),1,CozmoBridge.ContextByteLimit);
+    }
+
     [Fact]
     public async Task ReadEventsLimitsMatchingInputsBeforeCollapsingAndContinuesWithoutSkipping()
     {
