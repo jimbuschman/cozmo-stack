@@ -23,8 +23,8 @@ Pass/fail follows engine signals. Everything else is an observation.
 | Slope (S1) | PASS | `pitch 8.0 degrees, slope check False` (below 10°), then `CalibratingHead: 15.36` / `pitch 16.3 degrees, slope check True`, then ReactToPlacedOnSlope fired. Fired again on a repeat. |
 | False pets (F3) | PASS | No ReactToPet during about 30 min of face work. |
 | Sleep + connect | PASS | `robot-disconnected SleepPlacedOnCharger` 14:34:27 (sleep at 14:28:57 + 330 s). The session stayed open. `connect` 14:34:30, `reconnected` 14:34:32 with `restoredReactionLocks:["persist-test"]`. |
-| Wi-Fi drop | NOT RUN | |
-| Bridge worker restart | NOT RUN | The `/mcp` reconnect at 14:13 was a client reconnect, not a worker kill. |
+| Wi-Fi drop | PASS | Claude disconnected the PC's Cozmo adapter (`netsh wlan disconnect interface="Wi-Fi 2"`, 14:40:31). `robot-disconnected WifiTimeout` and `link-lost` came at 14:40:36. The log shows repeated `reconnect-attempt` / `handshake returned ConnectionRejected, retrying`. `link-still-lost` at 14:41:36 (+60 s). Wi-Fi was restored at 14:41:41, and `reconnected` came at 14:41:48 with `persist-test` restored, connected and ready. No `/mcp`. |
+| Bridge worker restart | NOT RUN (needs HTTP mode) | The session runs over stdio from `.mcp.json`: claude.exe 7804 → supervisor 98044 → worker 111364. The restart guarantee is HTTP-only, so it wasn't tested. The `/mcp` reconnect at 14:13 was a client reconnect, not a worker kill. |
 | Steer to charger | PASS | turn-toward-image-point landed within about 10 px of `expectedPixel`. approach-image-point turned and drove the requested distance, then handed over. See V1. |
 | Outcomes | PASS | turn-to-face with no visible face: `SUCCESS` + `physical: not verified because no target face pose was available`, `endReason: face-pose-unavailable`. |
 | get_context | PASS | Used at turn starts. Compact. Stale sightings were flagged. |
