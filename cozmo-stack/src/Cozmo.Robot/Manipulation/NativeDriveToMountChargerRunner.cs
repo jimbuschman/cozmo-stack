@@ -192,6 +192,13 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         : DriveStraightAction(m, owner, MountChargerAction.MountDriveMm, MountChargerAction.MountSpeedMmps, false)
     {
         public override float TimeoutSeconds { get; set; } = MountChargerAction.BackupTimeoutSec;
+        public override int Init()
+        {
+            if(mount.C2Geometry is null)return base.Init();
+            uint allowed;
+            using(m.World.EnterPoseMutation()) allowed=mount.C2CheckBeforeBackup(owner);
+            return allowed==0 ? base.Init() : unchecked((int)allowed);
+        }
         public override uint CheckIfDone() => mount.BackupCheckIfDone(base.CheckIfDone, _nativeOwner);
     }
 

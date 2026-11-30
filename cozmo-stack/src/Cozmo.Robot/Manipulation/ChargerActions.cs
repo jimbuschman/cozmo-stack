@@ -442,6 +442,25 @@ public sealed class MountChargerAction
     /// position less the dock point's; and the lift test reads <c>Robot::GetLiftHeight</c> now.
     /// </summary>
     internal ObservableObject? C2Geometry { get; set; }
+    private (uint Origin, float Angle)? _c2BackupHeading;
+
+    // C2 host policy, not the native BackupOntoChargerAction at 0x0054E7A8.
+    // The native minimum angular tolerance (0x00545D50) is retained; do not
+    // send a reverse path merely because the turn child reported success.
+    internal uint C2CheckBeforeBackup(EngineRobot owner)
+    {
+        if(C2Geometry is null)return 0;
+        using var pose=_m.NativeMainSnapshot(owner);
+        if(_c2BackupHeading is not { } plan || plan.Origin!=owner.CurrentOriginId ||
+            _m.Robot.Sensors.OffTreadsState!=OffTreadsState.OnTreads ||
+            Math.Abs(Radians.Rescale((float)pose.AngleAroundZ-plan.Angle))>TurnInPlaceAction.MinToleranceRad)
+        {
+            owner.Engine.EmitStackLog("C2:charger-dock: reverse refused; fresh dock heading not reached or pose origin changed");
+            return (uint)ActionResult.BadPose;
+        }
+        owner.Engine.EmitStackLog("C2:charger-dock: heading checked before reverse");
+        return 0;
+    }
 
     internal (uint Result, float TurnAngle, bool LiftBelow) ConfigureTurnAndMount(EngineRobot? owner = null)
     {
@@ -456,14 +475,38 @@ public sealed class MountChargerAction
         // The stack's poses are double; the engine's are float, so each is rounded where the engine holds it: the dock point (the charger's pose composed with the
         // (30, 0, 0) pose) and the robot's position become floats, the difference and atan2f are float.
         using var offset = new Pose3d(Mat3.Identity, new Vec3(DockPointXMm, 0, 0));
-        // C2 host geometry replaces only the charger pose operand at 0x0054E458..0x0054E536.
-        if(C2Geometry is { } fused && (owner is null || !PoseTreeNode.HasSameRoot(fused.NativePose.Node,owner.GetNativeOrigin(owner.CurrentOriginId).Node)))
+        // Native 0x0054E4F8 reads the live object after visual alignment.
+        // C2 also demands a fresh current-origin observation at this boundary;
+        // the initial approach snapshot is never the final turn operand.
+        using var fresh = C2Geometry is not null && owner is not null
+            ? CozmoMotion.C2CopyLiveDockPose(owner,charger) : null;
+        if(C2Geometry is not null && fresh is null)
+        {
+            owner?.Engine.EmitStackLog("C2:charger-dock: turn refused; no fresh native charger sighting after alignment");
             return ((uint)ActionResult.BadPose,0f,false);
-        using var dockPose = (C2Geometry?.NativePose ?? (owner is null ? charger.Pose : charger.NativePose)).Compose(offset);
+        }
+        using var dockPose = (fresh ?? (owner is null ? charger.Pose : charger.NativePose)).Compose(offset);
         var dock = dockPose.Translation;
         float vx = (float)robot.Value.Translation.X - (float)dock.X;
         float vy = (float)robot.Value.Translation.Y - (float)dock.Y;
         float angle = MathF.Atan2(vy, vx);                                            // blx atan2f 0x0054E536
+        if(fresh is not null)
+        {
+            // C2: align close enough that the native -120mm reverse can reach
+            // the charger dock point; reject a turn that points significantly
+            // across the ramp rather than out along its axis. No speed or
+            // distance tuning; the preceding visual align uses the native offset.
+            float outward=Radians.Rescale((float)fresh.AngleAroundZ+MathF.PI);
+            float error=Math.Abs(Radians.Rescale(angle-outward));
+            double distance=Math.Sqrt((double)vx*vx+(double)vy*vy);
+            if(distance>Math.Abs(MountDriveMm) || error>DriveToObjectAction.PreActionAngleToleranceRad)
+            {
+                owner!.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: turn refused; dock point {distance:F1} mm away, axis error {error*180/Math.PI:F1} deg"));
+                return ((uint)ActionResult.BadPose,0f,false);
+            }
+            _c2BackupHeading=(owner!.CurrentOriginId,angle);
+            owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: refreshed native pose at close alignment, dock point {distance:F1} mm away"));
+        }
         bool liftBelow = _m.Robot.Sensors.LiftHeightMm is { } lift && lift < LiftHeightForMountMm;   // 0x0054E592..0x0054E59E: bpl skips when >= 45
         return (0, angle, liftBelow);
     }

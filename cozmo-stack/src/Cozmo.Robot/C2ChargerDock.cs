@@ -131,14 +131,14 @@ public sealed partial class CozmoMotion
                     if(C2DockUnsafe(owner,manager) is { } unsafeReason)return Fail(unsafeReason);
                     using var mutation=manipulation.World.EnterPoseMutation();
                     if(C2DockReadiness(owner,manipulation,chargerId) is { } reason)return Fail(reason);
-                    using var fused=engine.C2ChargerMemory.CopyAnchoredPose(owner);
                     var actual=manipulation.World.GetLocatedObjectById(chargerId);
-                    if(fused is null || actual is null)return Fail("current fused and native charger pose unavailable");
+                    using var live=C2CopyLiveDockPose(owner,actual);
+                    if(live is null || actual is null)return Fail("fresh current-origin native charger pose unavailable");
                     // Detached geometry snapshot for this single native compound, never
                     // inserted into the world. The native camera servo remains live.
                     var geometry=new ObservableObject(chargerId,ObjectType.Charger_Basic,ChargerGeometry.Markers)
-                    { OriginId=owner.CurrentOriginId,PoseState=PoseState.Known,LastObservedTimestamp=actual.LastObservedTimestamp,Pose=fused };
-                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: native mount attempt {attempt}/{C2DockMaximumAttempts} using fused flat pose");
+                    { OriginId=owner.CurrentOriginId,PoseState=PoseState.Known,LastObservedTimestamp=actual.LastObservedTimestamp,Pose=live };
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: native mount attempt {attempt}/{C2DockMaximumAttempts} using fresh native flat pose (memory only for search/readiness)");
                     mount=QueueAiMountChargerNativeAsync(chargerId,profile,cancel,owner,geometry);
                 }
                 last=await mount.ConfigureAwait(false);
@@ -237,9 +237,9 @@ public sealed partial class CozmoMotion
             return "charger sighting is stale";
         if(m.World.GetLocatedObjectById(chargerId) is not { Type:ObjectType.Charger_Basic } actual ||
             actual.OriginId!=owner.CurrentOriginId || !actual.IsLocated)return "charger has no live native located object";
-        using var fused=owner.Engine.C2ChargerMemory.CopyAnchoredPose(owner);
+        using var live=C2CopyLiveDockPose(owner,actual);
         using var relative=new Pose3d();
-        if(fused is null || !Pose3d.GetWithRespectTo(owner.GetCheckedMainPose(),fused,relative))
+        if(live is null || !Pose3d.GetWithRespectTo(owner.GetCheckedMainPose(),live,relative))
             return "charger pose is outside current origin";
         var t=relative.Translation;
         double view=Math.Abs(Math.Atan2(t.Y,-t.X)), heading=Math.Abs(relative.AngleAroundZ);
@@ -249,10 +249,25 @@ public sealed partial class CozmoMotion
         return null;
     }
 
+    // C2: prefer the live engine pose (the operand at 0x0054E4F8), not
+    // the historical weighted world estimate, for final approach geometry.
+    internal static Pose3d? C2CopyLiveDockPose(EngineRobot owner,ObservableObject? actual)
+    {
+        if(actual is not { Type:ObjectType.Charger_Basic,IsLocated:true } ||
+            actual.OriginId!=owner.CurrentOriginId || owner.StoredState is not { } state ||
+            unchecked(state.Timestamp-actual.LastObservedTimestamp)>C2DockFreshnessMs)
+            return null;
+        var origin=owner.GetNativeOrigin(owner.CurrentOriginId);
+        using var local=new Pose3d();
+        if(!Pose3d.GetWithRespectTo(actual.NativePose,origin,local))return null;
+        return new Pose3d(Rotation3d.FromAngleAxis((float)local.AngleAroundZ,new Vec3(0,0,1)),
+            new Vec3(local.Translation.X,local.Translation.Y,0),parent:origin);
+    }
+
     private static Pose3d? C2CopyViewingGoal(EngineRobot owner,ManipulationSystem m,uint chargerId)
     {
-        Pose3d? flat=null;
-        if(owner.Engine.C2ChargerMemory.Get(owner) is { Anchored:true } estimate && estimate.WorldObjectId==chargerId)
+        Pose3d? flat=C2CopyLiveDockPose(owner,m.World.GetLocatedObjectById(chargerId));
+        if(flat is null && owner.Engine.C2ChargerMemory.Get(owner) is { Anchored:true } estimate && estimate.WorldObjectId==chargerId)
             flat=owner.Engine.C2ChargerMemory.CopyAnchoredPose(owner);
         // A single live native sighting can supply a provisional viewing goal,
         // but never mount admission. Old-root memory cannot supply a path.

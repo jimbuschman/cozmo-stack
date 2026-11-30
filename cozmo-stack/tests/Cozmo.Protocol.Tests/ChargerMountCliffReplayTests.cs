@@ -563,6 +563,56 @@ public sealed class ChargerMountCliffReplayTests
         Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.UnexpectedMovement));
         Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected));
     }
+    [Theory]
+    [InlineData(-1.23f)]
+    [InlineData(-1.26f)]
+    [InlineData(-1.41f)]
+    public void C2DockUsesLiveSessionNineHeadingAndChecksBeforeReverse(float yaw)
+    {
+        using var f=new Fixture();
+        Setup(f,true);
+        var owner=f.Robot;
+        var origin=owner.GetNativeOrigin(owner.CurrentOriginId);
+        var charger=f.M.World.GetLocatedObjectById(4)!;
+        // Session 9 observed 97 mm memory vs 159 mm live, with these native
+        // yaw estimates. Normalize the observations into this fixture's root.
+        using var memoryPose=new Pose3d(Rotation3d.FromAngleAxis(yaw,new Vec3(0,0,1)),
+            new Vec3(97*Math.Cos(yaw),97*Math.Sin(yaw),0),parent:origin);
+        var snapshot=new ObservableObject(4,ObjectType.Charger_Basic,ChargerGeometry.Markers)
+        { OriginId=owner.CurrentOriginId,PoseState=PoseState.Known,Pose=memoryPose };
+        var mount=new MountChargerAction(f.M,4) { C2Geometry=snapshot };
+        try
+        {
+            f.X=f.Y=0; f.Yaw=yaw; f.Motors();
+            void ObserveAt(double distance)
+            {
+                using var pose=new Pose3d(Rotation3d.FromAngleAxis(yaw,new Vec3(0,0,1)),
+                    new Vec3(distance*Math.Cos(yaw),distance*Math.Sin(yaw),0),parent:origin);
+                charger.Pose=pose;
+                charger.LastObservedTimestamp=owner.StoredState!.Timestamp;
+            }
+            ObserveAt(159);
+            // The historical estimate cannot authorize turning early; the
+            // native baseline still configures its original turn/reverse.
+            Assert.Equal((uint)ActionResult.BadPose,mount.ConfigureTurnAndMount(owner).Result);
+            var baseline=new MountChargerAction(f.M,4);
+            Assert.Equal(0u,baseline.ConfigureTurnAndMount(owner).Result);
+            Assert.Equal(0u,baseline.C2CheckBeforeBackup(owner));
+            // After the native visual servo, the actual dock point is within
+            // the native reverse span. Refresh the live pose at this point.
+            ObserveAt(80);
+            var configured=mount.ConfigureTurnAndMount(owner);
+            Assert.Equal(0u,configured.Result);
+            float expected=Radians.Rescale(yaw+MathF.PI);
+            Assert.InRange(Math.Abs(Radians.Rescale(configured.TurnAngle-expected)),0,0.0001f);
+            f.Yaw=Radians.Rescale(expected+.10f);f.Motors();
+            Assert.Equal((uint)ActionResult.BadPose,mount.C2CheckBeforeBackup(owner));
+            f.Yaw=expected;f.Motors();
+            Assert.Equal(0u,mount.C2CheckBeforeBackup(owner));
+        }
+        finally { snapshot.DisposeC2ChargerGeometry(); }
+    }
+
     private static JsonElement Data(JsonElement reply) => reply.GetProperty("result").GetProperty("structuredContent");
 
     private static void Setup(Fixture f, bool atPreDock)
