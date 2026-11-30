@@ -12,9 +12,10 @@ public sealed partial class CozmoBridge
     private sealed record ContextEvent(string Type, string? Subject, string? Detail, int Count,
         DateTimeOffset FirstTimestampUtc, DateTimeOffset TimestampUtc, long FirstCursor, long Cursor);
 
-    public JsonElement GetContext(long since = 0)
+    public JsonElement GetContext(long since = 0,int limit=32)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(since);
+        if(limit is < 1 or > 128)throw new ArgumentOutOfRangeException(nameof(limit));
         using var owner = Robot.Engine.EnterSynchronousOwner();
         var state = GetState();
         lock (eventGate)
@@ -88,10 +89,13 @@ public sealed partial class CozmoBridge
                 {
                     intentId = i.Ticket.Id, actionTag = i.Tag, command = i.Ticket.Command, timestampUtc = i.Ticket.Started,
                     status = i.Ticket.Closed.Task.IsCompleted ? "unknown" : i.Tag.HasValue ? "admitted" : "pending",
-                }).Take(9).ToArray();
+                }).ToArray();
+            int actionCount=actions.Length;
+            actions=actions.Take(Math.Min(8,limit)).ToArray();
             var recent = sightings.Values.GroupBy(s => s.Kind)
-                .SelectMany(group => group.OrderBy(s => s.AgeMs ?? double.MaxValue).Take(3)).ToArray();
-            int eventLimit = 32;
+                .SelectMany(group => group.OrderBy(s => s.AgeMs ?? double.MaxValue).Take(3)).Take(limit).ToArray();
+            int eventCount=CaptureEventPage(since,int.MaxValue,null,null,significantOnly:true).Events.Count;
+            int eventLimit = Math.Min(32,limit);
             bool trimmed = false;
             while (true)
             {
@@ -102,12 +106,13 @@ public sealed partial class CozmoBridge
                 var snapshot = JsonSerializer.SerializeToElement(new
                 {
                     timestampUtc = now, sessionId = outcomeSession, cursor = page.Cursor, page.Gap,
-                    truncated = trimmed || page.Cursor < lastCursor || sightings.Count > recent.Length || actions.Length > 8,
+                    truncated = trimmed || page.Cursor < lastCursor || sightings.Count > recent.Length || actionCount > actions.Length,
+                    limit, omitted=new { outstanding=actionCount-actions.Length,sightings=sightings.Count-recent.Length,events=eventCount-page.Events.Count },
                     hasMoreEvents = page.Cursor < lastCursor, originId = origin,
                     current = new { timestampUtc = now, activity = state.GetProperty("activity"), behavior = state.GetProperty("behavior"),
                         reaction = state.GetProperty("reaction"), needs = state.GetProperty("needs"), connection = state.GetProperty("connection"),
                         isCarrying = state.GetProperty("isCarrying"), carriedObjectId = state.GetProperty("carriedObjectId"), carryGuard = state.GetProperty("carryGuard") },
-                    outstanding = actions.Take(8), sightings = recent, events = grouped,
+                    outstanding = actions, sightings = recent, events = grouped,
                 }, Json);
                 if (Encoding.UTF8.GetByteCount(snapshot.GetRawText()) <= ContextByteLimit) return snapshot;
                 // Rebuild a shorter prefix so the cursor never skips an undisplayed event.
