@@ -30,6 +30,9 @@ public sealed class SparksLookInPlaceNativeTests
             Assert.Equal("time limit reached", result.GetProperty("report").GetProperty("reason").GetString());
         else
             Assert.Contains("disabled", result.GetProperty("detail").GetString());
+        var manager=f.Robot.BehaviorManagerOwner!;
+        Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.FacePositionUpdated));
+        Assert.DoesNotContain(manager.GetReactionLocks(),l=>l.Id.StartsWith(CozmoC2Settings.MapExploreName+":scan:"));
     }
 
     [Fact]
@@ -60,6 +63,14 @@ public sealed class SparksLookInPlaceNativeTests
         using var bridge = new CozmoBridge(f.Rig.Robot);
         using var cancel = new CancellationTokenSource();
         var task = BridgeCommandTests.Invoke(bridge, "explore", """{"maxSeconds":30}""", cancel.Token);
+        var manager=f.Robot.BehaviorManagerOwner!;
+        var face=Assert.IsType<FacePositionUpdatedStrategy>(Assert.Single(manager.Reactions.Where(
+            r=>r.Strategy.Trigger==ReactionTrigger.FacePositionUpdated)).Strategy);
+        var scope=Assert.Single(manager.GetReactionLocks(),l=>l.Id.StartsWith(CozmoC2Settings.MapExploreName+":scan:"));
+        Assert.Equal(new[]{"FacePositionUpdated"},scope.Triggers);
+        Assert.False(face.AddDesiredFace(1)); // same desired-target gate as a named face observation
+        Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected));
+        Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.RobotPickedUp));
         var scan = Assert.IsType<NativeSparksLookInPlace>(f.Runtime.Bound["Hiking_LookInPlace360"]);
         for (int i=0; i<500 && !task.IsCompleted; i++)
         {
@@ -79,6 +90,8 @@ public sealed class SparksLookInPlaceNativeTests
         }
         for (int i=0; i<100 && !Driving() && !task.IsCompleted; i++) await Task.Delay(10);
         Assert.True(Driving());
+        Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.FacePositionUpdated));
+        Assert.DoesNotContain(manager.GetReactionLocks(),l=>l.Id==scope.Id);
         uint stamp = f.Robot.StoredState!.Timestamp;
         var pose = new EngineGamePose(100, 0, 0, 1, 0, 0, 0, f.Robot.CurrentOriginId);
         f.Rig.Engine.DeliverObservedObjectToApp(new(stamp, (uint)ObjectFamily.LightCube, (uint)ObjectType.Block_LIGHTCUBE1,
@@ -131,6 +144,7 @@ public sealed class SparksLookInPlaceNativeTests
         Assert.Contains(report.GetProperty("newHazards").EnumerateArray(), h => h.GetProperty("type").GetString() == "Cliff" &&
             h.GetProperty("localPolygon")[0].GetProperty("x").GetDouble() == 300);
         Assert.True(f.Robot.BehaviorManagerOwner!.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected));
+        Assert.DoesNotContain(manager.GetReactionLocks(),l=>l.Id.StartsWith(CozmoC2Settings.MapExploreName+":scan:"));
     }
 
     [Fact]

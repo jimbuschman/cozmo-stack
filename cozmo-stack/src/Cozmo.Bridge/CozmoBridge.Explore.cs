@@ -104,6 +104,46 @@ public sealed partial class CozmoBridge
             if (Robot.Sensors.OnChargerPlatform || Robot.Sensors.OnChargerContacts) return "on charger";
             return null;
         }
+        async Task<string?> ScanWithFaceLock(uint iterations)
+        {
+            // C2 only: the shipped reactionTrigger_behavior_map.json binds
+            // FacePositionUpdated to AcknowledgeFace (face event reader
+            // 0x0060CB84..0x0060CE20). Hold the native named lock through just
+            // the scan request and its cleanup, not a leg. The manager's
+            // 0x005A27F6 / 0x005A3A52 lock/release leave other triggers intact.
+            var manager=owner.BehaviorManagerOwner;
+            if(manager is null)return "native reaction manager unavailable";
+            string id=CozmoC2Settings.MapExploreName+":scan:"+Guid.NewGuid().ToString("N");
+            bool acquired=false;
+            bool Current() => ReferenceEquals(engine.Robot,owner) && !owner.Lifetime.Destroying &&
+                !runtime.IsRetired && ReferenceEquals(owner.BehaviorManagerOwner,manager);
+            try
+            {
+                Task<string?> pending;
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(!Current())return "scan owner retired";
+                    stop.Token.ThrowIfCancellationRequested();
+                    var mask=new bool[BehaviorManager.TriggerCount];
+                    mask[(int)ReactionTrigger.FacePositionUpdated]=true;
+                    acquired=true;
+                    manager.DisableReactionsWithLock(id,mask,stopCurrent:false);
+                    Log("scan FacePositionUpdated lock held; safety reactions unchanged");
+                    if(!Current())return "scan owner retired while acquiring face lock";
+                    pending=runtime.ScanForC2Goal("Hiking_LookInPlace360",()=>scan.SearchIterations!=iterations,stop.Token);
+                }
+                return await pending.ConfigureAwait(false);
+            }
+            finally
+            {
+                if(acquired)
+                {
+                    using(engine.EnterSynchronousOwner())
+                        if(Current())manager.RemoveDisableReactionsLock(id);
+                    Log("scan ended; own face reaction lock released or owner retired");
+                }
+            }
+        }
         CommandResult Finish(string reason, bool success)
         {
             Log(reason);
@@ -134,7 +174,7 @@ public sealed partial class CozmoBridge
                     // completed S7 iteration is recorded at 0x005E3674..0x005E3724.
                     uint iterations = scan.SearchIterations;
                     Log("looking around in place");
-                    pendingScan = runtime.ScanForC2Goal("Hiking_LookInPlace360", () => scan.SearchIterations != iterations, stop.Token);
+                    pendingScan = ScanWithFaceLock(iterations);
                 }
                 string? failure = await pendingScan.ConfigureAwait(false);
                 stop.Token.ThrowIfCancellationRequested();

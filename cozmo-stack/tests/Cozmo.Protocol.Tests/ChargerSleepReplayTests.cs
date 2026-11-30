@@ -196,7 +196,10 @@ public sealed class ChargerSleepReplayTests(ITestOutputHelper output)
             await Task.Delay(1);
         }
         Assert.True(appCancel.Task.IsCompletedSuccessfully, "The recorded pickup must publish sleep-cancelled to the app.");
-        var events = (await client.Tool("read_events", new { since = 0 })).GetProperty("result")
+        // Scope the page to the two reports this replay asserts. Unrelated
+        // events can exceed the MCP default page size of 100 during this six-minute replay.
+        var events = (await client.Tool("read_events", new { since = 0,
+            types = new[] { "going-to-sleep", "sleep-cancelled" }, detail = "full" })).GetProperty("result")
             .GetProperty("structuredContent").GetProperty("events").EnumerateArray().ToArray();
         output.WriteLine($"states={states.Count}, notices={notices.Count}, armed={armed}, cancels={cancels}, cancelAt={cancelAt:F3}, contactEdges={string.Join(',', contactEdges)} transitions={string.Join(',', transitions.Select(t => t.NewTrigger))}");
         Assert.True(armed, "Recorded charger placement must arm the native deadlines.");
