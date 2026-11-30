@@ -13,6 +13,60 @@ namespace Cozmo.Protocol.Tests;
 public sealed class MarkerResumeRecordedReplayTests(ITestOutputHelper output)
 {
     [Fact]
+    public void SessionNineChargerImagesDecode()
+    {
+        if (Environment.GetEnvironmentVariable("COZMO_SESSION9_CLIFF_BUNDLE") is not { Length: > 0 } bundle) return;
+        var camera = new CozmoCamera();
+        var count = 0;
+        camera.FrameReceived += frame =>
+        {
+            Assert.True(frame.TryDecodeGray(out var gray, out var error), error);
+            var detector = new MarkerDetector();
+            var found = detector.Detect(VisionSystem.SelectMarkerImage(gray!), frame.Timestamp);
+            // Shipped ARM DetectMarkersWithCLAHE (0x006B47A8): on these same decoded
+            // pixels only 11067 yields code 2; 18934 yields no quad, not a disabled mode.
+            Assert.False(VisionSystem.IsDarkForClahe(gray!));
+            if (frame.ImageId == 11067) Assert.Equal(MarkerType.Charger, Assert.Single(found).Code);
+            else Assert.Empty(found);
+            ++count;
+        };
+        foreach (var (_, message) in RecordedRobotInput.ReadInbound(bundle, at => at is >= 348500 and <= 349120 or >= 877800 and <= 878400, 878400, [0xF2]))
+            if (message is ImageChunk { ImageId: 11067 or 11068 or 11069 or 11070 or 11071 or 18933 or 18934 or 18935 }) camera.Handle(message);
+        Assert.Equal(8, count);
+    }
+
+    [Fact]
+    public void DockContactAndDriveOffDoNotSuppressRenderedChargerObservations()
+    {
+        using var f = new Fixture();
+        f.Rig.Robot.SetEnableFreeplayActivity(false);
+        var observed = new ConcurrentQueue<NativeObservedObject>();
+        using var reports = f.Rig.Engine.AnimationMessages.SubscribeMessage(0x44, true,
+            message => observed.Enqueue(Assert.IsType<NativeObservedObject>(message)));
+        uint image = 7000;
+        void SeeCharger()
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                f.Image(++image, cube: true, cubeX: 150, markerObjectType: ObjectType.Charger_Basic);
+                f.Rig.Tick();
+            }
+        }
+        f.Motors();
+        SeeCharger();
+        Assert.Contains(observed, o => o.Type == (uint)ObjectType.Charger_Basic);
+        f.Motors(RobotStatusFlag.IsOnCharger);
+        f.Motors(RobotStatusFlag.IsOnCharger);
+        f.Motors();
+        f.Motors();
+        observed.Clear();
+        // Render a visible charger in the new pose after drive-off. This is an
+        // observation-path regression, not a physical claim about charging geometry.
+        SeeCharger();
+        Assert.Contains(observed, o => o.Type == (uint)ObjectType.Charger_Basic);
+    }
+
+    [Fact]
     public void CollisionObstacleUsesTheCheckedMainParentAndExistingMarkerlessPose()
     {
         using var fixture = new Fixture();
