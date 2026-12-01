@@ -100,6 +100,9 @@ public sealed class LookAroundTests
         // The Client receipt can complete a scheduling tick after the scan
         // metadata is assembled. Stay several seconds inside the 60 s edge.
         clock.Advance(TimeSpan.FromSeconds(55));
+        uint firstId=images[0].GetProperty("imageId").GetUInt32();
+        var floor=await BridgeCommandTests.Invoke(bridge,"ground-distance",$"{{\"imageId\":{firstId},\"x\":160,\"y\":230}}");
+        Assert.Equal("confirmed",floor.GetProperty("status").GetString());
         foreach(var image in images)
         {
             uint imageId=image.GetProperty("imageId").GetUInt32();

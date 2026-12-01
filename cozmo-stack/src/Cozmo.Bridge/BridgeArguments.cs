@@ -118,6 +118,13 @@ internal sealed record BridgeCommand(string Name, string Description, Argument[]
             if (!parameter.Accepts(property.Value))
                 throw new ArgumentException($"Invalid argument '{property.Name}'. {parameter.Description}");
         }
+        if(Name=="approach-image-point")
+        {
+            if(!values.ContainsKey("distanceMm")&&!values.ContainsKey("stopShortMm"))
+                throw new ArgumentException("Specify distanceMm or stopShortMm.");
+            if(values.ContainsKey("stopShortMm")&&!values.ContainsKey("y"))
+                throw new ArgumentException("stopShortMm requires the vertical floor pixel y.");
+        }
         foreach (var parameter in Parameters)
         {
             if (values.ContainsKey(parameter.Name)) continue;
@@ -133,6 +140,7 @@ internal sealed class BridgeArguments(Dictionary<string, JsonElement> values)
 {
     internal JsonElement Value(string name) => values[name];
     internal float Number(string name) => values[name].GetSingle();
+    internal float? OptionalNumber(string name) => values.ContainsKey(name) ? Number(name) : null;
     internal int Int(string name) => (int)values[name].GetDecimal();
     internal int? OptionalInt(string name) => values.ContainsKey(name) ? Int(name) : null;
     internal uint UInt(string name) => (uint)values[name].GetDecimal();

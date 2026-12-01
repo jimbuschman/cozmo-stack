@@ -19,8 +19,10 @@ public sealed partial class CozmoBridge
     // 3000 ms: ctor 0x005308BE, cull 0x00530A02..0x00530A0E). Only retain
     // immutable angular aim data, never the decoded images or pose-tree nodes.
     internal static readonly TimeSpan ReturnedImagePoseLifetime = TimeSpan.FromSeconds(60);
+    private sealed record ImageCameraPose(Vec3 Position,Rotation3d Rotation);
     private sealed record ReturnedImagePose(EngineRobot Owner, uint Timestamp, uint Origin,
-        DateTimeOffset DeliveredAt, double Body, double Head, Vec3? Position, CameraCalibration? Calibration, string? Failure);
+        DateTimeOffset DeliveredAt, double Body, double Head, Vec3? Position, ImageCameraPose? CameraPose,
+        CameraCalibration? Calibration, string? Failure);
     private readonly Dictionary<uint, ReturnedImagePose> returnedImages = new();
 
     // Caller owns cameraGate. Retain each delivered ID for the full host interval.
@@ -43,7 +45,7 @@ public sealed partial class CozmoBridge
                 prior.Timestamp==frame.Timestamp && prior.Failure is null)
                 return prior with { DeliveredAt=now };
         }
-        ReturnedImagePose RefusedPose(string detail) => new(owner,frame.Timestamp,origin,now,0,0,null,null,detail);
+        ReturnedImagePose RefusedPose(string detail) => new(owner,frame.Timestamp,origin,now,0,0,null,null,null,detail);
         if(frame.Timestamp<owner.PoseHistory.OldestTimeStamp || frame.Timestamp>owner.PoseHistory.NewestTimeStamp)
             return RefusedPose("No exposure pose in the native history window when image was returned. Read get_camera_image again.");
         var cal=Robot.Vision.NativeOuterCalibrationFor(owner); // NV callback 0x0065AB68, installed 0x0065ADE0.
@@ -53,8 +55,17 @@ public sealed partial class CozmoBridge
         uint resolved=0;
         if(owner.PoseHistory.ComputeStateAt(frame.Timestamp,ref resolved,history,false)!=0 || history.State.PoseOriginId!=origin)
             return RefusedPose("No exposure pose in the current origin. Read get_camera_image again.");
+        // Robot::GetCameraPose 0x00510FFC..0x00511050 and the historical
+        // head/neck join 0x00513AB8..0x00513B16. Copy values, not parent
+        // nodes; the host's 60s image window must not retain native history.
+        using var camera=owner.CopyHistoricalCameraPose(history);
+        using var inOrigin=new Pose3d();
+        var cameraPose=Pose3d.GetWithRespectTo(camera,owner.GetNativeOrigin(origin),inOrigin)
+            ? new ImageCameraPose(inOrigin.Translation,inOrigin.Quaternion) : null;
+        var scaled=cal.Scaled(EncodedImageDecoder.Columns,EncodedImageDecoder.Rows) with
+            { DistortionCoefficients=cal.DistortionCoefficients.ToArray() };
         return new(owner,frame.Timestamp,origin,now,history.Pose.AngleAroundZ,history.State.HeadAngle,history.Pose.Translation,
-            cal.Scaled(EncodedImageDecoder.Columns,EncodedImageDecoder.Rows),null);
+            cameraPose,scaled,null);
     }
     private ProcessedCameraCapture? processedCamera;
     private double? processedCameraHead;
