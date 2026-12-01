@@ -159,7 +159,7 @@ public sealed partial class CozmoBridge
             try
             {
                 await manipulation.PlaceObjectOnGroundAsync(owner, token,
-                    (action, _) => { runner = action; action.HostCaller = eventCaller; }).ConfigureAwait(false);
+                    (action, _) => { runner = action; action.HostCaller = eventCaller; action.HostReply = ActionRunner.ReplyContext.Value; }).ConfigureAwait(false);
             }
             catch (InvalidOperationException error) when (error.Message.StartsWith("MISSING:", StringComparison.Ordinal))
             {

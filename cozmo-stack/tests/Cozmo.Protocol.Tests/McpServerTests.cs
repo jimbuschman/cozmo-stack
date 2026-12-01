@@ -191,7 +191,7 @@ public sealed class McpServerTests
         await using var client = new Client(bridge);
         await client.Initialize();
         var tools = (await client.Request("tools/list", new { })).GetProperty("result").GetProperty("tools");
-        Assert.Equal(53, tools.GetArrayLength());
+        Assert.Equal(54, tools.GetArrayLength());
         var speech=Assert.Single(tools.EnumerateArray(),t=>t.GetProperty("name").GetString()=="say-text").GetProperty("inputSchema");
         var speechProperties=speech.GetProperty("properties");
         Assert.Equal("string",speechProperties.GetProperty("text").GetProperty("type").GetString());
@@ -208,7 +208,10 @@ public sealed class McpServerTests
         foreach (var entry in bridge.GetCommandCatalogue().EnumerateArray())
         {
             var tool = Assert.Single(tools.EnumerateArray(), t => t.GetProperty("name").GetString() == entry.GetProperty("name").GetString());
-            Assert.Equal(entry.GetProperty("argumentsSchema").GetRawText(), tool.GetProperty("inputSchema").GetRawText());
+            var actual = System.Text.Json.Nodes.JsonNode.Parse(tool.GetProperty("inputSchema").GetRawText())!.AsObject();
+            Assert.Equal("boolean", actual["properties"]!["detail"]!["type"]!.ToString());
+            actual["properties"]!.AsObject().Remove("detail");
+            Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(entry.GetProperty("argumentsSchema").GetRawText()), actual));
         }
         var state = Data(await client.Tool("get_state", new { }));
         Assert.True(state.GetProperty("connection").GetProperty("connected").GetBoolean());
@@ -723,6 +726,38 @@ public sealed class McpServerTests
         return result.GetProperty("structuredContent");
     }
 
+    [Fact]
+    public async Task QuietDefaultRecordsOnlyDeliveredSuccessfulCompletions()
+    {
+        using var f = new Fixture();
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        await using var client = new Client(bridge);
+        await client.Initialize(normal: false);
+        int mark = f.Rig.Mark();
+        int call = await client.Send("tools/call", new { name = "head", arguments = new { radians = 0.23 } });
+        f.Rig.Tick();
+        var motor = Assert.Single(f.Rig.SentSince(mark).OfType<SetHeadAngle>());
+        f.Rig.Data(new MotorActionAck { ActionId = motor.ActionId });
+        f.Rig.Tick();
+        f.Rig.State(RobotStatusFlag.HeadInPos | RobotStatusFlag.LiftInPos, head: 0.23f);
+        var reply = Data(await client.Receive(call));
+        Assert.Equal(0u, reply.GetProperty("engineResult").GetUInt32());
+        Assert.Contains("engineResult 0", reply.GetProperty("summary").GetString());
+        Assert.True(Encoding.UTF8.GetByteCount(reply.GetRawText()) < 4096);
+        var page = Data(await client.Tool("read_events", new { since = 0, types = new[] { "action-completed" } }));
+        Assert.NotEmpty(page.GetProperty("events").EnumerateArray());
+        var quiet = Data(await client.Tool("get_context", new { since = 0 }));
+        await client.Tool("set-verbosity", new { verbosity = "normal" });
+        var normal = Data(await client.Tool("get_context", new { since = 0 }));
+        Assert.DoesNotContain(quiet.GetProperty("events").EnumerateArray(), e => e.GetProperty("type").GetString() == "action-completed");
+        Assert.Contains(normal.GetProperty("events").EnumerateArray(), e => e.GetProperty("type").GetString() == "action-completed");
+        var full = Data(await client.Tool("head", new { radians = "invalid", detail = true }));
+        Assert.False(full.TryGetProperty("summary", out _));
+        await client.Tool("set-verbosity", new { verbosity = "quiet" });
+        var failure = Data(await client.Tool("head", new { radians = "invalid" }));
+        Assert.Contains("radians", failure.GetProperty("summary").GetString(), StringComparison.OrdinalIgnoreCase);
+    }
+
     // A duplex, line-oriented in-process MCP client. Every call crosses serialized JSON-RPC.
     // The channel readers remain open while awaiting replies, as a stdio client does.
     internal sealed class Client : IAsyncDisposable
@@ -733,11 +768,12 @@ public sealed class McpServerTests
         private readonly Dictionary<int, JsonElement> deferred = new();
         private int nextId;
         internal Client(CozmoBridge bridge, bool channel = false) => server = new CozmoMcpServer(bridge, channel: channel).RunAsync(Input, output);
-        internal async Task Initialize()
+        internal async Task Initialize(bool normal = true)
         {
             var reply = await Request("initialize", new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "offline-test", version = "1" } });
             Assert.Equal("2025-11-25", reply.GetProperty("result").GetProperty("protocolVersion").GetString());
             await Notify("notifications/initialized", new { });
+            if (normal) await Tool("set-verbosity", new { verbosity = "normal" });
         }
         internal async Task<int> Send(string method, object parameters)
         {

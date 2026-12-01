@@ -32,6 +32,7 @@ internal readonly record struct RobotCompletedAction(
     /// <summary>The outer <c>MessageEngineToGame</c> union tag for <c>RobotCompletedAction</c>: uint16 0x005A (90, D9/MessageEngineToGame.cs:104).</summary>
     public const ushort UnionTag = 0x005A;
     internal object? HostCaller { get; init; }
+    internal object? HostReply { get; init; }
     // Diagnostic copy for host API/bridge only; it is not a field of the 5A CLAD payload.
     internal string? TrackLockDetail { get; init; }
 

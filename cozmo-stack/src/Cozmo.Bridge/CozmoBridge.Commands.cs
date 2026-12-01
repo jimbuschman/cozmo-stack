@@ -197,7 +197,10 @@ public sealed partial class CozmoBridge : IDisposable
     public JsonElement GetCommandCatalogue() => Catalogue;
 
     /// <summary>Invokes an existing Cozmo command and returns its result as JSON.</summary>
-    public async Task<JsonElement> ExecuteAsync(string command, JsonElement arguments, CancellationToken cancellationToken = default)
+    public Task<JsonElement> ExecuteAsync(string command, JsonElement arguments, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(command, arguments, null, cancellationToken);
+
+    internal async Task<JsonElement> ExecuteAsync(string command, JsonElement arguments, ReplyReceipt? receipt, CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
         if (command is null || !ByName.TryGetValue(command, out var entry))
@@ -215,6 +218,8 @@ public sealed partial class CozmoBridge : IDisposable
         long startCursor = intent.Cursor;
         object? previousCaller = ActionRunner.CallerContext.Value;
         ActionRunner.CallerContext.Value = eventCaller;
+        var previousReply = ActionRunner.ReplyContext.Value;
+        ActionRunner.ReplyContext.Value = receipt;
         try
         {
             using var capture = new ActionWhyCapture(this);
@@ -276,6 +281,7 @@ public sealed partial class CozmoBridge : IDisposable
             lock (eventGate) pendingIntents.Remove(intent);
             activeIntent.Value = null;
             ActionRunner.CallerContext.Value = previousCaller;
+            ActionRunner.ReplyContext.Value = previousReply;
         }
     }
 

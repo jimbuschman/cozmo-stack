@@ -458,8 +458,15 @@ public sealed partial class CozmoBridge
             }
             return;
         }
-        Add("action-completed", new { completion = report, resultName },
-            eligible: own, compactEligible: true, pushEligible: push);
+        lock (eventGate)
+        {
+            var before = lastCursor;
+            Add("action-completed", new { completion = report, resultName },
+                eligible: own, compactEligible: true, pushEligible: push);
+            if (lastCursor != before && own && report.Result == EngineActionResult.Success &&
+                report.SubActionResults.All(r => r == EngineActionResult.Success) && report.HostReply is ReplyReceipt receipt)
+                receipt.Record(lastCursor);
+        }
     }
     private void Add<T>(string type, T payload, uint? robotTimestamp = null, bool eligible = true,
         bool? compactEligible = null, bool? pushEligible = null)

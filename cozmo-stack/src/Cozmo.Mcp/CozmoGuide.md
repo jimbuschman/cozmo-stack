@@ -205,3 +205,7 @@ These are repository handoffs for the behavior already built; hardware acceptanc
 - [faces] `re-analysis/jobs/trial-m13/HANDOFF-LLM-TEACH-FACE-1.md`: enrolled/renamed/erased outcomes and separate persistence/observation timing.
 
 [map-content]: BlockWorld marker updates at 0x00624F16â€“0x00625220, cliff insertion at 0x00502612â€“0x00502650, and proximity-object insertion at 0x00622646â€“0x006226C6.
+
+### Reply verbosity
+
+MCP starts in quiet mode. Use `set-verbosity` with `verbosity: "normal"` for the original result format, or add `detail: true` to an action call for its full report. Quiet replies include a one-line summary and preserve failure and safety evidence; routine acknowledged successful completions are omitted from the same session’s `get_context`. `read_events` still exposes the original feed.
