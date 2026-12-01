@@ -44,6 +44,39 @@ The operator's checklist for this session:
 - **N3. go-home failure replies are still unbounded.** The `report.plannerContext` dump with every native cell exceeded 166,000 characters (truncated) on try 1. The bounding job covered map, explore and context, but not go-home/mount `plannerContext`.
 - **E1 (still open).** The client's `say-text` schema still exposes only `text`, after a fresh `/mcp`. The named-trigger parameter isn't reaching the tool list.
 
+## Free driving on the living-room floor (operator: "use it however you want")
+
+Claude drove Cozmo across the living room, carried the LED lamp, then tried to find the operator and drive back to them. These are observations, not pass/fail checks.
+
+**What helped:**
+- The `get_map` picture. It showed the trail he had driven, which gave the route back at a glance.
+- Short drives with a camera check after each one.
+- The headlight in dark spots, such as under the desk.
+- turn-toward-image-point, to centre the operator once Claude saw them in a frame.
+
+**What was missing:**
+- **L1. Carrying and looking up conflict.** With the lamp at full lift (92 mm), any upward head angle gives an all-black frame, so no face search is possible while carrying. Options:
+  - a carry height or head range that keeps a view;
+  - a "set down, look, pick up again" helper.
+- **L2. No way to find a person beyond about 1 m.**
+  - `search-for-face` timed out across the room; the operator was out of detection range.
+  - At the operator's feet, the operator was plainly visible in the frame (backlit, about 1.5–2 m), but the engine reported no face.
+  - Claude found them by eye.
+  - Suggestion: a slow panorama tool that returns a few frames for the LLM to look through.
+- **L3. The map drifts and never recovers.**
+  - The operator moved the cable after Cozmo got stuck on it; tread slip and bumps against boxes added more.
+  - Together these put the pose off by roughly 20–50 cm.
+  - Following the trail back led into furniture, and the operator had to give turn directions.
+  - go-to-pose back to the start: PATH_PLANNING_FAILED_ABORT. Driving was manual from then on.
+- **L4. Reuse saved maps (operator idea).**
+  - Archived layers are already kept (the faded panels).
+  - Add a way to re-anchor one to the current map: through a known landmark (charger, cube), or through an operator or LLM hint ("you're back at the table start").
+  - That would also fix L3 after a slip.
+- **L5. Floor obstacles.**
+  - A cable high-centred him, and UnexpectedMovement cancelled drives while he rubbed along a box (left tread 42 mm/s, right 134 mm/s).
+  - Wanted: guidance or a helper for crossing low obstacles square-on, and for backing off.
+- **L6. Misreads from low, dim views.** Up close, binder clips, a cart, a keyboard and a box were each mistaken for furniture or rooms. The headlight helped; colour state in `get_context` would help too.
+
 ## Carried over
 
 - Bridge worker restart test: still not run (needs HTTP mode).
