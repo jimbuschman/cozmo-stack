@@ -77,6 +77,7 @@ public sealed partial class CozmoMotion
                 RoomPose viewingGoal = default;
                 uint viewingOrigin = 0;
                 uint? observedAfter=null;
+                bool closeIn=false;
                 using(engine.EnterSynchronousOwner())
                 {
                     if(!Current())return Fail("robot owner retired before attempt "+attempt,true);
@@ -88,7 +89,8 @@ public sealed partial class CozmoMotion
                             Detail = last.Detail + "; charger contacts confirmed before retry" };
                     using var mutation=manipulation.World.EnterPoseMutation();
                     string? reason=C2DockReadiness(owner,manipulation,chargerId);
-                    if(attempt>1 || reason is not null)
+                    closeIn=C2CanUseCloseInMount(owner,manipulation,chargerId);
+                    if(!closeIn && (attempt>1 || reason is not null))
                     {
                         using var viewing=C2CopyViewingGoal(owner,manipulation,chargerId);
                         if(viewing is null)return Fail("no current-origin charger pose for a viewing approach; find the charger again");
@@ -110,17 +112,34 @@ public sealed partial class CozmoMotion
                 {
                     var viewed=await viewAction.ConfigureAwait(false);
                     if(!viewed.Admitted || viewed.EngineResult!=0 || viewed.OwnerRetired)
-                        return Fail($"viewing approach failed: {viewed.Detail}, native result {viewed.EngineResult:X8}",viewed.OwnerRetired)
-                            with { DockViewingFailure = viewed.EngineResult is uint code ? (code, viewingOrigin, viewingGoal) : null };
-                    using(engine.EnterSynchronousOwner())
                     {
-                        if(!Current())return Fail("owner retired after viewing approach",true);
-                        // Require a new accepted observation after the finished reposition,
-                        // not one from while the robot was driving.
-                        observedAfter=owner.StoredState?.Timestamp;
+                        // A completed but slightly short native path (0x0055B056)
+                        // does not authorize blind travel. Only re-use a fresh,
+                        // independently qualifying close-in observation.
+                        using(engine.EnterSynchronousOwner())
+                        {
+                            if(viewed.Admitted && !viewed.OwnerRetired && viewed.EngineResult==0x04000002 &&
+                                Current() && !cancel.IsCancellationRequested && C2DockUnsafe(owner,manager) is null)
+                            {
+                                using var mutation=manipulation.World.EnterPoseMutation();
+                                closeIn=C2CanUseCloseInMount(owner,manipulation,chargerId);
+                            }
+                        }
+                        if(!closeIn)return Fail($"viewing approach failed: {viewed.Detail}, native result {viewed.EngineResult:X8}",viewed.OwnerRetired)
+                            with { DockViewingFailure = viewed.EngineResult is uint code ? (code, viewingOrigin, viewingGoal) : null };
                     }
-                    string? waitFailure=await C2WaitForDockView(owner,manipulation,manager,chargerId,observedAfter,cancel,Current).ConfigureAwait(false);
-                    if(waitFailure is not null)return Fail(waitFailure,!Current());
+                    if(!closeIn)
+                    {
+                        using(engine.EnterSynchronousOwner())
+                        {
+                            if(!Current())return Fail("owner retired after viewing approach",true);
+                            // Require a new accepted observation after the finished reposition,
+                            // not one from while the robot was driving.
+                            observedAfter=owner.StoredState?.Timestamp;
+                        }
+                        string? waitFailure=await C2WaitForDockView(owner,manipulation,manager,chargerId,observedAfter,cancel,Current).ConfigureAwait(false);
+                        if(waitFailure is not null)return Fail(waitFailure,!Current());
+                    }
                 }
 
                 Task<AiPickupActionResult> mount;
@@ -130,7 +149,8 @@ public sealed partial class CozmoMotion
                     if(cancel.IsCancellationRequested)return Fail("cancelled before native mount");
                     if(C2DockUnsafe(owner,manager) is { } unsafeReason)return Fail(unsafeReason);
                     using var mutation=manipulation.World.EnterPoseMutation();
-                    if(C2DockReadiness(owner,manipulation,chargerId) is { } reason)return Fail(reason);
+                    closeIn=closeIn && C2CanUseCloseInMount(owner,manipulation,chargerId);
+                    if(!closeIn && C2DockReadiness(owner,manipulation,chargerId) is { } reason)return Fail(reason);
                     var actual=manipulation.World.GetLocatedObjectById(chargerId);
                     using var live=C2CopyLiveDockPose(owner,actual);
                     if(live is null || actual is null)return Fail("fresh current-origin native charger pose unavailable");
@@ -139,7 +159,8 @@ public sealed partial class CozmoMotion
                     var geometry=new ObservableObject(chargerId,ObjectType.Charger_Basic,ChargerGeometry.Markers)
                     { OriginId=owner.CurrentOriginId,PoseState=PoseState.Known,LastObservedTimestamp=actual.LastObservedTimestamp,Pose=live };
                     engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: native mount attempt {attempt}/{C2DockMaximumAttempts} using fresh native flat pose (memory only for search/readiness)");
-                    mount=QueueAiMountChargerNativeAsync(chargerId,profile,cancel,owner,geometry);
+                    if(closeIn)engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: fresh close-in pose; using native MountCharger without pre-dock drive");
+                    mount=QueueAiMountChargerNativeAsync(chargerId,profile,cancel,owner,geometry,closeIn);
                 }
                 last=await mount.ConfigureAwait(false);
                 // Session 8 G1: native NOT_ON_CHARGER (0x04000006) preceded the
@@ -225,6 +246,64 @@ public sealed partial class CozmoMotion
         if(owner.C2CliffHoldActive || _robot.Sensors.CliffDetectedByEvent || _robot.Sensors.CliffDetectedNow)
             return "cliff detected; docking refused";
         return null;
+    }
+
+    // C2 policy: the app's usePreDockPose=false handler already selects the
+    // native MountChargerAction (0x0052A292/0x0052A2B4..0x0052A2D6). Only
+    // select it from a fresh, close, front-of-marker view, with the native
+    // align pre-action obstacle/distance check still intact. Do not suppress
+    // any current or remembered cliff; stale/edge starts retain the planner.
+    internal static bool C2CanUseCloseInMount(EngineRobot owner,ManipulationSystem m,uint id)
+    {
+        if(owner.Engine.C2ChargerMemory.Get(owner) is not { Anchored:true } estimate ||
+            estimate.WorldObjectId!=id || estimate.Sightings<C2DockMinimumSightings || estimate.HeadingConfidence<0.95 ||
+            owner.StoredState is not { } state || unchecked(state.Timestamp-estimate.LastObservedTimestamp)>C2DockFreshnessMs ||
+            estimate.LastViewingAngleDeg>DockPreActionPoses.MatchAngleRad*180/Math.PI ||
+            owner.CarryingOwner is not { } carrying || m.World.Maps.CurrentOrigin!=owner.CurrentOriginId ||
+            m.World.Maps.Current is not { } map) return false;
+        var actual=m.World.GetLocatedObjectById(id);
+        using var flat=C2CopyLiveDockPose(owner,actual);
+        using var relative=new Pose3d();
+        var main=owner.GetCheckedMainPose();
+        if(flat is null || !Pose3d.GetWithRespectTo(main,flat,relative))return false;
+        var t=relative.Translation;
+        // The 200 mm bound is the operator's C2 close-in envelope, not an
+        // engine constant; native 30-degree matching angle 0x00551418 bounds
+        // the marker centring approach, and native alignment does the rest.
+        if(t.X>=0 || t.X*t.X+t.Y*t.Y>200*200 || Math.Abs(Math.Atan2(t.Y,-t.X))>DockPreActionPoses.MatchAngleRad ||
+            Math.Abs(relative.AngleAroundZ)>DockPreActionPoses.MatchAngleRad)return false;
+        var from=main.Translation; var to=flat.Translation;
+        double padding=Math.Sqrt(LatticeEnvironment.RobotBackMm*LatticeEnvironment.RobotBackMm+
+            LatticeEnvironment.RobotHalfWidthMm*LatticeEnvironment.RobotHalfWidthMm)+LatticeEnvironment.RobotPaddingMm;
+        double minX=Math.Min(from.X,to.X)-padding, maxX=Math.Max(from.X,to.X)+padding;
+        double minY=Math.Min(from.Y,to.Y)-padding, maxY=Math.Max(from.Y,to.Y)+padding;
+        bool Overlaps(double x0,double y0,double x1,double y1)=>x0<=maxX && x1>=minX && y0<=maxY && y1>=minY;
+        bool Blocks(MemoryMapContentType type)=>MemoryMapTypes.BlocksTheRobot(type) &&
+            type is not MemoryMapContentType.ObstacleCharger;
+        if(map.Tree.CaptureTimedCells((minX+maxX)/2,(minY+maxY)/2,Math.Max(maxX-minX,maxY-minY)/2)
+            .Any(c=>Blocks(c.Type) && Overlaps(c.Bounds.MinX,c.Bounds.MinY,c.Bounds.MaxX,c.Bounds.MaxY)))return false;
+        if(owner.Engine.RoomMap.Hazards(owner).Any(h=>Blocks(h.Type) && h.CurrentPolygon is { Length:>0 } p &&
+            Overlaps(p.Min(v=>v.X),p.Min(v=>v.Y),p.Max(v=>v.X),p.Max(v=>v.Y))))return false;
+        // AlignRunner also checks the native GetPreActionPoses (0x005508C8)
+        // at Init, with the actual obstacle set (own-ID exclusion 0x004DF50A).
+        // Evaluate it before selecting this branch rather than issuing an
+        // unnecessary direct mount that could immediately fail.
+        var geometry=new ObservableObject(id,ObjectType.Charger_Basic,ChargerGeometry.Markers)
+        { OriginId=owner.CurrentOriginId,PoseState=PoseState.Known,Pose=flat };
+        try
+        {
+            var pre=DockPreActionPoses.Get(new(geometry,PreActionType.Docking,true,DockActionBase.PreActionAngleToleranceRad,0,false,0),
+                main,carrying.CarriedObjectId,()=>m.NativeObstacles(main,owner));
+            return pre.Result==ActionResult.Success;
+        }
+        catch(NativeActionUnavailable unavailable)
+        {
+            // Leave native admission responsible for reporting the missing input;
+            // never treat an incomplete native obstacle set as a clear corridor.
+            owner.Engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: close-in refused (MISSING: {unavailable.Message})");
+            return false;
+        }
+        finally { geometry.DisposeC2ChargerGeometry(); }
     }
 
     private static string? C2DockReadiness(EngineRobot owner,ManipulationSystem m,uint chargerId)

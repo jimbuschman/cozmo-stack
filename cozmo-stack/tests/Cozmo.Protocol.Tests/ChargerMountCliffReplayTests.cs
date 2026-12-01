@@ -564,6 +564,44 @@ public sealed class ChargerMountCliffReplayTests
         Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected));
     }
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task C2CloseInMountPreservesNativeAlignmentAndRefusesMappedCliff(bool cliff)
+    {
+        using var f=new Fixture(preloadAnimations:true,pumpAnimations:true,sourceNvEmpty:true,keepNeedsFull:true,
+            engineOptions:new CozmoEngineOptions { ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),
+                BlockPoolPath="",C2=new CozmoC2Settings { ChargerMemory=true,ChargerDock=true } });
+        Setup(f,true);
+        var owner=f.Robot;
+        var origin=owner.GetNativeOrigin(owner.CurrentOriginId);
+        var charger=f.M.World.GetLocatedObjectById(4)!;
+        uint stamp=owner.StoredState!.Timestamp;
+        using var at=new Pose3d(Rotation3d.Identity,new Vec3(16,0,0),parent:origin);
+        for(int i=0;i<3;i++)
+        {
+            charger.LastObservedTimestamp=stamp-(uint)(2-i);
+            owner.Engine.C2ChargerMemory.Observe(owner,charger,4,at);
+        }
+        Assert.NotNull(f.M.World.Maps.Current);
+        if(cliff)f.M.World.Maps.Current!.InsertObject([new(55,-20),new(80,-20),new(80,20),new(55,20)],
+            new CliffMapData(new Vec2(1,0),stamp));
+        Assert.Equal(!cliff,CozmoMotion.C2CanUseCloseInMount(owner,f.M,4));
+        if(cliff)return;
+        using var cancel=new CancellationTokenSource();
+        var pending=f.Rig.Robot.Motion.QueueAiMountChargerAsync(4,cancel.Token);
+        try
+        {
+            var mount=Assert.IsType<NativeDriveToMountChargerRunner>(owner.ActionList.GetCurrentAction());
+            Assert.True(mount.C2CloseIn);
+            Assert.Single(mount.Children);
+            Assert.DoesNotContain(mount.Drive,mount.Children);
+            Assert.True(owner.BehaviorManagerOwner!.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected));
+        }
+        finally { cancel.Cancel(); f.Rig.Tick(); owner.ActionList.Clear(); }
+        await pending.WaitAsync(TimeSpan.FromSeconds(3));
+    }
+
+    [Theory]
     [InlineData(-1.23f)]
     [InlineData(-1.26f)]
     [InlineData(-1.41f)]
