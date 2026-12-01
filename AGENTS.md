@@ -12,7 +12,8 @@ The goal is source-faithful app-side behavior, not merely behavior that appears 
 contains is `re-analysis/SCOPE.md`. Progress is counted only there: required items finished, out of the total.
 
 **What gets worked.** Only work that finishes a required item in SCOPE.md, or fixes something a robot run showed is
-broken. Deferred and excluded items are not worked. One item at a time, to finished.
+broken. Deferred and excluded items are not worked. One item at a time, to finished. Since 2026-12-01, with A and B
+finished, that means the C2 improvements and LLM tools (see "Improvements are now the main work" below).
 
 **Finished means:** the item ran on the operator's robot and passed; no MISSING marker was hit on its path (or each
 one hit was closed from the binary); and the manager spot-read its main path against the binary.
@@ -64,6 +65,21 @@ the charger once it is out of sight). An improvement is a named, switchable exte
 behaviour, never a silent change to it: the engine path stays reproduced and selectable, the extension is labelled in
 code and in the run log, and the baseline's tests keep passing. Until then, the evidence rules above apply to
 everything.
+
+**Improvements are now the main work (operator, 2026-12-01).** SCOPE.md A (16 of 16) and B (40 of 40) are finished,
+so the 2026-12-13 checkpoint is met. New jobs come from what the LLM driving Cozmo needs: the robot session notes and
+the driver's own wish list. The rules for an improvement:
+1. **Guard rails stay.** Every improvement is named and switchable (CozmoC2Settings: off in baseline, on in MCP
+   defaults, logged as `C2:<name>`, listed in c2Extensions) or is a new LLM tool that changes no engine behaviour.
+   `--baseline` still behaves like the original, the baseline's tests keep passing, and his safety reactions, own
+   animations and voice are kept.
+2. **The engine check stays where the original already acts.** An improvement that changes something the engine does
+   (docking, reactions, speech animations, cliff and pickup handling, path planning) first traces what the engine does
+   there, with addresses, and builds on it.
+3. **No engine trace for brand-new features** the original has no counterpart for (for example look-around, ground
+   distance, labelled places, quiet replies). Where such a feature uses engine data (calibration, poses, motion
+   state), it cites where the stack reads it; the feature's own design is ours and is stated as such in the job.
+4. **A robot session is the test,** as before; the full suite still passes before anything goes to main.
 
 The fidelity manifest, the inventories and the research files stay as reference material. `fidelity.py --check` and
 the push gate still run, so nothing in them may be left inconsistent.

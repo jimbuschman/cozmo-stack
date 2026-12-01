@@ -57,6 +57,10 @@ RamIntoBlock, Bouncer: sim. PeekABoo, TrackLaser, GuardDog: none or partial.
 
 ## C2. Improvements beyond the original (operator 2026-11-19; after A and B)
 
+**Now the main work (operator 2026-12-01):** A and B are finished (see Count), so jobs come from the LLM session notes
+and the driver's wish list, under the rules in AGENTS.md "Improvements are now the main work". The list below records
+what is built; queued items are in `re-analysis/jobs/trial-m13/QUEUE.md`.
+
 Operator: "use him as a baseline and then we can improve on some of cozmos abilities/functions rather than staying
 locked into what he could do when he was originally written". Each improvement is built on top of the finished
 baseline, named, switchable back to the engine's behaviour, and recorded here; the baseline's own tests keep passing.
