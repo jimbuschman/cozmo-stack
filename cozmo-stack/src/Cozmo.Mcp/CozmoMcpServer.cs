@@ -210,6 +210,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                 """{"type":"object","properties":{"radiusMm":{"type":"number","minimum":50,"maximum":2000,"default":500},"limit":{"type":"integer","minimum":1,"maximum":128,"default":64},"render":{"type":"boolean","default":false}},"additionalProperties":false}"""),
             Tool("get_camera_image", "See the latest received PNG. With annotate, select the latest vision-processed image and draw its own face/object boxes. If vision has yet to process an image, return the newest received image with visionProcessed=false. Success: PNG and metadata with imageId, latestReceivedImageId, colour/encoding, exposure-time headAngleRad, and liftInView with a pixel liftRegion when visible. A read uses the existing camera and vision settings. Failure: isError when no frame exists or decode fails.",
                 """{"type":"object","properties":{"annotate":{"type":"boolean","default":false}},"additionalProperties":false}"""),
+            Tool("look-around", "Turn in place through 4 to 8 evenly spaced headings (default 6) using native turn completion, including the start direction. Take one newly exposed image per heading with imageId, measured world/relative heading, head angle and robot pose; optionally return to start heading (default true). Optional headRadians (low to scan the floor). Use to find a person by eye beyond native face detection, then approach-image-point or turn-toward-image-point using these IDs within 60 seconds. Success: completed with one PNG per heading and measured pose metadata. Failure: cliff, pickup, unexpected movement, reaction, owner/origin change or cancellation ends the scan with a reason and images so far.",
+                """{"type":"object","properties":{"headings":{"type":"integer","minimum":4,"maximum":8,"default":6},"headRadians":{"type":"number"},"returnToStart":{"type":"boolean","default":true}},"additionalProperties":false}"""),
             Tool("read_events", "Read a page after since and reuse its cursor. types and excludeTypes filter event names; significantOnly waits for significant matches. limit counts matching events before compaction. Success: a page, with gap=true if older events were evicted. An empty page after waiting is a timeout. Failure: isError for invalid arguments or a cursor from another feed.",
                 """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0},"waitMs":{"type":"integer","minimum":0,"maximum":30000,"default":0},"significantOnly":{"type":"boolean","default":false},"types":{"type":"array","items":{"type":"string","minLength":1}},"excludeTypes":{"type":"array","items":{"type":"string","minLength":1}},"limit":{"type":"integer","minimum":1,"default":100},"detail":{"type":"string","enum":["compact","full"],"default":"compact"}},"additionalProperties":false}"""),
             Tool("list_animations", "Read loaded, triggers and clips without playing an animation. Success: the loaded catalogue; use case-sensitive trigger names with animation. Failure: loaded=false/empty lists mean the library is unavailable; invalid arguments or a read error set isError.", """{"type":"object","properties":{},"additionalProperties":false}"""),
@@ -263,6 +265,27 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                         structuredContent = image.Metadata,
                         isError = false,
                     };
+                case "look-around":
+                    if(args.EnumerateObject().Any(key=>key.Name is not ("headings" or "headRadians" or "returnToStart")))
+                        throw new ArgumentException("Unknown look-around argument.");
+                    int headings=6;float? headRadians=null;bool returnToStart=true;
+                    if(args.TryGetProperty("headings",out var count)&&(count.ValueKind!=JsonValueKind.Number || !count.TryGetInt32(out headings)||headings is <4 or >8))
+                        throw new ArgumentException("headings must be an integer between 4 and 8.");
+                    if(args.TryGetProperty("headRadians",out var tilt))
+                    {
+                        if(tilt.ValueKind!=JsonValueKind.Number||!tilt.TryGetSingle(out var radians)||!float.IsFinite(radians))
+                            throw new ArgumentException("headRadians must be a finite number.");
+                        headRadians=radians;
+                    }
+                    if(args.TryGetProperty("returnToStart",out var back))
+                    {
+                        if(back.ValueKind is not (JsonValueKind.True or JsonValueKind.False))throw new ArgumentException("returnToStart must be a boolean.");
+                        returnToStart=back.GetBoolean();
+                    }
+                    var scan=await bridge.LookAround(headings,headRadians,returnToStart,token).ConfigureAwait(false);
+                    var images=new List<object>{new { type="text",text=scan.Metadata.GetRawText() }};
+                    images.AddRange(scan.Images.Select(i=>(object)new { type="image",mimeType="image/png",data=Convert.ToBase64String(i.Png) }));
+                    return new { content=images,structuredContent=scan.Metadata,isError=false };
                 case "get_map":
                     if (args.EnumerateObject().Any(key => key.Name is not ("radiusMm" or "limit" or "render")))
                         throw new ArgumentException("Unknown get_map argument.");

@@ -18,7 +18,7 @@ For visual steering, `turn-toward-image-point` reports `expectedPixel` from the 
 
 Call `get_context` at the start of each turn. Pass the previous cursor to read new significant events, and check gap, truncated and sighting ages before relying on old positions. `limit` caps each context list, `omitted` counts items left out, and the cursor resumes remaining significant events (8 KiB context budget).
 
-Look with `get_camera_image` first. You can often recognize a charger, cube or person before Cozmo reports one.
+Use `look-around` for one scan of 4–8 headings (default 6). It uses native turn completion, returns a PNG and stamped world/relative heading, head angle and pose per heading, and can return to the start heading (`returnToStart`, default true). `headRadians` is optional; a low head angle helps see the floor. All returned image IDs remain usable for 60 seconds from the scan reply. A safety stop ends the scan with a reason and partial images. Use this to find a person visually when the native recognizer cannot see a distant or backlit face. Look with `get_camera_image` first. You can often recognize a charger, cube or person before Cozmo reports one.
 In the November 20 run he first registered the charger at about 15 cm and saw cubes farther away [dock-arrival].
 His map records detected markers and cliffs. Remember landmarks and check each new view for desk edges and clutter [map-content].
 

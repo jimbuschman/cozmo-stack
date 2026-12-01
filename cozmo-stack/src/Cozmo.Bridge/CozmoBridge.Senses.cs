@@ -20,7 +20,7 @@ public sealed partial class CozmoBridge
     // immutable angular aim data, never the decoded images or pose-tree nodes.
     internal static readonly TimeSpan ReturnedImagePoseLifetime = TimeSpan.FromSeconds(60);
     private sealed record ReturnedImagePose(EngineRobot Owner, uint Timestamp, uint Origin,
-        DateTimeOffset DeliveredAt, double Body, double Head, CameraCalibration? Calibration, string? Failure);
+        DateTimeOffset DeliveredAt, double Body, double Head, Vec3? Position, CameraCalibration? Calibration, string? Failure);
     private readonly Dictionary<uint, ReturnedImagePose> returnedImages = new();
 
     // Caller owns cameraGate. Retain each delivered ID for the full host interval.
@@ -43,7 +43,7 @@ public sealed partial class CozmoBridge
                 prior.Timestamp==frame.Timestamp && prior.Failure is null)
                 return prior with { DeliveredAt=now };
         }
-        ReturnedImagePose RefusedPose(string detail) => new(owner,frame.Timestamp,origin,now,0,0,null,detail);
+        ReturnedImagePose RefusedPose(string detail) => new(owner,frame.Timestamp,origin,now,0,0,null,null,detail);
         if(frame.Timestamp<owner.PoseHistory.OldestTimeStamp || frame.Timestamp>owner.PoseHistory.NewestTimeStamp)
             return RefusedPose("No exposure pose in the native history window when image was returned. Read get_camera_image again.");
         var cal=Robot.Vision.NativeOuterCalibrationFor(owner); // NV callback 0x0065AB68, installed 0x0065ADE0.
@@ -53,7 +53,7 @@ public sealed partial class CozmoBridge
         uint resolved=0;
         if(owner.PoseHistory.ComputeStateAt(frame.Timestamp,ref resolved,history,false)!=0 || history.State.PoseOriginId!=origin)
             return RefusedPose("No exposure pose in the current origin. Read get_camera_image again.");
-        return new(owner,frame.Timestamp,origin,now,history.Pose.AngleAroundZ,history.State.HeadAngle,
+        return new(owner,frame.Timestamp,origin,now,history.Pose.AngleAroundZ,history.State.HeadAngle,history.Pose.Translation,
             cal.Scaled(EncodedImageDecoder.Columns,EncodedImageDecoder.Rows),null);
     }
     private ProcessedCameraCapture? processedCamera;
@@ -200,7 +200,11 @@ public sealed partial class CozmoBridge
     }
 
     /// <summary>Decodes a snapshot without requesting frames or changing vision modes.</summary>
-    public BridgeCameraImage GetCameraImage(bool annotate = false)
+    public BridgeCameraImage GetCameraImage(bool annotate = false) => GetCameraImageCore(annotate,true,out _);
+
+    // The scan returns its images as one response. Do not admit their IDs
+    // into the returned-image cache until that response is assembled.
+    private BridgeCameraImage GetCameraImageCore(bool annotate,bool register,out ReturnedImagePose? aim)
     {
         ThrowIfDisposed();
         CameraFrame frame;
@@ -208,7 +212,6 @@ public sealed partial class CozmoBridge
         double? head;
         CameraFrame newest;
         ProcessedCameraCapture? reports;
-        ReturnedImagePose? aim;
         using (Robot.Engine.EnterSynchronousOwner())
         {
             lock (cameraGate)
@@ -257,7 +260,7 @@ public sealed partial class CozmoBridge
         {
             var now=timeProvider.GetUtcNow();
             CullReturnedImages(now);
-            if (aim is not null && ReferenceEquals(aim.Owner, Robot.Engine.Robot) && !aim.Owner.Lifetime.Destroying)
+            if (register && aim is not null && ReferenceEquals(aim.Owner, Robot.Engine.Robot) && !aim.Owner.Lifetime.Destroying)
                 returnedImages[frame.ImageId]=aim with { DeliveredAt=now };
         }
         return new(output.ToArray(), metadata);
