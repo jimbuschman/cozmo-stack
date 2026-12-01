@@ -145,6 +145,7 @@ This is a snapshot of the latest available data. `timestampUtc` is the host read
 | `connection` | `connected`, engine `ready`, and transport `link`; readiness comes from delivered engine readiness. |
 | `batteryVolts` | Latest robot battery reading, or null without a connected state. |
 | `physical` | Latest F0 robot timestamp, signed `pitchRad`, `rollRad` (null: firmware sends pitch/yaw, not roll), raw `gyroRadps` (x/y/z rad/s), `accelerometerMmps2` (x/y/z mm/sÂ²), filtered acceleration and magnitude (mm/sÂ²), raw status and native motion/treads flags. `still` complements `moving`; it is not a new IMU classifier. |
+| `camera` | Last accepted `EnableColorImages` and `SetHeadlight` commands (not firmware confirmation): `colorMode` is color, grayscale, or engine-default before the first send; `irHeadlightOn` is null until sent. Retained through disconnect. Non-baseline MCP starts in color and re-sends session choices on a newly connected ready robot. |
 | `physicalReactionChecks` | Per configured physical reaction, current enable/interruption gates, native source reference, and last actual evaluation (null before the first check). Values can be stale while the strategy is locked or blocked by another reaction. |
 | `isCarrying`, `carriedObjectId` | Carrying state and engine object ID, or unavailable/null. |
 | `isOnCharger`, `isCharging` | Latest native contact/charging state, or null when unavailable. |

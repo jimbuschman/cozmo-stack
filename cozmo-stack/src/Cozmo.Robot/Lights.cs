@@ -470,6 +470,8 @@ public sealed class CozmoLights
     public (LedColor Top, LedColor Middle, LedColor Bottom) Backpack { get; private set; }
     /// <summary>Whether the headlight was last told to be on. The robot does not report its state.</summary>
     public bool HeadlightOn { get; private set; }
+    // Host diagnostic only: last accepted SetHeadlight send, not a firmware report.
+    public bool? LastSentHeadlight { get; private set; }
 
     // fidelity: M4-017
     /// <summary>
@@ -560,7 +562,7 @@ public sealed class CozmoLights
     public void SetHeadlight(bool on)
     {
         QueueVisionMode(14,on);
-        _robot.SendMessage(new SetHeadlight(on));
+        if (_robot.SendMessage(new SetHeadlight(on))) LastSentHeadlight = on;
         HeadlightOn = on;
     }
 }

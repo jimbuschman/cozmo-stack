@@ -151,9 +151,28 @@ public sealed partial class CozmoBridge
         }
     }
 
+    // MCP host policy only. A native VisionComponent reset still starts in monochrome.
+    private readonly bool cameraSessionEnabled;
+    private bool? desiredColor, desiredHeadlight;
+    private EngineRobot? restoredCameraOwner;
+    private void RestoreCameraSession(RobotState? _)
+    {
+        using var ownerScope = Robot.Engine.EnterSynchronousOwner();
+        var engine = Robot.Engine;
+        if (!cameraSessionEnabled || disposed || engine.ConnectionState != 2 || !engine.IsReadyDelivered ||
+            engine.RobotValidated != true || engine.Robot is not { } owner || owner.Lifetime.Destroying || !owner.FirstFullStateHandled ||
+            ReferenceEquals(restoredCameraOwner, owner)) return;
+        restoredCameraOwner = owner;
+        // EnableColorImages 0x006582CC..0x00658314 and SetHeadlight 0x00632344..0x00632380.
+        // Restore only session choices once per newly admitted owner; no image-request/vision stream change.
+        if (desiredColor is { } color) Robot.CameraSettings.EnableColorImages(color);
+        if (desiredHeadlight is { } headlight) Robot.Lights.SetHeadlight(headlight);
+    }
+
     private Task<CommandResult> SetCameraColor(bool enabled, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        using var ownerScope = Robot.Engine.EnterSynchronousOwner();
         // G2E handler 0x0065835C..0x00658378 uses the same byte store and reliable
         // EnableColorImages robot message as 0x006582CC..0x00658314.
         var engine = Robot.Engine;
@@ -162,6 +181,7 @@ public sealed partial class CozmoBridge
             owner is null || owner.Lifetime.Destroying || !owner.FirstFullStateHandled)
             return Task.FromResult(CommandResult.NotReady());
 
+        if (cameraSessionEnabled) desiredColor = enabled;
         Robot.CameraSettings.EnableColorImages(enabled);
         if (owner.Lifetime.Destroying || !ReferenceEquals(engine.Robot, owner))
             return Task.FromResult(CommandResult.Action(false, null, "Robot owner retired during the camera request", true));
@@ -171,6 +191,7 @@ public sealed partial class CozmoBridge
     private Task<CommandResult> SetHeadlight(bool enabled, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        using var ownerScope = Robot.Engine.EnterSynchronousOwner();
         // The app's G2E SetHeadlight (Unity Robot.cs:2136) is handled at 0x00632456..0x00632458, which passes the
         // bool to BodyLightComponent::SetHeadlight 0x00632344..0x00632380 (M4-017: vision mode 14, then the
         // reliable robot SetHeadlight message), the path Lights.SetHeadlight builds.
@@ -180,6 +201,7 @@ public sealed partial class CozmoBridge
             owner is null || owner.Lifetime.Destroying || !owner.FirstFullStateHandled)
             return Task.FromResult(CommandResult.NotReady());
 
+        if (cameraSessionEnabled) desiredHeadlight = enabled;
         Robot.Lights.SetHeadlight(enabled);
         if (owner.Lifetime.Destroying || !ReferenceEquals(engine.Robot, owner))
             return Task.FromResult(CommandResult.Action(false, null, "Robot owner retired during the headlight request", true));

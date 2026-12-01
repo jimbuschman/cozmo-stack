@@ -118,7 +118,8 @@ public static class Program
                 narration.AttachRobot(robot);
                 robot.Transport.FrameTrace += evidence.Frame;
                 robot.HandlerFaulted += error => { Log(error.ToString()); evidence.Record("handler-fault", JsonSerializer.SerializeToElement(new { exception = error.ToString() })); };
-                using var bridge = new CozmoBridge(robot, significantEventTypes: significantTypes);
+                Log($"camera-session: {(baseline ? "engine-default" : "color default; restore session choices on reconnect")}");
+                using var bridge = new CozmoBridge(robot, significantEventTypes: significantTypes, mcpCameraSession: !baseline);
                 await using var recovery = c2.LinkReconnect
                     ? new C2LinkRecovery(robot, bridge, ip, Log, evidence.Record, cancel.Token) : null;
                 await using var localEvents = streamPort is { } listenPort

@@ -26,7 +26,7 @@ public sealed partial class CozmoBridge
 
     /// <summary>Subscribes to public reports. The caller retains ownership of the robot and connection.</summary>
     public CozmoBridge(CozmoRobot robot, int eventCapacity = 1024,
-        IReadOnlyCollection<string>? significantEventTypes = null, TimeProvider? timeProvider = null)
+        IReadOnlyCollection<string>? significantEventTypes = null, TimeProvider? timeProvider = null, bool mcpCameraSession = false)
     {
         Robot = robot ?? throw new ArgumentNullException(nameof(robot));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(eventCapacity);
@@ -59,6 +59,13 @@ public sealed partial class CozmoBridge
         engine.RobotDisconnected += OnRobotDisconnected;
         engine.ActionCompleted += OnActionCompleted;
         AttachSenses();
+        cameraSessionEnabled = mcpCameraSession;
+        if (cameraSessionEnabled)
+        {
+            desiredColor = true;
+            Robot.State.StateUpdated += RestoreCameraSession;
+            RestoreCameraSession(Robot.State.Latest);
+        }
     }
 
     /// <summary>Reads events strictly after a cursor. Zero is the initial cursor. Gap indicates older events were evicted.</summary>
@@ -164,6 +171,12 @@ public sealed partial class CozmoBridge
             connection = new { connected, ready = connected && Robot.Engine.IsReadyDelivered, link = Robot.Transport.State.ToString() },
             pose = ReadWorldPose(),
             batteryVolts = raw?.BatteryVoltage,
+            camera = new
+            {
+                colorMode = Robot.CameraSettings.LastSentColorImages switch { true => "color", false => "grayscale", _ => "engine-default" },
+                irHeadlightOn = Robot.Lights.LastSentHeadlight,
+                source = "last accepted EnableColorImages / SetHeadlight send (not firmware confirmation)",
+            },
             physical = ReadPhysicalState(raw),
             physicalReactionChecks = connected ? ReadPhysicalReactionChecks() : [],
             isCarrying = connected ? carried.HasValue : (bool?)null,
@@ -514,6 +527,7 @@ public sealed partial class CozmoBridge
         }
 
         Disposing?.Invoke();
+        if (cameraSessionEnabled) Robot.State.StateUpdated -= RestoreCameraSession;
         DetachSenses();
         var engine = Robot.Engine;
         engine.RobotObservedFace -= OnFace;
