@@ -511,6 +511,86 @@ public sealed class BridgeCommandTests
         Assert.Equal("NOT_STARTED", reply.GetProperty("engineResultName").GetString());
     }
 
+    [Theory]
+    [InlineData(true,true)]
+    [InlineData(true,false)]
+    [InlineData(false,true)]
+    public async Task ChargerSpeechUsesScopedBodyMaskAndSurvivesContactBlip(bool enabled,bool onCharger)
+    {
+        if(!OperatingSystem.IsWindows() || Robot.Emulation.ShippedLibraries.FindLibDir() is null)return;
+        using var sink=new SpeechLatencyTests.SilentSink();
+        var options=new CozmoEngineOptions { ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),
+            LabLocaleLanguage="en",BlockPoolPath="",C2=CozmoC2Settings.Baseline with { SpeechExpression=enabled } };
+        using var f=new Fixture(preloadAnimations:true,pumpAnimations:true,sourceNvEmpty:true,keepNeedsFull:true,
+            engineOptions:options,engineCreated:e=>e.RuntimeAudioSinkForTest=()=>sink);
+        await Assert.IsType<CannedSpeechOwner>(f.Rig.Engine.RuntimeWwiseAudio).Ready.WaitAsync(TimeSpan.FromSeconds(25));
+        f.Rig.Robot.SetEnableFreeplayActivity(false);
+        var manager=f.Robot.BehaviorManagerOwner!;
+        var status=onCharger?RobotStatusFlag.IsOnCharger:0;
+        // The native manager's sticky first-queued-action gate opens before
+        // the first PlacedOnCharger WantsToRun call (M8-012 C3).
+        var warmup=f.Rig.Robot.Motion.QueueAiHeadAngleAsync(0);
+        for(int i=0;i<20&&!warmup.IsCompleted;i++)f.Motors();
+        Assert.Equal(0u,(await warmup.WaitAsync(TimeSpan.FromSeconds(3))).EngineResult);
+        f.Motors(status);
+        // Native PlacedOnCharger's first WantsToRun call starts a 20s gate,
+        // not a debounce of each contact edge (0x00614474..0x006144B6).
+        f.Rig.NowNs+=21_000_000_000;
+        f.Motors(status);
+        Assert.False(f.Robot.ActionList.ExternalActionsDisabled);
+        Assert.Equal(onCharger,f.Rig.Robot.Sensors.OnChargerContacts);
+        f.Rig.Robot.DirectSpeechComponentForTest=new TextToSpeechComponent((_,_,_)=>Enumerable.Repeat(.1f,44100*2).ToArray());
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        using var cancel=new CancellationTokenSource();
+        var pending=Invoke(bridge,"say-text","""{"text":"Hmm, I wonder where my cube went?", "trigger":"CodeLabWondering", "tracksToLock":1}""",cancel.Token);
+        var runner=Assert.IsType<SayTextAction>(f.Robot.ActionList.GetCurrentAction());
+        bool protectedSpeech=enabled&&onCharger;
+        try
+        {
+            Assert.Equal(protectedSpeech?5:1,runner.CannedTracks);
+            Assert.Equal(!protectedSpeech,manager.IsReactionTriggerEnabled(ReactionTrigger.PlacedOnCharger));
+            Assert.Equal(!enabled,manager.IsReactionTriggerEnabled(ReactionTrigger.FacePositionUpdated));
+            Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected));
+            Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.RobotPickedUp));
+            for(int i=0;i<150&&!pending.IsCompleted && runner.ChildForTest is not { State:EngineActionResult.Running };i++)
+            {
+                f.Motors(status);await Task.Delay(10);
+            }
+            Assert.NotNull(runner.ChildForTest);
+            Assert.False(pending.IsCompleted,string.Join("\n",f.Rig.Log.TakeLast(25)));
+            Assert.Equal(protectedSpeech,f.Rig.Robot.Motion.AreAnyTracksLocked(4));
+            if(onCharger)
+            {
+                var edges=new List<bool>();
+                f.Rig.Robot.Sensors.ChargerEvent += edges.Add;
+                // 540 ms contact gap from session 10, delivered via native F0.
+                for(int i=0;i<9;i++)f.Motors();
+                f.Motors(RobotStatusFlag.IsOnCharger);
+                Assert.Equal(new[]{false,true},edges);
+                if(protectedSpeech)
+                {
+                    Assert.True(f.Robot.ActionList.ContainsRunner(runner));
+                    Assert.NotEqual(ReactionTrigger.PlacedOnCharger,manager.CurrentReactionTrigger);
+                    Assert.False(pending.IsCompleted);
+                }
+                else
+                {
+                    Assert.True(manager.CurrentReactionTrigger==ReactionTrigger.PlacedOnCharger,string.Join("\n",f.Rig.Log.TakeLast(45)));
+                    Assert.False(f.Robot.ActionList.ContainsRunner(runner));
+                }
+            }
+        }
+        finally {cancel.Cancel();f.Rig.Tick();f.Robot.ActionList.Clear();}
+        var reply=await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(protectedSpeech?5:1,reply.GetProperty("report").GetProperty("tracksToLock").GetInt32());
+        if(enabled)
+        {
+            Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.FacePositionUpdated));
+            Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.PlacedOnCharger));
+            Assert.False(f.Rig.Robot.Motion.AreAnyTracksLocked(4));
+        }
+    }
+
     [Fact]
     public async Task ACompletedHeadCommandReportsTheMotorResult()
     {

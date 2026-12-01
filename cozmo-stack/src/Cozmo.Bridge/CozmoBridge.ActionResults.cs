@@ -192,7 +192,6 @@ public sealed partial class CozmoBridge
 
     private async Task<CommandResult> SayText(string text, string? trigger, int tracksToLock, CancellationToken token)
     {
-        bool reactionDisabled = Robot.Engine.Robot?.ActionList.ExternalActionsDisabled == true;
         bool autoExpression = Robot.Engine.Options.C2.SpeechExpression && trigger is null && tracksToLock == 0;
         SpeechExpression.Decision? expression = null;
         if (autoExpression)
@@ -207,28 +206,51 @@ public sealed partial class CozmoBridge
             return CommandResult.Action(false, null, $"Unknown or unmapped shipped speech animation trigger '{trigger}'", false);
         if (trigger is null && tracksToLock != 0)
             return CommandResult.Action(false, null, "tracksToLock requires an animation trigger", false);
-        // C2 host speech scope: use the native named manager lock (0x005A27F6,
-        // release 0x005A3A52), only for FacePositionUpdated. Do not preempt an
-        // already running reaction to admit speech; cliff/safety stay enabled.
+        // C2 host speech scope. ChargerEvent (0x00511AAE..0x00511AC4,
+        // 0x00511BF4..0x00511C14) has no edge debounce. PlacedOnCharger
+        // copies the event byte at 0x006144CE and consumes the latch after
+        // its one-time 20s startup gate (0x00614474..0x006144B6). The
+        // ordinary engine does not lock the body just for charger contact:
+        // MovementComponent's charger lock at 0x00640200..0x00640290 is SDK-only.
+        // Keep baseline unchanged. Use the same native track-mask mechanism
+        // as ReactToPickup's body mask 4 (0x00607A1C) for on-charger canned speech.
+        // Named manager lock/release 0x005A27F6/0x005A3A52; never stop an
+        // already running reaction, and keep cliff/pickup/safety enabled.
         var engine = Robot.Engine;
-        var owner = engine.Robot;
-        var manager = owner?.BehaviorManagerOwner;
+        EngineRobot? owner = null;
+        BehaviorManager? manager = null;
         string? speechLock = null;
+        bool reactionDisabled = false;
         try
         {
-            if (engine.Options.C2.SpeechExpression && !reactionDisabled && owner is { Lifetime.Destroying:false } &&
-                manager is not null && !token.IsCancellationRequested)
+            Task<AiSpeechActionResult> pending;
+            using (engine.EnterSynchronousOwner())
             {
-                speechLock = CozmoC2Settings.SpeechExpressionName + ":" + Guid.NewGuid().ToString("N");
-                var mask = new bool[BehaviorManager.TriggerCount];
-                mask[(int)ReactionTrigger.FacePositionUpdated] = true;
-                manager.DisableReactionsWithLock(speechLock, mask, stopCurrent:false);
-                engine.EmitStackLog($"{CozmoC2Settings.SpeechExpressionName}: FacePositionUpdated lock held during speech");
-                if (owner.Lifetime.Destroying || !ReferenceEquals(engine.Robot,owner))
-                    return CommandResult.Action(false,null,"Robot owner retired during speech admission",true);
+                owner=engine.Robot;
+                manager=owner?.BehaviorManagerOwner;
+                reactionDisabled=owner?.ActionList.ExternalActionsDisabled==true;
+                if (engine.Options.C2.SpeechExpression && !reactionDisabled && owner is { Lifetime.Destroying:false } &&
+                    manager is not null && !token.IsCancellationRequested)
+                {
+                    // Platform remains set across a short contact interruption;
+                    // do not select a body gesture during that same physical state.
+                    bool onCharger=Robot.Sensors.OnChargerContacts || Robot.Sensors.OnChargerPlatform;
+                    if(onCharger && trigger is not null)tracksToLock |= 4;
+                    speechLock = CozmoC2Settings.SpeechExpressionName + ":" + Guid.NewGuid().ToString("N");
+                    var mask = new bool[BehaviorManager.TriggerCount];
+                    mask[(int)ReactionTrigger.FacePositionUpdated] = true;
+                    mask[(int)ReactionTrigger.PlacedOnCharger] = onCharger;
+                    manager.DisableReactionsWithLock(speechLock, mask, stopCurrent:false);
+                    engine.EmitStackLog($"{CozmoC2Settings.SpeechExpressionName}: FacePositionUpdated lock held during speech" +
+                        (onCharger ? "; PlacedOnCharger lock held while on platform" +
+                            (trigger is not null ? "; canned body track suppressed" : "") : ""));
+                    if (owner.Lifetime.Destroying || !ReferenceEquals(engine.Robot,owner))
+                        return CommandResult.Action(false,null,"Robot owner retired during speech admission",true);
+                }
+                pending=trigger is null ? Robot.SayEnglishSentenceAsync(text, token) :
+                    Robot.SayEnglishSentenceWithTriggerAsync(text, selected, tracksToLock, token, expression?.Trigger is not null);
             }
-            var result = trigger is null ? await Robot.SayEnglishSentenceAsync(text, token).ConfigureAwait(false) :
-                await Robot.SayEnglishSentenceWithTriggerAsync(text, selected, tracksToLock, token, expression?.Trigger is not null).ConfigureAwait(false);
+            var result=await pending.ConfigureAwait(false);
             string detail = result.Detail == "Speech action was not admitted"
                 ? reactionDisabled ? "External actions are disabled by a reaction" : "Action admission failed"
                 : result.Detail;
