@@ -79,25 +79,31 @@ internal sealed record Argument(string Name, string Type, string Description, do
 }
 
 internal sealed record BridgeCommand(string Name, string Description, Argument[] Parameters,
-    Func<CozmoBridge, BridgeArguments, CancellationToken, Task<CommandResult>> Execute)
+    Func<CozmoBridge, BridgeArguments, CancellationToken, Task<CommandResult>> Execute, bool PlainSchema = false)
 {
     internal object Describe()
     {
         var properties = new JsonObject();
-        foreach (var parameter in Parameters) properties.Add(parameter.Name, parameter.Describe());
-        return new
+        foreach (var parameter in Parameters)
         {
-            Name,
-            Description,
-            ArgumentsSchema = new JsonObject
+            var property=parameter.Describe();
+            // The session 10 client did not expose optional say-text fields
+            // despite receiving them from the configured server. Use only
+            // primitive type + description for this command's advertised
+            // schema. Parsing, defaults, range and choice checks stay here.
+            if(PlainSchema)
             {
-                ["$schema"] = "https://json-schema.org/draft/2020-12/schema",
-                ["type"] = "object",
-                ["properties"] = properties,
-                ["required"] = JsonSerializer.SerializeToNode(Parameters.Where(p => p.Default is null && !p.Optional).Select(p => p.Name)),
-                ["additionalProperties"] = false,
-            },
-        };
+                property=new JsonObject { ["type"]=parameter.Type,["description"]=parameter.Description };
+            }
+            properties.Add(parameter.Name,property);
+        }
+        var schema=new JsonObject();
+        if(!PlainSchema)schema["$schema"]="https://json-schema.org/draft/2020-12/schema";
+        schema["type"]="object";
+        schema["properties"]=properties;
+        schema["required"]=JsonSerializer.SerializeToNode(Parameters.Where(p => p.Default is null && !p.Optional).Select(p => p.Name));
+        schema["additionalProperties"]=false;
+        return new { Name, Description, ArgumentsSchema=schema };
     }
 
     internal BridgeArguments Parse(JsonElement args)

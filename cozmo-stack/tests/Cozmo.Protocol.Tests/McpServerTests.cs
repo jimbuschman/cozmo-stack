@@ -128,6 +128,61 @@ public sealed class McpServerTests
         }
     }
 
+    private static void AssertPlainSpeechSchema(JsonElement schema)
+    {
+        Assert.Equal("object",schema.GetProperty("type").GetString());
+        Assert.False(schema.TryGetProperty("$schema",out _));
+        Assert.False(schema.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal("text",Assert.Single(schema.GetProperty("required").EnumerateArray()).GetString());
+        var properties=schema.GetProperty("properties");
+        foreach(var name in new[]{"text","trigger","tracksToLock","waitAdmittedMs","duringDetail"})
+        {
+            var property=properties.GetProperty(name);
+            Assert.Equal(name is "tracksToLock" or "waitAdmittedMs"?"integer":"string",property.GetProperty("type").GetString());
+            Assert.Equal(new[]{"description","type"},property.EnumerateObject().Select(p=>p.Name).Order().ToArray());
+        }
+    }
+
+    [Fact]
+    public async Task LaunchedMcpExecutableAdvertisesPlainSpeechSchema()
+    {
+        // Real stdio program, not the in-memory Client fixture. Only the
+        // robot address is changed to loopback, to avoid contacting hardware.
+        var executable=Path.Combine(AppContext.BaseDirectory,OperatingSystem.IsWindows()?"cozmo-mcp.exe":"cozmo-mcp");
+        Assert.True(File.Exists(executable),executable);
+        var directory=Path.Combine(Path.GetTempPath(),"cozmo-mcp-schema-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var start=new System.Diagnostics.ProcessStartInfo(executable)
+        {
+            UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
+        };
+        foreach(string arg in new[]{"--resources",PickupPyramidNativeExecutionTests.Resources(),"--channel","--robot-ip","127.0.0.1","--out",directory})
+            start.ArgumentList.Add(arg);
+        if(GraphRig.FindMeta() is { } banks){start.ArgumentList.Add("--banks");start.ArgumentList.Add(banks);}
+        using var process=System.Diagnostics.Process.Start(start)!;
+        try
+        {
+            var stdout=process.StandardOutput.ReadToEndAsync();
+            var stderr=process.StandardError.ReadToEndAsync();
+            await process.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"schema-check","version":"1"}}}""");
+            await process.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
+            await process.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""");
+            process.StandardInput.Close();
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60));
+            string errors=await stderr;
+            Assert.True(process.ExitCode==0,errors);
+            var reply=(await stdout).Split('\n',StringSplitOptions.RemoveEmptyEntries).Where(line=>line.TrimStart().StartsWith('{'))
+                .Select(line=>JsonSerializer.Deserialize<JsonElement>(line)).Single(line=>line.TryGetProperty("id",out var id)&&id.GetInt32()==2);
+            var speech=Assert.Single(reply.GetProperty("result").GetProperty("tools").EnumerateArray(),tool=>tool.GetProperty("name").GetString()=="say-text");
+            AssertPlainSpeechSchema(speech.GetProperty("inputSchema"));
+        }
+        finally
+        {
+            if(!process.HasExited){process.Kill(entireProcessTree:true);await process.WaitForExitAsync();}
+            Directory.Delete(directory,recursive:true);
+        }
+    }
+
     [Fact]
     public async Task ClientListsSchemasRunsThreeToolsAndReadsRealReports()
     {
@@ -141,7 +196,8 @@ public sealed class McpServerTests
         var speechProperties=speech.GetProperty("properties");
         Assert.Equal("string",speechProperties.GetProperty("text").GetProperty("type").GetString());
         Assert.Equal("string",speechProperties.GetProperty("trigger").GetProperty("type").GetString());
-        Assert.Equal(0,speechProperties.GetProperty("tracksToLock").GetProperty("default").GetInt32());
+        Assert.Equal("integer",speechProperties.GetProperty("tracksToLock").GetProperty("type").GetString());
+        AssertPlainSpeechSchema(speech);
         Assert.Equal("text",Assert.Single(speech.GetProperty("required").EnumerateArray()).GetString());
         var context = Data(await client.Tool("get_context", new { since = 0 }));
         Assert.True(context.GetProperty("current").GetProperty("connection").GetProperty("connected").GetBoolean());
