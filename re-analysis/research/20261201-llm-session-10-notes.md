@@ -48,3 +48,21 @@ The operator's checklist for this session:
 
 - Bridge worker restart test: still not run (needs HTTP mode).
 - C1 (charger detection after docking): not re-tested. Detection worked throughout today, but he never docked on his own, so the "after a dock" condition never came up.
+
+## Appendix: the driver's own feedback after the session (relayed by the operator)
+
+What works well:
+- approach-image-point is the most natural way to drive; with a picture usable for 60 s there is time to decide.
+- The colour camera makes a big difference: in grey the binder clips looked like chairs and the cart like a toy; in colour, one move closer, both were right. Make colour the default for LLM sessions.
+- The infrared headlight helps with things close by in the dark.
+- get_context is compact and useful.
+
+What's missing, most useful first:
+1. A look-around tool: one call returning 4-8 pictures with the heading of each. Each direction now takes two calls (turn, then picture).
+2. Distances: estimating distance from where things sit in the picture is often wrong. A floor distance for a pixel, or an approach that stops 5 cm short of a point.
+3. Labelled places: "remember: binder-clip box here", later "go to the cart"; labels on the map picture.
+4. Explore is built for the robot's habits: on the floor it spent 45 of 60 s in face-search look-arounds with the head up and drove one leg, and returns no pictures. Look low, drive more, hand back a few pictures.
+5. Too much noise: about 70% of what is read is routine action-completed chatter in replies and events. A quiet mode or a one-line summary per action.
+6. The camera colour setting is not shown in get_context; after a reconnect the mode is unknown.
+
+Overall: a room can now be explored alone; the main costs are the calls to look around and guessing distances.
