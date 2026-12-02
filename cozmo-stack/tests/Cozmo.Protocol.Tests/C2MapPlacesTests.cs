@@ -2,6 +2,7 @@ using System.Text.Json;
 using Cozmo.Bridge;
 using Cozmo.Protocol;
 using Cozmo.Robot;
+using Cozmo.Robot.Behavior;
 using Cozmo.Robot.Manipulation;
 using Cozmo.Robot.Vision;
 using Xunit;
@@ -61,7 +62,8 @@ public sealed class C2MapPlacesTests
             var bytes=Convert.FromBase64String(rendered.GetProperty("result").GetProperty("content")[1].GetProperty("data").GetString()!);
             var image=StbImageSharp.ImageResult.FromMemory(bytes,StbImageSharp.ColorComponents.RedGreenBlue);
             Assert.Contains(Enumerable.Range(0,image.Data.Length/3),i=>image.Data[i*3]==0x73&&image.Data[i*3+1]==0xFF&&image.Data[i*3+2]==0xB0);
-            Assert.Equal("not-admitted",Data(await client.Tool("label-place",new {name="KITCHEN"})).GetProperty("status").GetString());
+            Assert.Equal("llm",old.GetProperty("place").GetProperty("source").GetString());
+            Assert.NotEqual(Guid.Empty,old.GetProperty("place").GetProperty("placeId").GetGuid());
             Assert.Equal("confirmed",Data(await client.Tool("forget-place",new {name="Kitchen"})).GetProperty("status").GetString());
             Assert.Empty(second.Rig.Engine.RoomMap.Places(second.Robot));
         }
@@ -85,8 +87,11 @@ public sealed class C2MapPlacesTests
         using var cancel=new CancellationTokenSource();
         var pending=BridgeCommandTests.Invoke(bridge,"go-to-place","""{"name":"Desk"}""",cancel.Token);
         var runner=Assert.IsType<DriveToPoseAction>(f.Robot.ActionList.GetCurrentAction());
-        Assert.Equal(place.XMm,runner.Goal!.Translation.X,3);
-        Assert.Equal(place.YMm,runner.Goal!.Translation.Y,3);
+        double bearing=Math.Atan2(place.YMm,place.XMm);
+        double distance=Math.Sqrt(place.XMm*place.XMm+place.YMm*place.YMm);
+        Assert.Equal(Math.Max(0,distance-60)*Math.Cos(bearing),runner.Goal!.Translation.X,3);
+        Assert.Equal(Math.Max(0,distance-60)*Math.Sin(bearing),runner.Goal!.Translation.Y,3);
+        Assert.Equal(bearing,runner.Goal.AngleAroundZ,3);
         f.Robot.ActionList.Cancel(runner.Tag);f.Rig.Tick();
         var stopped=await pending.WaitAsync(TimeSpan.FromSeconds(4));
         Assert.Equal(1,stopped.GetProperty("report").GetProperty("attempts").GetInt32());
@@ -141,6 +146,142 @@ public sealed class C2MapPlacesTests
         using var bridge=new CozmoBridge(f.Rig.Robot);
         Assert.Equal("not-admitted",(await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk"}""")).GetProperty("status").GetString());
         Assert.Empty(f.Rig.Engine.RoomMap.Places(f.Robot));
+    }
+
+    private sealed class PlaceClock:TimeProvider
+    {
+        internal DateTimeOffset Now=DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow()=>Now;
+    }
+
+    [Fact]
+    public async Task ExplicitDuplicateMoveAndMissingPreserveIdentityAndEmitEvents()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options());
+        f.Rig.Robot.SetEnableFreeplayActivity(false);f.X=300;f.Motors();
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        async Task<JsonElement> Label()=>await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk"}""");
+        Assert.Equal("confirmed",(await Label()).GetProperty("status").GetString());
+        var created=Assert.Single(f.Rig.Engine.RoomMap.Places(f.Robot)).Place;
+        f.X=350;f.Motors();
+        Assert.Equal("confirmed",(await Label()).GetProperty("report").GetProperty("change").GetString());
+        var confirmed=Assert.Single(f.Rig.Engine.RoomMap.Places(f.Robot)).Place;
+        Assert.Equal(created.PlaceId,confirmed.PlaceId);Assert.Equal(created.CreatedAt,confirmed.CreatedAt);
+        Assert.Equal(2,confirmed.ConfirmCount);Assert.NotNull(confirmed.UncertaintyMm);
+        f.X=550;f.Motors();
+        Assert.Equal("moved",(await Label()).GetProperty("report").GetProperty("change").GetString());
+        var moved=Assert.Single(f.Rig.Engine.RoomMap.Places(f.Robot)).Place;
+        Assert.Equal(created.PlaceId,moved.PlaceId);Assert.Equal(3,moved.ConfirmCount);
+        Assert.Equal("confirmed",(await BridgeCommandTests.Invoke(bridge,"confirm-place","""{"label":"desk","present":false}""")).GetProperty("status").GetString());
+        Assert.Equal(1,Assert.Single(f.Rig.Engine.RoomMap.Places(f.Robot)).Place.MissingCount);
+        var events=bridge.ReadEvents().GetProperty("events").EnumerateArray().ToArray();
+        Assert.Contains(events,e=>e.GetProperty("type").GetString()=="place-moved"&&e.GetProperty("significant").GetBoolean());
+        Assert.Contains(events,e=>e.GetProperty("type").GetString()=="place-missing"&&e.GetProperty("significant").GetBoolean());
+    }
+
+    [Fact]
+    public async Task NearbyOnlyFiresOnFacingEntryAndRearmsOutsideLargerRadius()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options());
+        f.Rig.Robot.SetEnableFreeplayActivity(false);f.X=300;f.Motors();
+        var clock=new PlaceClock();using var bridge=new CozmoBridge(f.Rig.Robot,timeProvider:clock);
+        await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk"}""");
+        f.X=-200;f.Yaw=0;f.Motors();f.Motors();
+        int Count()=>bridge.ReadEvents().GetProperty("events").EnumerateArray().Count(e=>e.GetProperty("type").GetString()=="place-nearby");
+        Assert.Equal(0,Count());
+        f.X=100;f.Yaw=MathF.PI;f.Motors();f.Motors();Assert.Equal(0,Count());
+        f.Yaw=0;f.Motors();f.Motors();Assert.Equal(1,Count());
+        clock.Now+=TimeSpan.FromMinutes(3);f.Motors();f.Motors();Assert.Equal(1,Count());
+        f.X=-50;f.Motors();f.Motors();f.X=100;f.Motors();f.Motors();Assert.Equal(1,Count());
+        f.X=-200;f.Motors();f.Motors();f.X=100;f.Motors();f.Motors();Assert.Equal(2,Count());
+        var context=Assert.Single(bridge.GetContext().GetProperty("places").EnumerateArray());
+        Assert.Equal(200,context.GetProperty("distanceMm").GetDouble(),1);
+        f.X=-1000;f.Motors();f.Motors();
+        Assert.Empty(bridge.GetContext().GetProperty("places").EnumerateArray());
+        var near=await BridgeCommandTests.Invoke(bridge,"list-places","""{"near":true,"limit":1}""");
+        Assert.Empty(near.GetProperty("report").GetProperty("places").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task NativeReplayReturnsFromOneMetreAndFacesPlaceAtRequestedStopShort()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(),preloadAnimations:true);
+        var noAnimation=(AnimationTrigger)0x23F;
+        f.Rig.Robot.Animations.DrivingAnimations.Push(new(noAnimation,noAnimation,noAnimation),"PlaceReplay");
+        f.Rig.Robot.SetEnableFreeplayActivity(false);f.X=300;f.Motors();
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        Assert.Equal("confirmed",(await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk"}""")).GetProperty("status").GetString());
+        f.X=-700;f.Y=150;f.Yaw=MathF.PI/2;f.Motors();f.Y=0;f.Yaw=0;f.Motors();
+        var mark=f.Rig.Mark();
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var pending=BridgeCommandTests.Invoke(bridge,"go-to-place","""{"name":"Desk"}""",timeout.Token);
+        for(int tick=0;tick<150&&!pending.IsCompleted&&!f.Rig.SentSince(mark).OfType<ExecutePath>().Any();tick++)
+        {
+            f.Motors();await Task.Delay(10);
+        }
+        var path=Assert.Single(f.Rig.SentSince(mark).OfType<ExecutePath>());
+        // Replay each sent wire segment, including the firmware's current
+        // segment index so the native doler can send any subsequent segments.
+        f.Rig.Data(new PathFollowingEvent{EventId=path.EventId,EventType=(byte)PathEventType.Started});f.Motors();
+        int count=(int)f.Rig.Robot.Motion.Path.DoleSegmentCount;
+        for(int segment=0;segment<count;segment++)
+        {
+            var wire=f.Rig.SentSince(mark).Where(m=>m is AppendPathSegmentLine or AppendPathSegmentArc or AppendPathSegmentPointTurn).ToArray();
+            Assert.True(wire.Length>segment,$"Missing wire segment {segment}/{count}");
+            float x=0,y=0;
+            switch(wire[segment])
+            {
+                case AppendPathSegmentLine line:x=line.XEndMm;y=line.YEndMm;f.Yaw=MathF.Atan2(line.YEndMm-line.YStartMm,line.XEndMm-line.XStartMm);break;
+                case AppendPathSegmentArc arc:
+                    float angle=arc.StartRad+arc.SweepRad;x=arc.XCenterMm+arc.RadiusMm*MathF.Cos(angle);
+                    y=arc.YCenterMm+arc.RadiusMm*MathF.Sin(angle);f.Yaw=angle+MathF.Sign(arc.SweepRad)*MathF.PI/2;break;
+                case AppendPathSegmentPointTurn turn:x=turn.XMm;y=turn.YMm;f.Yaw=turn.TargetAngleRad;break;
+            }
+            // Native drive-centre offset (-20 mm from published body pose).
+            f.X=x+20*MathF.Cos(f.Yaw);f.Y=y+20*MathF.Sin(f.Yaw);
+            var state=f.Rig.MakeState(RobotStatusFlag.HeadInPos|RobotStatusFlag.LiftInPos,
+                origin:f.Robot.CurrentOriginId,frame:f.Robot.PoseFrameId,x:f.X,y:f.Y,head:f.Head,liftAngle:f.Lift);
+            state.Pose.Angle=f.Yaw;state.CurrPathSegment=checked((sbyte)segment);f.Rig.Data(state);f.Rig.Tick();
+        }
+        f.Rig.Data(new PathFollowingEvent{EventId=path.EventId,EventType=(byte)PathEventType.Completed});
+        for(int tick=0;tick<100&&!pending.IsCompleted;tick++){f.Motors();await Task.Delay(5);}
+        var report=(await pending.WaitAsync(TimeSpan.FromSeconds(4)));
+        Assert.Equal(0u,report.GetProperty("engineResult").GetUInt32());
+        var result=report.GetProperty("report");var final=result.GetProperty("lastPose");
+        Assert.InRange(Math.Abs(final.GetProperty("xMm").GetDouble()-240),0,5);
+        Assert.InRange(Math.Abs(final.GetProperty("yMm").GetDouble()),0,5);
+        Assert.InRange(Math.Abs(final.GetProperty("headingRad").GetDouble()),0,.05);
+        Assert.Equal(60,result.GetProperty("stopShortMm").GetDouble());
+        Assert.True(result.TryGetProperty("uncertaintyMm",out var uncertainty)&&uncertainty.ValueKind==JsonValueKind.Number);
+    }
+
+    [Fact]
+    public async Task LabelRefusesReturnedGroundPointNowOneAndAHalfMetresAway()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options());
+        f.Rig.Robot.SetEnableFreeplayActivity(false);f.Head=-.15f;f.Motors();
+        f.M.Vision.SetNativeOuterCalibration(f.M.Vision.Calibration!);
+        using var bridge=new CozmoBridge(f.Rig.Robot);f.Image(700);bridge.GetCameraImage();
+        var floor=(await BridgeCommandTests.Invoke(bridge,"ground-distance","""{"imageId":700,"x":160,"y":120}""")).GetProperty("report");
+        f.X=(float)(floor.GetProperty("worldPoint").GetProperty("xMm").GetDouble()-1500);f.Motors();
+        var result=await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Far","imageId":700,"x":160,"y":120}""");
+        Assert.Equal("not-admitted",result.GetProperty("status").GetString());
+        Assert.Contains("exceeds 500 mm from current robot",result.GetProperty("detail").GetString()!);
+        Assert.Empty(f.Rig.Engine.RoomMap.Places(f.Robot));
+    }
+
+    [Fact]
+    public void LegacyPlaceMetadataIsNormalizedWithoutChangingItsPose()
+    {
+        const string legacy="""{"Name":"Desk","Note":"corner","Pose":{"XMm":30,"YMm":40,"HeadingRad":0},"LabelledAt":"2026-11-30T12:00:00Z"}""";
+        var old=JsonSerializer.Deserialize<RoomPlace>(legacy)!;
+        Assert.True(old.Valid);
+        var upgraded=old.NormalizeLegacy();
+        Assert.NotEqual(Guid.Empty,upgraded.PlaceId);Assert.Equal(old.Pose,upgraded.Pose);
+        Assert.Equal(old.LabelledAt,upgraded.CreatedAt);Assert.Equal(old.LabelledAt,upgraded.LastConfirmedAt);
+        Assert.Equal("llm",upgraded.Source);Assert.Equal(1,upgraded.ConfirmCount);Assert.Equal(0,upgraded.MissingCount);
+        Assert.Null(upgraded.UncertaintyMm);
+        Assert.Equal(upgraded,JsonSerializer.Deserialize<RoomPlace>(JsonSerializer.Serialize(upgraded))!.NormalizeLegacy());
     }
 
     private sealed class TempDirectory:IDisposable

@@ -67,7 +67,7 @@ internal sealed partial class C2RoomMap
                 layer.PersistentId = stored.Id;
                 foreach (var item in stored.Landmarks) layer.Objects[item.WorldObjectId] = item;
                 layer.Places.Clear();
-                foreach (var place in stored.Places ?? []) layer.Places.Add(place.Name,place);
+                foreach (var place in stored.Places ?? []) layer.Places.Add(place.Name,place.NormalizeLegacy());
                 layer.Hazards.Clear();
                 layer.Hazards.AddRange(stored.Hazards.Where(h => DateTimeOffset.UtcNow-h.SeenAt <= HazardLifetime));
             }
