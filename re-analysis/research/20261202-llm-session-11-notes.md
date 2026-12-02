@@ -40,3 +40,18 @@ Pass/fail follows engine signals. Everything else is an observation.
 
 - Bridge worker restart in HTTP mode: still not run.
 - The free-driving list from session 10 (L1–L6).
+
+## Appendix: the driver's own summary after the session (relayed by the operator)
+
+What feels good now:
+- Look-around is the biggest change: one call gives the whole room instead of a dozen turn-and-look rounds. "It finally feels like looking around rather than peering through a keyhole."
+- Floor distance with stop-short: point at a floor spot, "go there, stop 6 cm before", and it lands.
+- Lighter replies: one-line summaries and the compact context leave attention for the robot instead of JSON.
+- His personality holds up: a real speech gesture that doesn't knock him off the charger, colour from the start, reactions that say why they block. "It feels like working with Cozmo, not around him."
+
+What still feels clumsy:
+- Docking: the charger looks square but he thinks it is 13 deg off; the driver ends up doing the trigonometry and asking the operator to confirm he is on the ramp. It is the most common thing he does, so it matters most.
+- Long distances: in the living room the driver relied on the operator for directions and the map drifted. Look-around helps to see, not yet to remember where things were or get back to them.
+- `detail: true` is still a firehose.
+
+Overall: "at the start it felt like operating a remote-control car through a fax machine. Now it's closer to riding along with him." What is missing is a reliable dock and a map to trust after a bump; with those he could run an afternoon on his own.
