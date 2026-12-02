@@ -59,6 +59,7 @@ public sealed partial class CozmoBridge
         engine.RobotDisconnected += OnRobotDisconnected;
         engine.ActionCompleted += OnActionCompleted;
         AttachSenses();
+        AttachCustomObjects();
         engine.RobotStatePublished += OnPlaceState;
         cameraSessionEnabled = mcpCameraSession;
         if (cameraSessionEnabled)
@@ -202,6 +203,7 @@ public sealed partial class CozmoBridge
             needs = ReadNeedsState(),
             knownFaces = faces.Values.OrderBy(f => f.FaceId),
             knownCubes = cubes,
+            customObjects = CustomObjectViews(connected?Robot.Engine.Robot:null,ReadWorldPose()).Take(16).ToArray(),
         }, Json);
     }
 
@@ -532,6 +534,7 @@ public sealed partial class CozmoBridge
         Disposing?.Invoke();
         if (cameraSessionEnabled) Robot.State.StateUpdated -= RestoreCameraSession;
         Robot.Engine.RobotStatePublished -= OnPlaceState;
+        DetachCustomObjects();
         DetachSenses();
         var engine = Robot.Engine;
         engine.RobotObservedFace -= OnFace;

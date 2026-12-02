@@ -25,6 +25,8 @@ public sealed partial class CozmoBridge
             places = Robot.Engine.Options.C2.MapPlaces && Robot.Engine.Robot is { } mapOwner && ReadWorldPose() is { } mapPose
                 ? NearbyPlaces(mapOwner,mapPose,1000,5) : [];
         int placeCount=places.Length;
+        var customObjects=state.GetProperty("customObjects").EnumerateArray().Take(5).ToArray();
+        int customCount=customObjects.Length;
         lock (eventGate)
         {
             var now = timeProvider.GetUtcNow();
@@ -113,13 +115,13 @@ public sealed partial class CozmoBridge
                 var snapshot = JsonSerializer.SerializeToElement(new
                 {
                     timestampUtc = now, sessionId = outcomeSession, cursor = page.Cursor, page.Gap,
-                    truncated = trimmed || page.Cursor < lastCursor || sightings.Count > recent.Length || actionCount > actions.Length || placeCount > places.Length,
-                    limit, omitted=new { outstanding=actionCount-actions.Length,sightings=sightings.Count-recent.Length,events=eventCount-page.Events.Count,places=placeCount-places.Length },
+                    truncated = trimmed || page.Cursor < lastCursor || sightings.Count > recent.Length || actionCount > actions.Length || placeCount > places.Length || customCount > customObjects.Length,
+                    limit, omitted=new { outstanding=actionCount-actions.Length,sightings=sightings.Count-recent.Length,events=eventCount-page.Events.Count,places=placeCount-places.Length,customObjects=customCount-customObjects.Length },
                     hasMoreEvents = page.Cursor < lastCursor, originId = origin,
                     current = new { timestampUtc = now, activity = state.GetProperty("activity"), behavior = state.GetProperty("behavior"),
                         reaction = state.GetProperty("reaction"), needs = state.GetProperty("needs"), connection = state.GetProperty("connection"), camera = state.GetProperty("camera"),
                         isCarrying = state.GetProperty("isCarrying"), carriedObjectId = state.GetProperty("carriedObjectId"), carryGuard = state.GetProperty("carryGuard") },
-                    outstanding = actions, sightings = recent, events = grouped, places,
+                    outstanding = actions, sightings = recent, events = grouped, places, customObjects,
                 }, Json);
                 if (Encoding.UTF8.GetByteCount(snapshot.GetRawText()) <= ContextByteLimit) return snapshot;
                 // Rebuild a shorter prefix so the cursor never skips an undisplayed event.
@@ -128,6 +130,7 @@ public sealed partial class CozmoBridge
                 else if (recent.Length > 0) recent = recent[..^1];
                 else if (actions.Length > 0) actions = actions[..^1];
                 else if (places.Length > 0) places = places[..^1];
+                else if (customObjects.Length > 0) customObjects = customObjects[..^1];
                 else throw new InvalidOperationException("Context exceeds its fixed response budget.");
             }
         }

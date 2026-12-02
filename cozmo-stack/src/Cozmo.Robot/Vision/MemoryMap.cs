@@ -385,7 +385,7 @@ public sealed partial class MemoryMap
     /// </summary>
     public static Vec2[] BoundingQuad(ObservableObject o)
     {
-        var size = CubeGeometry.SizeOf(o.Type);
+        var size = o.CustomDefinition?.Size??CubeGeometry.SizeOf(o.Type);
         var flat = new Pose3d(Mat3.AboutZ(o.Pose.AngleAroundZ), o.Pose.Translation with { Z = 0 });
         if (o.Type == ObjectType.Charger_Basic) flat = flat.Compose(new Pose3d(Mat3.Identity, new Vec3(size.X / 2, 0, 0)));
         return Rectangle(flat, size.X, size.Y);
