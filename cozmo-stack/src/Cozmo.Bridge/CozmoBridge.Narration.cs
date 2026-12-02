@@ -21,7 +21,7 @@ public sealed partial class CozmoBridge
     // A bridge reply is an outcome, not proof of a physical postcondition.
     // Preserve the existing native result and verified/unverified status.
     private static bool IsNarratedAction(string command)=>IsQueuedAction(command)||
-        command is "go-to-place" or "go-home" or "explore" or "drive-off-charger" or "approach-person" or
+        command is "cross-obstacle" or "go-to-place" or "go-home" or "explore" or "drive-off-charger" or "approach-person" or
             "approach-image-point" or "turn-toward-image-point" or "say-text" or "request-behavior" or "freeplay" or
             "find-person" or "look-around" or "search-for-face" or "come-here" or "face-directed-response";
 

@@ -704,7 +704,7 @@ public sealed class BridgeCommandTests
         var entries = bridge.GetCommandCatalogue().EnumerateArray().ToArray();
         Assert.Equal(new[]
         {
-            "turn-toward-image-point", "ground-distance", "approach-image-point", "head", "lift", "drive-straight", "turn-in-place", "turn-to-face", "turn-to-cube", "track-face",
+            "turn-toward-image-point", "ground-distance", "approach-image-point", "head", "lift", "cross-obstacle", "drive-straight", "turn-in-place", "turn-to-face", "turn-to-cube", "track-face",
             "animation", "say-text", "pickup", "set-carrying", "put-down", "roll", "stack", "flip", "wheelie", "go-to-pose",
             "define-custom-object", "list-custom-objects", "turn-to-object", "go-to-object", "label-place", "list-places", "confirm-place", "forget-place", "go-to-place", "reanchor", "approach-person", "drive-off-charger", "explore", "go-home", "mount-charger", "search-for-face", "come-here", "face-directed-response", "teach-face", "enroll-face", "rename-face", "erase-face", "set_camera_color", "set-headlight",
             "set-backpack-lights", "set-cube-lights", "connect", "lock-reactions", "unlock-reactions", "cancel-action", "request-behavior", "request-spark", "play-arbitrary-anim", "freeplay", "wake", "set_needs_mode", "set_needs",

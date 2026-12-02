@@ -479,13 +479,13 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                 result.TryGetProperty("engineResult", out var code) && code.ValueKind == JsonValueKind.Number && code.GetUInt32() != 0 &&
                     !(tool is ("mount-charger" or "go-home") && status.GetString() == "confirmed" &&
                       result.GetProperty("outcome").GetProperty("physical").GetProperty("status").GetString() == "verified");
-            if(tool=="approach-person"&&result.TryGetProperty("report",out var personReport)&&personReport.ValueKind==JsonValueKind.Object&&
+            if(tool is ("approach-person" or "cross-obstacle")&&result.TryGetProperty("report",out var personReport)&&personReport.ValueKind==JsonValueKind.Object&&
                 personReport.TryGetProperty("success",out var personSuccess)&&personSuccess.ValueKind==JsonValueKind.False)failed=true;
             receipt.Eligible = !failed && result.TryGetProperty("status", out var terminal) &&
                 terminal.GetString() is ("completed" or "confirmed") &&
                 result.TryGetProperty("engineResult", out var native) && native.ValueKind == JsonValueKind.Number && native.GetUInt32() == 0;
             if (compact) result = QuietReply(result, receipt, failed);
-            if(tool=="approach-person"&&result.TryGetProperty("report",out var skill)&&skill.ValueKind==JsonValueKind.Object&&skill.TryGetProperty("success",out var skillSuccess))
+            if(tool is ("approach-person" or "cross-obstacle")&&result.TryGetProperty("report",out var skill)&&skill.ValueKind==JsonValueKind.Object&&skill.TryGetProperty("success",out var skillSuccess))
             {
                 var shaped=JsonNode.Parse(result.GetRawText())!.AsObject();shaped["success"]=skillSuccess.GetBoolean();
                 shaped["reason"]=skill.GetProperty("reason").GetString();shaped["summary"]=result.GetProperty("detail").GetString();

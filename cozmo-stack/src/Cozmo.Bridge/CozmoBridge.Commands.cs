@@ -60,6 +60,12 @@ public sealed partial class CozmoBridge : IDisposable
         new("lift", "Set lift height in millimetres. Success: completed with engineResult=0. Failure: isError, a nonzero engineResult, not-admitted or owner-retired; read detail, why and during.", [Number("heightMm", "Lift height in millimetres.")],
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiLiftHeightAsync(a.Number("heightMm"), ct))),
         // DriveStraight.cs defaults the trailing bool to true. The factory at 0x00529EF6Ã¢â‚¬â€œ0x00529F1A forwards it.
+        new("cross-obstacle", "Cross a small visually confirmed obstruction on a level surface. C2:cross-obstacle; provide absolute crossing headingRadians (perpendicular to obstacle line), or imageId and x from a fresh image. Up to 80 mm at 30 mm/s. Cliff and pickup protection stay enabled. On twist or failed traversal, a bounded reverse is attempted only if safe. Success: completed and report.success=true. Failure: inspect report.reason, heading change and back-off outcome.",
+            [Number("headingRadians","Absolute crossing direction, radians.") with { Optional=true },
+             Integer("imageId","Returned image ID.",0,uint.MaxValue) with { Optional=true },
+             Integer("x","Obstacle horizontal pixel.",0,319) with { Optional=true },
+             Number("distanceMm","Positive crossing distance, capped at 80 mm.") with { Minimum=1 }],
+            (b,a,ct)=>b.CrossObstacle(a.OptionalNumber("headingRadians"),a.OptionalUInt("imageId"),a.OptionalInt("x"),a.Number("distanceMm"),ct)),
         new("drive-straight", "Drive a signed relative distance in millimetres. Success: native engineResult=0. Failure: nonzero engineResult, not-admitted or owner-retired; read why and during before choosing another move.",
             [Number("distanceMm", "Signed distance in millimetres."), Number("speedMmps", "Speed in millimetres per second."),
              Boolean("shouldPlayAnimation", "Play the native driving animation. Set false for a quick drive without it.", true)],
