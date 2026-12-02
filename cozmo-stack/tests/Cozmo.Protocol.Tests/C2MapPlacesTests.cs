@@ -1,0 +1,151 @@
+using System.Text.Json;
+using Cozmo.Bridge;
+using Cozmo.Protocol;
+using Cozmo.Robot;
+using Cozmo.Robot.Manipulation;
+using Cozmo.Robot.Vision;
+using Xunit;
+using Fixture=Cozmo.Protocol.Tests.PickupPyramidNativeExecutionTests.Fixture;
+
+namespace Cozmo.Protocol.Tests;
+
+[Collection("SteppedBehavior missing-report statics")]
+public sealed class C2MapPlacesTests
+{
+    private static JsonElement Data(JsonElement reply)=>reply.GetProperty("result").GetProperty("structuredContent");
+    private static CozmoEngineOptions Options(string? directory=null,bool enabled=true)=>new()
+    {
+        ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",
+        FilesPath=directory??new CozmoEngineOptions().FilesPath,C2=new CozmoC2Settings {MapPlaces=enabled,MapReanchor=enabled,ObstacleMemory=enabled,MapSave=directory is not null,MapImage=enabled}
+    };
+    private static void SeeCharger(Fixture f,uint frame,float x)
+    {
+        for(uint i=0;i<4;i++){f.Motors();f.Image(frame+i,cube:true,cubeX:x,markerObjectType:ObjectType.Charger_Basic);}
+    }
+    [Fact]
+    public async Task PlaceSurvivesArchiveAndFreshLandmarkReanchorsItAndTheMapRendersItsLabel()
+    {
+        using var directory= new TempDirectory();
+        RoomPose saved;
+        using(var first=new Fixture(sourceNvEmpty:true,engineOptions:Options(directory.Path)))
+        using(first.Rig.Robot.OpenRoomMapSession())
+        using(var bridge=new CozmoBridge(first.Rig.Robot))
+        {
+            SeeCharger(first,700,150);first.X=30;first.Y=20;first.Motors();
+            var result=await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Kitchen","note":"doorway"}""");
+            Assert.Equal("confirmed",result.GetProperty("status").GetString());
+            var place=Assert.Single(first.Rig.Engine.RoomMap.Places(first.Robot));
+            saved=place.Place.Pose;
+            Assert.Equal(30,saved.XMm,2);Assert.Equal(20,saved.YMm,2);
+        }
+        using(var second=new Fixture(sourceNvEmpty:true,engineOptions:Options(directory.Path)))
+        using(second.Rig.Robot.OpenRoomMapSession())
+        using(var bridge=new CozmoBridge(second.Rig.Robot))
+        {
+            second.Motors();await using var client=new McpServerTests.Client(bridge);await client.Initialize();
+            var old=Assert.Single(Data(await client.Tool("list-places",new {})).GetProperty("report").GetProperty("places").EnumerateArray());
+            Assert.False(old.GetProperty("anchored").GetBoolean());Assert.Equal("doorway",old.GetProperty("place").GetProperty("note").GetString());
+            int mark=second.Rig.Mark();var unanchored=Data(await client.Tool("go-to-place",new {name="kitchen"}));
+            Assert.Contains("not anchored",unanchored.GetProperty("detail").GetString()!);
+            Assert.Empty(second.Rig.SentSince(mark).OfType<ExecutePath>());
+            var detached=Data(await client.Tool("get_map",new {render=true}));
+            Assert.Equal(1,Assert.Single(detached.GetProperty("image").GetProperty("unanchoredLayers").EnumerateArray()).GetProperty("places").GetInt32());
+            SeeCharger(second,800,195);
+            var now=Assert.Single(second.Rig.Engine.RoomMap.Places(second.Robot));
+            Assert.True(now.Anchored);Assert.Equal(saved,now.Place.Pose);
+            var layer=Assert.Single(second.Rig.Engine.RoomMap.Snapshot(second.Robot),layer=>layer.Origin==now.Origin);
+            Assert.Equal(layer.ToCurrent!.Value.Apply(saved),now.CurrentPose!.Value);
+            Assert.True(Math.Abs(now.CurrentPose.Value.XMm-saved.XMm)>10);
+            var rendered=await client.Tool("get_map",new {render=true,radiusMm=500});var info=Data(rendered).GetProperty("image");
+            var drawn=Assert.Single(info.GetProperty("places").EnumerateArray());Assert.Equal("Kitchen",drawn.GetProperty("name").GetString());
+            var bytes=Convert.FromBase64String(rendered.GetProperty("result").GetProperty("content")[1].GetProperty("data").GetString()!);
+            var image=StbImageSharp.ImageResult.FromMemory(bytes,StbImageSharp.ColorComponents.RedGreenBlue);
+            Assert.Contains(Enumerable.Range(0,image.Data.Length/3),i=>image.Data[i*3]==0x73&&image.Data[i*3+1]==0xFF&&image.Data[i*3+2]==0xB0);
+            Assert.Equal("not-admitted",Data(await client.Tool("label-place",new {name="KITCHEN"})).GetProperty("status").GetString());
+            Assert.Equal("confirmed",Data(await client.Tool("forget-place",new {name="Kitchen"})).GetProperty("status").GetString());
+            Assert.Empty(second.Rig.Engine.RoomMap.Places(second.Robot));
+        }
+        using(var third=new Fixture(sourceNvEmpty:true,engineOptions:Options(directory.Path)))
+        using(third.Rig.Robot.OpenRoomMapSession())Assert.Empty(third.Rig.Engine.RoomMap.Places(third.Robot));
+    }
+
+    [Fact]
+    public async Task FloorPixelLabelUsesStampedGroundPointAndNativeDriveToPose()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options());
+        f.Rig.Robot.SetEnableFreeplayActivity(false);f.Head=-.15f;f.Motors();f.M.Vision.SetNativeOuterCalibration(f.M.Vision.Calibration!);
+        using var bridge=new CozmoBridge(f.Rig.Robot);f.Image(700);Assert.Equal(700u,bridge.GetCameraImage().Metadata.GetProperty("imageId").GetUInt32());
+        var ground=(await BridgeCommandTests.Invoke(bridge,"ground-distance","""{"imageId":700,"x":160,"y":120}""")).GetProperty("report");
+        var partial=await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"bad","imageId":700}""");
+        Assert.Equal("not-admitted",partial.GetProperty("status").GetString());
+        var label=await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk","imageId":700,"x":160,"y":120}""");
+        Assert.Equal("confirmed",label.GetProperty("status").GetString());
+        var place=Assert.Single(f.Rig.Engine.RoomMap.Places(f.Robot)).CurrentPose!.Value;
+        Assert.Equal(ground.GetProperty("worldPoint").GetProperty("xMm").GetDouble(),place.XMm,5);
+        using var cancel=new CancellationTokenSource();
+        var pending=BridgeCommandTests.Invoke(bridge,"go-to-place","""{"name":"Desk"}""",cancel.Token);
+        var runner=Assert.IsType<DriveToPoseAction>(f.Robot.ActionList.GetCurrentAction());
+        Assert.Equal(place.XMm,runner.Goal!.Translation.X,3);
+        Assert.Equal(place.YMm,runner.Goal!.Translation.Y,3);
+        f.Robot.ActionList.Cancel(runner.Tag);f.Rig.Tick();
+        var stopped=await pending.WaitAsync(TimeSpan.FromSeconds(4));
+        Assert.Equal(1,stopped.GetProperty("report").GetProperty("attempts").GetInt32());
+        Assert.Contains("Stopped at",stopped.GetProperty("detail").GetString()!);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PlannerRefusalScansOnceAndRetriesOnlyWithoutSafetyInterruption(bool cliff)
+    {
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options());
+        f.Rig.Robot.SetEnableFreeplayActivity(false);f.X=200;f.Motors();
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        Assert.Equal("confirmed",(await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk"}""")).GetProperty("status").GetString());
+        f.X=0;f.Motors();f.M.Vision.SetNativeOuterCalibration(f.M.Vision.Calibration!);
+        var owner=f.Robot;uint stamp=owner.StoredState!.Timestamp;
+        owner.Engine.RoomMap.RememberHazard(owner,owner.CurrentOriginId,[new(-80,-80),new(80,-80),new(80,80),new(-80,80)],
+            new CliffMapData(new(1,0),stamp));
+        var completed=new System.Collections.Concurrent.ConcurrentQueue<RobotCompletedAction>();
+        owner.ActionList.RegisterActionEndedCallback(completed.Enqueue);
+        using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var task=BridgeCommandTests.Invoke(bridge,"go-to-place","""{"name":"Desk"}""",cancel.Token);
+        uint image=900;bool stopped=false;
+        for(int tick=0;tick<350&&!task.IsCompleted;tick++)
+        {
+            if(cliff&&!stopped&&owner.ActionList.GetCurrentAction() is NativeTurnInPlaceRunner)
+            {
+                f.Rig.Data(new RobotStopped{Field0=1});
+                f.Rig.Data(new CliffEvent{Timestamp=owner.StoredState!.Timestamp,DetectedFlags=3,DidStopForCliff=true});
+                f.Rig.Tick();stopped=true;
+            }
+            f.Motors(stopped?RobotStatusFlag.CliffDetected:0);f.Image(image++);
+            if(f.M.GetNativePlanners().Lattice is {} lattice&&lattice.CheckPlanningStatus==1)
+                Assert.True(SpinWait.SpinUntil(()=>lattice.CheckPlanningStatus!=1,TimeSpan.FromSeconds(10)));
+            await Task.Delay(10);
+        }
+        var result=await task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(cliff?1:2,result.GetProperty("report").GetProperty("attempts").GetInt32());
+        Assert.Equal(0x03000013u,result.GetProperty("engineResult").GetUInt32());
+        Assert.Equal(cliff?1:2,completed.Count(c=>c.ActionType==12&&c.Result==0x03000013u));
+        if(cliff){Assert.True(stopped);Assert.Contains("cliff",result.GetProperty("detail").GetString()!);}
+        else Assert.Equal(5,completed.Count(c=>c.ActionType==0x28&&c.Result==0&&c.Tag<=1_000_000));
+    }
+
+    [Fact]
+    public async Task BaselineRefusesLabelsWithoutChangingMap()
+    {
+        Assert.DoesNotContain(CozmoC2Settings.MapPlacesName,CozmoC2Settings.Baseline.ActiveExtensions);
+        Assert.Contains(CozmoC2Settings.MapPlacesName,CozmoC2Settings.McpDefaults.ActiveExtensions);
+        using var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(enabled:false));f.Motors();
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        Assert.Equal("not-admitted",(await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk"}""")).GetProperty("status").GetString());
+        Assert.Empty(f.Rig.Engine.RoomMap.Places(f.Robot));
+    }
+
+    private sealed class TempDirectory:IDisposable
+    {
+        internal string Path{get;}=Directory.CreateTempSubdirectory("cozmo-places-").FullName;
+        public void Dispose()=>Directory.Delete(Path,true);
+    }
+}

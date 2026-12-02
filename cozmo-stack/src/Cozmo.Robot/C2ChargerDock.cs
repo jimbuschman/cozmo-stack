@@ -189,8 +189,11 @@ public sealed partial class CozmoMotion
                 if(last.Admitted && last.EngineResult==0 && !last.OwnerRetired)
                 {
                     engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: native mount succeeded on attempt {attempt}");
-                    return last with { Detail=$"{CozmoC2Settings.ChargerDockName}: mounted on attempt {attempt}; "+last.Detail };
+                    return last with { Detail=$"{CozmoC2Settings.ChargerDockName}: mounted on attempt {attempt}; "+
+                        (last.DockSeatAttempts>0?$"seated after {last.DockSeatAttempts} wiggle(s); ":"")+last.Detail };
                 }
+                // Seating is one bounded stage for the entire host mount call.
+                if(last.DockSeatAttempts>0)return Fail($"seating ended after {last.DockSeatAttempts} attempt(s) without contact");
                 if(last.OwnerRetired || !last.Admitted || cancel.IsCancellationRequested ||
                     last.EngineResult is EngineActionResult.Cancelled or EngineActionResult.Interrupted or EngineActionResult.NotStarted or EngineActionResult.TracksLocked ||
                     last.Detail.Contains("MISSING:",StringComparison.Ordinal))
@@ -306,7 +309,7 @@ public sealed partial class CozmoMotion
         finally { geometry.DisposeC2ChargerGeometry(); }
     }
 
-    private static string? C2DockReadiness(EngineRobot owner,ManipulationSystem m,uint chargerId)
+    internal static string? C2DockReadiness(EngineRobot owner,ManipulationSystem m,uint chargerId)
     {
         if(owner.Engine.C2ChargerMemory.Get(owner) is not { Anchored:true } estimate || estimate.WorldObjectId!=chargerId)
             return "no anchored fused pose for requested charger";
@@ -316,15 +319,23 @@ public sealed partial class CozmoMotion
             return "charger sighting is stale";
         if(m.World.GetLocatedObjectById(chargerId) is not { Type:ObjectType.Charger_Basic } actual ||
             actual.OriginId!=owner.CurrentOriginId || !actual.IsLocated)return "charger has no live native located object";
-        using var live=C2CopyLiveDockPose(owner,actual);
+        var fresh=owner.Engine.C2ChargerMemory.CopyFreshDockPose(owner,chargerId,C2DockFreshnessMs);
+        using var live=fresh?.Pose;
         using var relative=new Pose3d();
+        if(fresh is not { Count:>=C2DockMinimumSightings })return "waiting for three fresh charger sightings";
         if(live is null || !Pose3d.GetWithRespectTo(owner.GetCheckedMainPose(),live,relative))
             return "charger pose is outside current origin";
         var t=relative.Translation;
         double view=Math.Abs(Math.Atan2(t.Y,-t.X)), heading=Math.Abs(relative.AngleAroundZ);
-        if(t.X>=0 || view>C2DockAngle || heading>C2DockAngle ||
-            estimate.LastViewingAngleDeg>C2DockAngle*180/Math.PI)
-            return FormattableString.Invariant($"not square-on: view {view*180/Math.PI:F1} deg, heading {heading*180/Math.PI:F1} deg, last sighting {estimate.LastViewingAngleDeg:F1} deg");
+        bool poseSquare=t.X<0 && view<=C2DockAngle && heading<=C2DockAngle;
+        // Marker cross-check may resolve small noisy pose disagreement only,
+        // never a rear-side or strongly oblique view. Three centered symmetric
+        // fresh markers, and mean pose within twice the native angle tolerance.
+        bool markerSquare=t.X<0 && view<=2*C2DockAngle && heading<=2*C2DockAngle &&
+            fresh.Value.SquareMarkers>=C2DockMinimumSightings;
+        if(!poseSquare&&!markerSquare)
+            return FormattableString.Invariant($"not square-on: averaged view {view*180/Math.PI:F1} deg, heading {heading*180/Math.PI:F1} deg; {fresh.Value.SquareMarkers} square markers");
+        owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: square-on via {(poseSquare?"fresh pose average":"marker symmetry cross-check")} ({fresh.Value.Count} fresh sightings)"));
         return null;
     }
 
@@ -345,7 +356,11 @@ public sealed partial class CozmoMotion
 
     private static Pose3d? C2CopyViewingGoal(EngineRobot owner,ManipulationSystem m,uint chargerId)
     {
-        Pose3d? flat=C2CopyLiveDockPose(owner,m.World.GetLocatedObjectById(chargerId));
+        Pose3d? flat=null;
+        var fresh=owner.Engine.C2ChargerMemory.CopyFreshDockPose(owner,chargerId,C2DockFreshnessMs);
+        if(fresh is { Count:>=C2DockMinimumSightings })flat=fresh.Value.Pose;
+        else fresh?.Pose.Dispose();
+        flat??=C2CopyLiveDockPose(owner,m.World.GetLocatedObjectById(chargerId));
         if(flat is null && owner.Engine.C2ChargerMemory.Get(owner) is { Anchored:true } estimate && estimate.WorldObjectId==chargerId)
             flat=owner.Engine.C2ChargerMemory.CopyAnchoredPose(owner);
         // A single live native sighting can supply a provisional viewing goal,

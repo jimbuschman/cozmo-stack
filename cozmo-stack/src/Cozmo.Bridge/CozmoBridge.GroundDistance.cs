@@ -70,6 +70,7 @@ public sealed partial class CozmoBridge
                 return (null,"Unknown or expired imageId (60-second returned-image window). Read get_camera_image again.");
         }
         if(owner.CurrentOriginId!=image.Origin)return (null,"Image pose origin changed. Read get_camera_image again.");
+        if(owner.C2HintTimestamp is uint hint && unchecked((int)(image.Timestamp-hint))<=0)return (null,"Exposure predates the explicit map hint. Read a fresh camera image.");
         if(image.Failure is not null||image.CameraPose is not { } camera||image.Calibration is not { } cal||image.Position is not { } pose)
             return (null,image.Failure??"No stamped exposure camera pose.");
         var (projection,failure)=ProjectGroundPixel(cal,camera.Position,camera.Rotation,pose,image.Body,x,y);

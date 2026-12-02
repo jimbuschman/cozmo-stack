@@ -143,6 +143,8 @@ public sealed partial class CozmoBridge
         lock(cameraGate)
         {
             CullReturnedImages(now);
+            if(owner.C2HintTimestamp is uint hint && unchecked((int)(frame.Timestamp-hint))<=0)
+                return new(owner,frame.Timestamp,origin,now,0,0,null,null,null,"Exposure predates the explicit map hint. Read a fresh camera image.");
             if(returnedImages.TryGetValue(frame.ImageId,out var prior) && ReferenceEquals(prior.Owner,owner) &&
                 prior.Timestamp==frame.Timestamp && prior.Failure is null)
                 return prior with { DeliveredAt=now };

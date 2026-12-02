@@ -221,7 +221,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         });
         return catalogue.Concat(
         [
-            Tool("set-verbosity", "Set the session reply mode (default quiet). Success: returns the selected mode; detail:true requests a full action reply regardless of mode. Failure: invalid mode sets isError.",
+            Tool("set-verbosity", "Set the session reply mode (default quiet). Success: returns the selected mode; detail:true requests a detailed action reply regardless of mode (grouped sightings; bounded during window with omissions counted). Failure: invalid mode sets isError.",
                 """{"type":"object","properties":{"verbosity":{"type":"string","enum":["quiet","normal"]}},"required":["verbosity"],"additionalProperties":false}"""),
             Tool("get_context", "Read the start-of-turn snapshot. Success: at most 8192 UTF-8 bytes of structured state, open actions, recent sightings and grouped significant events. Set limit for list sizes; omitted counts and cursor report remaining data. Resume with cursor. Failure: an invalid cursor sets isError; gap and truncated flag incomplete history.",
                 """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0},"limit":{"type":"integer","minimum":1,"maximum":128,"default":32}},"additionalProperties":false}"""),
@@ -249,7 +249,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         node["properties"]!.AsObject()["detail"] = new JsonObject
         {
             ["type"] = "boolean",
-            ["description"] = "Return the full tool report in quiet mode."
+            ["description"] = "Return the detailed tool report in quiet mode; during groups repeated sightings by object and targets a 19,750-byte reply budget, preserving failure, reaction and safety events even if they exceed it. Use read_events for raw events."
         };
         if (command == "approach-image-point")
             node["properties"]!["waitForStill"]!["default"] = true;

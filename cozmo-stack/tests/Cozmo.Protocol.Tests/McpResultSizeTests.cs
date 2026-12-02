@@ -434,10 +434,11 @@ public sealed class McpResultSizeTests(ITestOutputHelper output)
         var all = during.GetProperty("events").EnumerateArray().ToList();
         if (full)
         {
-            Assert.False(during.TryGetProperty("sightings", out _));
-            Assert.False(during.TryGetProperty("continuation", out _));
-            Assert.True(WireBytes(reply) > 20000);
-            Assert.Equal(captured.Length, all.Count);
+            Assert.Equal(19750,during.GetProperty("budgetBytes").GetInt32());
+            var groups=during.GetProperty("sightings").EnumerateArray().ToArray();
+            Assert.Equal(captured.Length,all.Count+groups.Sum(g=>g.GetProperty("count").GetInt32())+during.GetProperty("omittedCount").GetInt32());
+            if(!during.GetProperty("budgetExceeded").GetBoolean())Assert.True(WireBytes(reply)<20000,WireBytes(reply).ToString());
+            Assert.Single(all,e=>e.GetProperty("type").GetString()=="face-recognised");
         }
         else
         {
@@ -471,9 +472,88 @@ public sealed class McpResultSizeTests(ITestOutputHelper output)
 
         var expected = captured.Where(e => e.GetProperty("type").GetString() == "face-recognised").ToArray();
         var recognitions = all.Where(e => e.GetProperty("type").GetString() == "face-recognised").ToArray();
-        Assert.Equal(full ? 71 : 1, recognitions.Length);
-        Assert.Equal((full ? expected : expected[..1]).Select(e => e.GetProperty("payload").GetRawText()),
+        Assert.Single(recognitions);
+        Assert.Equal(expected[..1].Select(e => e.GetProperty("payload").GetRawText()),
             recognitions.Select(e => e.GetProperty("payload").GetRawText()));
+    }
+
+    [Fact]
+    public async Task GoHomeDetailGroupsHundredsOfSightingsByObjectAndPreservesReaction()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,engineOptions:new CozmoEngineOptions
+        {
+            ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",C2=CozmoC2Settings.McpDefaults
+        });
+        f.Rig.Robot.SetEnableFreeplayActivity(false);f.Motors();
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        await using var client=new Client(bridge);await client.Initialize();
+        int call=await client.Send("tools/call",new {name="go-home",arguments=new {detail=true}});
+        Assert.Contains(f.Rig.Log,l=>l.Contains("looking around in place with head down"));
+        var reaction=JsonSerializer.SerializeToElement(new {oldTrigger=22,newTrigger=4,behavior="ReactToCliff",detail="preserve me"});
+        var landmarks=Enumerable.Range(0,25).Select(i=>new {x=i*1.25,y=i*2.5}).ToArray();
+        long before=bridge.CurrentEventCursor();
+        for(int i=0;i<400;i++)
+        {
+            Append(bridge,"face-seen",JsonSerializer.SerializeToElement(new {faceId=i%2+1,timestamp=i,landmarks}),(uint)i);
+            Append(bridge,"charger-seen",JsonSerializer.SerializeToElement(new {objectId=42,timestamp=i,landmarks}),(uint)i);
+            if(i==200)Append(bridge,"reaction-changed",reaction,200);
+        }
+        var runner=f.Robot.ActionList.GetCurrentAction()!;
+        Assert.NotNull(runner);f.Robot.ActionList.Cancel(runner.Tag);f.Rig.Tick();
+        var reply=await client.Receive(call);var during=Data(reply).GetProperty("during");
+        Assert.True(WireBytes(reply)<20000,WireBytes(reply).ToString());
+        Assert.False(during.GetProperty("budgetExceeded").GetBoolean());
+        var groups=during.GetProperty("sightings").EnumerateArray().ToArray();
+        Assert.Equal(3,groups.Length);
+        var faces=groups.Where(g=>g.GetProperty("type").GetString()=="face-seen").OrderBy(g=>g.GetProperty("faceId").GetInt32()).ToArray();
+        Assert.Equal(new[]{1,2},faces.Select(g=>g.GetProperty("faceId").GetInt32()));
+        Assert.All(faces,g=>Assert.Equal(200,g.GetProperty("count").GetInt32()));
+        var charger=Assert.Single(groups,g=>g.GetProperty("type").GetString()=="charger-seen");
+        Assert.Equal(42u,charger.GetProperty("objectId").GetUInt32());
+        Assert.Equal(400,charger.GetProperty("count").GetInt32());
+        Assert.Equal(0u,charger.GetProperty("firstRobotTimestamp").GetUInt32());
+        Assert.Equal(399u,charger.GetProperty("lastRobotTimestamp").GetUInt32());
+        Assert.Equal(399,charger.GetProperty("lastPayload").GetProperty("timestamp").GetInt32());
+        var kept=Assert.Single(during.GetProperty("events").EnumerateArray(),e=>e.GetProperty("type").GetString()=="reaction-changed");
+        Assert.Equal(reaction.GetRawText(),kept.GetProperty("payload").GetRawText());
+        var raw=await bridge.ReadEventPageAsync(before,0,1024,new[]{"face-seen","charger-seen"},null,true);
+        Assert.Equal(800,raw.GetProperty("events").GetArrayLength());
+    }
+
+    [Fact]
+    public void DetailedBudgetCountsOmittedRawSightingsAndKeepsLateFailuresAndSafety()
+    {
+        using var rig=new M4ControlTests.Rig();using var bridge=new CozmoBridge(rig.Robot);
+        for(int i=0;i<80;i++)for(int repeat=0;repeat<2;repeat++)
+            Append(bridge,"cube-seen",JsonSerializer.SerializeToElement(new {objectId=i,landmarks=new string('x',900)}));
+        var cliff=JsonSerializer.SerializeToElement(new {sensors=3,timestamp=123});
+        var failure=JsonSerializer.SerializeToElement(new {completion=new {tag=17,result=0x03000013u}});
+        Append(bridge,"cliff-detected",cliff);Append(bridge,"action-completed",failure);
+        var action=new JsonObject();AttachDuring.Invoke(bridge,[action,0L,true,17u]);
+        var data=JsonSerializer.SerializeToElement(action);var during=data.GetProperty("during");
+        int omitted=during.GetProperty("omittedCount").GetInt32();Assert.True(omitted>0);
+        Assert.Equal(160,omitted+during.GetProperty("sightings").EnumerateArray().Sum(g=>g.GetProperty("count").GetInt32()));
+        Assert.False(during.GetProperty("budgetExceeded").GetBoolean());
+        var events=during.GetProperty("events").EnumerateArray().ToArray();
+        Assert.Equal(new[]{cliff.GetRawText(),failure.GetRawText()},events.Select(e=>e.GetProperty("payload").GetRawText()));
+        Assert.Equal(0L,during.GetProperty("continuation").GetProperty("since").GetInt64());
+        Assert.Equal(162L,during.GetProperty("continuation").GetProperty("through").GetInt64());
+        Assert.True(WireBytes(JsonSerializer.SerializeToElement(ToolResult.Invoke(null,[data,false])))<20000);
+    }
+
+    [Fact]
+    public void DetailedBudgetExplicitlyReportsMandatoryOverflowWithoutLosingEvidence()
+    {
+        using var rig=new M4ControlTests.Rig();using var bridge=new CozmoBridge(rig.Robot);
+        var failures=Enumerable.Range(0,30).Select(i=>JsonSerializer.SerializeToElement(new
+        {completion=new {tag=i,result=0x03000013u},detail=new string('x',400)})).ToArray();
+        foreach(var failure in failures)Append(bridge,"action-completed",failure);
+        Append(bridge,"face-seen",JsonSerializer.SerializeToElement(new {faceId=7}));
+        var action=new JsonObject();AttachDuring.Invoke(bridge,[action,0L,true,null]);
+        var during=JsonSerializer.SerializeToElement(action).GetProperty("during");
+        Assert.True(during.GetProperty("budgetExceeded").GetBoolean());
+        Assert.Equal(1,during.GetProperty("omittedCount").GetInt32());
+        Assert.Equal(failures.Select(f=>f.GetRawText()),during.GetProperty("events").EnumerateArray().Select(e=>e.GetProperty("payload").GetRawText()));
     }
 
     [Theory]

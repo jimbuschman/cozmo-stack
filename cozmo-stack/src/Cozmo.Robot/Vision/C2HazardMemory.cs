@@ -1,9 +1,9 @@
 namespace Cozmo.Robot.Vision;
 
 internal sealed record RememberedHazard(MemoryMapContentType Type, Vec2[] Polygon, uint? ObjectId,
-    uint Timestamp, DateTimeOffset SeenAt);
+    uint Timestamp, DateTimeOffset SeenAt, bool LowConfidence=false);
 internal sealed record MappedHazard(RoomOrigin Origin, [property: System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<MemoryMapContentType>))] MemoryMapContentType Type, uint? ObjectId,
-    Vec2[] LocalPolygon, Vec2[]? CurrentPolygon, long AgeMs);
+    Vec2[] LocalPolygon, Vec2[]? CurrentPolygon, long AgeMs, bool LowConfidence=false);
 
 internal sealed partial class C2RoomMap
 {
@@ -45,11 +45,19 @@ internal sealed partial class C2RoomMap
         if (added) owner.Engine.EmitStackLog($"{CozmoC2Settings.ObstacleMemoryName}: retained {data.Type} in origin {origin}");
     }
 
+    // Hint confidence is metadata, never a relaxation of an actual obstacle or cliff.
+    internal void MarkHazardsBeforeHint(EngineRobot owner)
+    {
+        lock(_gate)
+            foreach(var layer in _layers.Where(p=>p.Key.Epoch==owner.C2MapOwnerEpoch).Select(p=>p.Value))
+                for(int i=0;i<layer.Hazards.Count;i++)layer.Hazards[i]=layer.Hazards[i] with {LowConfidence=true};
+    }
+
     private static bool SameFootprint(Vec2[] left, Vec2[] right) =>
         left.Length == right.Length && left.All(a => right.Any(b => (a-b).LengthSq <= 100)) &&
         right.All(b => left.Any(a => (a-b).LengthSq <= 100));
 
-    internal MappedHazard[] Hazards(EngineRobot? owner)
+    internal MappedHazard[] Hazards(EngineRobot? owner,bool forPlanning=false)
     {
         if (owner is null || owner.Lifetime.Destroying) return [];
         var now = DateTimeOffset.UtcNow;
@@ -57,6 +65,16 @@ internal sealed partial class C2RoomMap
         Vec2? dock = owner.Engine.Options.C2.ChargerDock && owner.Engine.Options.C2.ChargerMemory &&
             owner.Engine.C2ChargerMemory.Get(owner) is { Anchored: true } charger && charger.OriginId == current.Id
             ? new(charger.XMm, charger.YMm) : null;
+        // Native lattice imports ObservableMapData type3 only (0x004FDF18..0x004FDF8C).
+        // Session 11 192550 reports repeated 11.6-hour-old ObstacleCharger ray blocks
+        // after fallback planning. A unique *fresh* current-origin charger replaces
+        // archived charger footprints for its scoped viewing approach only. The
+        // current native map and all other hazards (including cliffs) remain intact.
+        var live=owner.Engine.C2ChargerMemory.Get(owner);
+        bool supersedeArchivedCharger=forPlanning && owner.C2DockInFlight &&
+            owner.Engine.Options.C2.ChargerDock && owner.StoredState is { } state &&
+            live is { Anchored:true } &&
+            unchecked(state.Timestamp-live.LastObservedTimestamp)<=CozmoMotion.C2DockFreshnessMs;
         var result = new List<MappedHazard>();
         lock (_gate)
         {
@@ -74,8 +92,10 @@ internal sealed partial class C2RoomMap
                         return new Vec2(position.XMm, position.YMm);
                     }).ToArray() : null;
                     if (!KeepDockAreaHazard(h.Type, polygon, dock)) continue;
+                    if (supersedeArchivedCharger && h.Type==MemoryMapContentType.ObstacleCharger &&
+                        (source!=current || h.Timestamp!=live!.LastObservedTimestamp)) continue;
                     result.Add(new(source, h.Type, h.ObjectId, h.Polygon.ToArray(), polygon,
-                        Math.Max(0, (long)(now - h.SeenAt).TotalMilliseconds)));
+                        Math.Max(0, (long)(now - h.SeenAt).TotalMilliseconds),h.LowConfidence||(anchored&&path.Hint)));
                 }
             }
         }

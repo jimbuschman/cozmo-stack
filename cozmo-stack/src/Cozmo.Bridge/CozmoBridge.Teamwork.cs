@@ -12,6 +12,7 @@ public sealed partial class CozmoBridge
         var engine = Robot.Engine;
         EngineRobot owner;
         uint origin;
+        uint? hintAtAdmission;
         float body;
         float? head;
         CameraCalibration scaled;
@@ -27,7 +28,9 @@ public sealed partial class CozmoBridge
             if (image is null || !ReferenceEquals(image.Owner,engine.Robot) || image.Owner.Lifetime.Destroying)
                 return Refused("Unknown or expired imageId (60-second returned-image window). Read get_camera_image again.");
             owner=image.Owner;
-            origin=image.Origin;
+            origin=image.Origin;hintAtAdmission=owner.C2HintTimestamp;
+            if(hintAtAdmission is uint hint && unchecked((int)(image.Timestamp-hint))<=0)
+                return Refused("Exposure predates the explicit map hint. Read a fresh camera image.");
             if(owner.CurrentOriginId!=origin)
                 return Refused("Image pose origin changed. Read get_camera_image again.");
             if(image.Failure is not null || image.Calibration is null)
@@ -48,7 +51,7 @@ public sealed partial class CozmoBridge
             Task<CommandResult> move;
             using (engine.EnterSynchronousOwner())
             {
-                if (Volatile.Read(ref disposed) || !ReferenceEquals(owner, engine.Robot) || owner.Lifetime.Destroying || owner.CurrentOriginId != origin)
+                if (Volatile.Read(ref disposed) || !ReferenceEquals(owner, engine.Robot) || owner.Lifetime.Destroying || owner.CurrentOriginId != origin || owner.C2HintTimestamp!=hintAtAdmission)
                     return Refused("Bridge, owner or origin changed during turn.") with { Report = new { imageId = id, bodyRadians = body } };
                 move = FromAction(Robot.Motion.QueueAiHeadAngleAsync(tilt, token));
             }
@@ -58,7 +61,7 @@ public sealed partial class CozmoBridge
         using (engine.EnterSynchronousOwner())
         {
             if (result.EngineResult == 0 && ReferenceEquals(owner, engine.Robot) &&
-                !owner.Lifetime.Destroying && owner.CurrentOriginId == origin && owner.StoredState is { } state)
+                !owner.Lifetime.Destroying && owner.CurrentOriginId == origin && owner.C2HintTimestamp==hintAtAdmission && owner.StoredState is { } state)
             {
                 // Host diagnostic only: invert the native angular aim model at
                 // 0x0051879C using the measured final heading and head angle.
@@ -93,6 +96,7 @@ public sealed partial class CozmoBridge
         var engine = Robot.Engine;
         EngineRobot? owner;
         uint origin;
+        uint? hintAtAdmission;
         float cap=Math.Min(requestedDistance??ApproachMaximumDistanceMm,ApproachMaximumDistanceMm);
         float distance=cap;
         GroundEstimate? ground=null;
@@ -105,7 +109,7 @@ public sealed partial class CozmoBridge
             owner = engine.Robot;
             if (owner is null || owner.Lifetime.Destroying || !engine.IsReadyDelivered || engine.ConnectionState != 2)
                 return CommandResult.NotReady();
-            origin = owner.CurrentOriginId;
+            origin = owner.CurrentOriginId;hintAtAdmission=owner.C2HintTimestamp;
             if(stopShortMm.HasValue)
             {
                 if(y is not int py)return Refused("stopShortMm requires a floor pixel y");
@@ -130,7 +134,7 @@ public sealed partial class CozmoBridge
         {
             if (Volatile.Read(ref interruption) is { } reason) return reason;
             if (Volatile.Read(ref disposed)) return "bridge session ended";
-            if (!ReferenceEquals(owner, engine.Robot) || owner.Lifetime.Destroying || owner.CurrentOriginId != origin)
+            if (!ReferenceEquals(owner, engine.Robot) || owner.Lifetime.Destroying || owner.CurrentOriginId != origin || owner.C2HintTimestamp!=hintAtAdmission)
                 return "robot or map origin changed";
             if (Robot.Sensors.CliffDetectedByEvent || Robot.Sensors.CliffDetectedNow) return "cliff detected";
             if (!Robot.Sensors.CliffSensorEnabled) return "cliff protection disabled";

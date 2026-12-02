@@ -21,18 +21,19 @@ internal readonly record struct RoomPose(double XMm, double YMm, double HeadingR
 
 internal sealed record RoomLandmark(uint WorldObjectId, ObjectType Type, uint FactoryId, RoomPose Pose, uint Timestamp);
 internal sealed record RoomLayer(RoomOrigin Origin, bool Anchored, RoomPose? ToCurrent, DateTimeOffset? RejoinedAt,
-    RoomLandmark[] Landmarks);
+    RoomLandmark[] Landmarks,bool HintAnchored=false);
 
 // Our C2 overlay records accepted observations at 0x00621146..0x006211DC.
 // Never give an archived object a native action ID in the new origin.
 internal sealed partial class C2RoomMap
 {
-    private sealed record Join(RoomOrigin To, RoomPose Transform, DateTimeOffset At);
+    private sealed record Join(RoomOrigin To, RoomPose Transform, DateTimeOffset At,bool Hint=false);
     private sealed class Layer
     {
         internal Guid PersistentId { get; set; } = Guid.NewGuid();
         internal List<RememberedHazard> Hazards { get; } = new();
         internal Dictionary<uint, RoomLandmark> Objects { get; } = new();
+        internal Dictionary<string, RoomPlace> Places { get; } = new(StringComparer.OrdinalIgnoreCase);
         internal Dictionary<RoomOrigin, Join> Joins { get; } = new();
     }
 
@@ -71,14 +72,33 @@ internal sealed partial class C2RoomMap
             var connected = PathsTo(current);
             foreach (var (origin, other) in _layers)
             {
-                if (origin.Epoch != current.Epoch || connected.ContainsKey(origin)) continue;
+                if (origin.Epoch != current.Epoch || origin==current) continue;
+                // Existing measured routes stay untouched. A later accepted
+                // correspondence may replace only an inferred host-hint edge.
+                (RoomOrigin A,RoomOrigin B)? hintEdge=null;
+                if(connected.ContainsKey(origin))
+                {
+                    var node=origin;
+                    while(connected[node].Parent is { } parent)
+                    {
+                        if(_layers[node].Joins[parent].Hint){hintEdge=(node,parent);break;}
+                        node=parent;
+                    }
+                    if(hintEdge is null)continue;
+                }
                 var match = other.Objects.Values.FirstOrDefault(item => SameAnchor(item, sighting, origin.ArchiveId == Guid.Empty && origin.Epoch == current.Epoch));
                 if (match is null) continue;
+                if(hintEdge is { } oldHint)
+                {
+                    _layers[oldHint.A].Joins.Remove(oldHint.B);
+                    _layers[oldHint.B].Joins.Remove(oldHint.A);
+                }
                 Link(origin, current, sighting.Pose.Apply(match.Pose.Inverse()));
                 joined.Add(origin);
                 connected = PathsTo(current);
             }
         }
+        if(joined.Count>0)owner.C2ResetDriftFromLandmark();
         foreach (var old in joined)
             owner.Engine.EmitStackLog($"{CozmoC2Settings.MapReanchorName}: rejoined {old} to {current} using {sighting.Type} {sighting.WorldObjectId}");
     }
@@ -106,16 +126,16 @@ internal sealed partial class C2RoomMap
         owner.Engine.EmitStackLog($"{CozmoC2Settings.MapReanchorName}: native origin join {a} to {b}");
     }
 
-    private void Link(RoomOrigin from, RoomOrigin to, RoomPose transform, DateTimeOffset? joinedAt = null)
+    private void Link(RoomOrigin from, RoomOrigin to, RoomPose transform, DateTimeOffset? joinedAt = null,bool hint=false)
     {
         var at = joinedAt ?? DateTimeOffset.UtcNow;
-        GetLayer(from).Joins[to] = new(to, transform, at);
-        GetLayer(to).Joins[from] = new(from, transform.Inverse(), at);
+        GetLayer(from).Joins[to] = new(to, transform, at,hint);
+        GetLayer(to).Joins[from] = new(from, transform.Inverse(), at,hint);
     }
 
-    private Dictionary<RoomOrigin, (RoomPose Pose, DateTimeOffset? At, RoomOrigin? Parent)> PathsTo(RoomOrigin current)
+    private Dictionary<RoomOrigin, (RoomPose Pose, DateTimeOffset? At, RoomOrigin? Parent,bool Hint)> PathsTo(RoomOrigin current)
     {
-        var result = new Dictionary<RoomOrigin, (RoomPose Pose, DateTimeOffset? At, RoomOrigin? Parent)> { [current] = (default, null, null) };
+        var result = new Dictionary<RoomOrigin, (RoomPose Pose, DateTimeOffset? At, RoomOrigin? Parent,bool Hint)> { [current] = (default, null, null,false) };
         var queue = new Queue<RoomOrigin>();
         queue.Enqueue(current);
         while (queue.TryDequeue(out var key))
@@ -125,7 +145,7 @@ internal sealed partial class C2RoomMap
             {
                 var parent = result[key];
                 var at = parent.At > edge.At ? parent.At.Value : edge.At;
-                if (result.TryAdd(edge.To, (parent.Pose.Apply(edge.Transform.Inverse()), at, key))) queue.Enqueue(edge.To);
+                if (result.TryAdd(edge.To, (parent.Pose.Apply(edge.Transform.Inverse()), at, key,parent.Hint||edge.Hint))) queue.Enqueue(edge.To);
             }
         }
         return result;
@@ -141,7 +161,7 @@ internal sealed partial class C2RoomMap
             {
                 bool anchored = paths.TryGetValue(pair.Key, out var path);
                 return new RoomLayer(pair.Key, anchored, anchored ? path.Pose : null, path.At,
-                    pair.Value.Objects.Values.ToArray());
+                    pair.Value.Objects.Values.ToArray(),anchored&&path.Hint);
             }).ToArray();
         }
     }

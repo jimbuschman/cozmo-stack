@@ -442,6 +442,7 @@ public sealed class MountChargerAction
     /// position less the dock point's; and the lift test reads <c>Robot::GetLiftHeight</c> now.
     /// </summary>
     internal ObservableObject? C2Geometry { get; set; }
+    internal int C2SeatAttempts { get; set; }
     private (uint Origin, float Angle)? _c2BackupHeading;
 
     // C2 host policy, not the native BackupOntoChargerAction at 0x0054E7A8.
