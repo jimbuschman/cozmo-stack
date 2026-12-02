@@ -677,8 +677,6 @@ public sealed partial class CameraSettings
     }
     /// <summary>VisionComponent +0x32A: the colour flag (A24, 3a), 0 from the constructor (0x00650180).</summary>
     public bool ColorImagesEnabled { get; private set; }
-    // Host diagnostic only: retains the last accepted EnableColorImages (0x66) send across native resets.
-    public bool? LastSentColorImages { get; private set; }
     /// <summary>VisionComponent +0x48: 0 from the constructor (2a); set to 1 only by the NV calibration callback, on every path (1j, 2d).</summary>
     public bool VisionEnabled { get; private set; }
     /// <summary>The calibration the NV read installed (SetCameraCalibration, 1j), or null.</summary>
@@ -706,7 +704,7 @@ public sealed partial class CameraSettings
     public void EnableColorImages(bool enable)
     {
         ColorImagesEnabled = enable;
-        if (_send(new Protocol.EnableColorImages { Enable = enable })) LastSentColorImages = enable;
+        _send(new Protocol.EnableColorImages { Enable = enable });
     }
 
     // fidelity: M3-021

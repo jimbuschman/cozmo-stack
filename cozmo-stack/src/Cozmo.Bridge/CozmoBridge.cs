@@ -173,8 +173,8 @@ public sealed partial class CozmoBridge
             batteryVolts = raw?.BatteryVoltage,
             camera = new
             {
-                colorMode = Robot.CameraSettings.LastSentColorImages switch { true => "color", false => "grayscale", _ => "engine-default" },
-                irHeadlightOn = Robot.Lights.LastSentHeadlight,
+                colorMode = Robot.Engine.LastSentColorImages switch { true => "color", false => "grayscale", _ => "engine-default" },
+                irHeadlightOn = Robot.Engine.LastSentHeadlight,
                 source = "last accepted EnableColorImages / SetHeadlight send (not firmware confirmation)",
             },
             physical = ReadPhysicalState(raw),
