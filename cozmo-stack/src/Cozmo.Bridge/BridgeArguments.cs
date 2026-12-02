@@ -40,6 +40,19 @@ internal sealed record Argument(string Name, string Type, string Description, do
                         ["items"] = new JsonObject { ["type"] = "string", ["enum"] = JsonSerializer.SerializeToNode(Choices) },
                     }),
             };
+        if(Type=="marker-array")return new JsonObject
+        {
+            ["type"]="array",["description"]=Description,["minItems"]=1,["maxItems"]=6,["uniqueItems"]=true,
+            ["items"]=new JsonObject{["type"]="string",["enum"]=JsonSerializer.SerializeToNode(Choices)}
+        };
+        if(Type=="custom-sizes")
+        {
+            var fields=new JsonObject();
+            foreach(string field in new[]{"sizeMm","depthMm","widthMm","heightMm","markerWidthMm","markerHeightMm"})
+                fields[field]=new JsonObject{["type"]="number",["exclusiveMinimum"]=0,["maximum"]=1000};
+            return new JsonObject{["type"]="object",["description"]=Description,["properties"]=fields,
+                ["required"]=new JsonArray("markerWidthMm","markerHeightMm"),["additionalProperties"]=false};
+        }
         var schema = new JsonObject { ["type"] = Type == "rgb" ? "string" : Type, ["description"] = Description };
         if (Type == "rgb") schema["pattern"] = AllowEmpty ? "^(#?[0-9a-fA-F]{6})?$" : "^#?[0-9a-fA-F]{6}$";
         if (Minimum is { } min) schema["minimum"] = min;
@@ -66,6 +79,12 @@ internal sealed record Argument(string Name, string Type, string Description, do
             value.GetArrayLength() <= Choices!.Length && value.EnumerateArray().All(item =>
                 item.ValueKind == JsonValueKind.String && Choices.Contains(item.GetString(), StringComparer.Ordinal)) &&
             value.EnumerateArray().Select(item => item.GetString()).Distinct(StringComparer.Ordinal).Count() == value.GetArrayLength(),
+        "marker-array" => value.ValueKind==JsonValueKind.Array&&value.GetArrayLength() is >=1 and <=6&&
+            value.EnumerateArray().All(e=>e.ValueKind==JsonValueKind.String&&Choices!.Contains(e.GetString()))&&
+            value.EnumerateArray().Select(e=>e.GetString()).Distinct().Count()==value.GetArrayLength(),
+        "custom-sizes" => value.ValueKind==JsonValueKind.Object&&
+            value.EnumerateObject().All(e=>new[]{"sizeMm","depthMm","widthMm","heightMm","markerWidthMm","markerHeightMm"}.Contains(e.Name)&&
+                e.Value.ValueKind==JsonValueKind.Number&&e.Value.TryGetSingle(out float f)&&float.IsFinite(f)&&f>0&&f<=1000),
         "rgb" => value.ValueKind == JsonValueKind.String && value.GetString() is { } rgb &&
             (AllowEmpty && rgb.Length == 0 ||
              rgb.Length == 6 && rgb.All(char.IsAsciiHexDigit) ||

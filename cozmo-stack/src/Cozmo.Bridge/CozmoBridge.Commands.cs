@@ -109,6 +109,16 @@ public sealed partial class CozmoBridge : IDisposable
         new("go-to-pose", "Drive to x/y millimetres and a heading in radians in the current world origin. Success: native engineResult=0. Failure: nonzero engineResult, not-admitted or owner-retired; inspect why and during. Supply an established world-origin target.",
             [Number("xMm", "World x in millimetres."), Number("yMm", "World y in millimetres."), Angle],
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiGotoPoseAsync(a.Number("xMm"), a.Number("yMm"), a.Number("angleRadians"), ct))),
+        new("define-custom-object","Define a printed SDK marker box, cube or wall. Requires C2:custom-objects. Success: confirmed persisted definition; failure: disabled, marker conflict, invalid shape or dimensions, unavailable classifier or config write. Failure: inspect detail.",
+            [Text("label","Unique label.",64),Text("kind","Shape.",choices:["box","cube","wall"]),
+             new Argument("markers","marker-array","Use one SDK marker for cube/wall, or six in front, back, left, right, top, bottom order for a box.",Choices:CustomMarkerNames),
+             new Argument("sizes","custom-sizes","mm: sizeMm for cube; widthMm/heightMm for wall; depthMm/widthMm/heightMm for box; markerWidthMm and markerHeightMm always."),
+             Boolean("unique","One physical instance of this type.",true),Text("placeLabel","Optional place label linked to a unique marker object (requires C2:map-places).",64) with {Optional=true}],(b,a,ct)=>b.DefineCustomObject(a,ct)),
+        new("list-custom-objects","List saved custom definitions and remembered observations. Requires C2:custom-objects. Success: confirmed; Failure: disabled.",[Integer("offset","First sighting index.",0,int.MaxValue,0),Integer("limit","Maximum sightings per page.",1,16,16)],(b,a,ct)=>b.ListCustomObjects(a.Int("offset"),a.Int("limit"),ct)),
+        new("turn-to-object","Turn to a located engine objectId (cube, charger, custom). Requires C2:custom-objects. Success: native engineResult=0; Failure: refusal or nonzero result.",[WorldObjectId,Number("maximumTurnRadians","Maximum native turn angle.",MathF.PI)],
+            (b,a,ct)=>b.NavigateObject(a.UInt("objectId"),0,true,a.Number("maximumTurnRadians"),ct)),
+        new("go-to-object","Navigate toward a currently located objectId, stopping short of its centre and facing it; native path safety stays active. Requires C2:custom-objects. Success: native engineResult=0; Failure: refusal or nonzero result.",[WorldObjectId,Integer("stopShortMm","Minimum distance from object centre, default 100 mm.",0,500,100)],
+            (b,a,ct)=>b.NavigateObject(a.UInt("objectId"),a.Int("stopShortMm"),false,0,ct)),
         new("label-place", "Remember a named place at the current world pose, or at a calibrated floor pixel (imageId, x, y together). Same name within 100 mm confirms; beyond 150 mm moves an anchored place. Requires C2:map-places. Success: confirmed with the saved place. Failure: disabled, ambiguous, invalid point or unavailable pose; inspect detail.",
             [Text("name","Place name, up to 32 characters/64 UTF-8 bytes.",64),Text("note","Optional note, up to 240 UTF-8 bytes.",240,allowEmpty:true) with {Optional=true},
              Integer("imageId","Returned image ID for a floor point.",0,uint.MaxValue) with {Optional=true},Integer("x","Horizontal floor pixel.",0,319) with {Optional=true},Integer("y","Vertical floor pixel.",0,239) with {Optional=true}],
@@ -264,7 +274,7 @@ public sealed partial class CozmoBridge : IDisposable
                 }
             }
             var (result, admissionWait) = await operation.ConfigureAwait(false);
-            if (command is "roll" or "turn-to-cube" && result.OwnedCompletionTag is { } interactionTag)
+            if (command is "roll" or "turn-to-cube" or "turn-to-object" && result.OwnedCompletionTag is { } interactionTag)
                 await WaitForOwnedCompletion(startCursor, interactionTag).ConfigureAwait(false);
             var response = System.Text.Json.JsonSerializer.SerializeToNode(result, Json)!.AsObject();
             if (admissionWait is not null) response["admissionWait"] = JsonSerializer.SerializeToNode(admissionWait, Json);

@@ -14,7 +14,7 @@ public sealed partial class CozmoBridge
         uint? LocalizedToObjectId, uint PoseFrameId, uint? RobotTimestamp, double? AgeMs);
     internal sealed record MapReply(JsonElement Metadata, byte[]? Png);
     private sealed record MapObject(uint WorldObjectId, string Type, double XMm, double YMm, bool Charger, ChargerEstimate? ChargerEstimate,
-        C2ChargerEstimate? FusedCharger = null, bool MemoryOnly = false);
+        C2ChargerEstimate? FusedCharger = null, bool MemoryOnly = false,string? Label=null,double? WidthMm=null,double? DepthMm=null);
 
     // Caller holds the engine owner and world pose gates. Use the same current pose
     // supplier as Robot::GetRobotState 0x005180E2..0x00518160, including world yaw.
@@ -157,7 +157,7 @@ public sealed partial class CozmoBridge
                     var point = fused is not null ? new Vec3(fused.XMm,fused.YMm,0) : relative.Translation;
                     if (Math.Abs(point.X - pose.XMm) <= radiusMm && Math.Abs(point.Y - pose.YMm) <= radiusMm)
                         objects.Add(new(item.ObjectId, item.Type.ToString(), point.X, point.Y, isCharger,
-                            isCharger ? ReadChargerEstimate(item, relative, Robot.Engine.Robot!) : null,fused));
+                            isCharger ? ReadChargerEstimate(item, relative, Robot.Engine.Robot!) : null,fused,Label:item.CustomDefinition?.Label,WidthMm:item.CustomDefinition?.WidthMm,DepthMm:item.CustomDefinition?.DepthMm));
                 }
             }
             if (c2Image && Robot.Engine.Robot!.TryGetNativeOriginOwner(pose.OriginId, out var faceOrigin) && faceOrigin is not null)
@@ -185,6 +185,12 @@ public sealed partial class CozmoBridge
                 Math.Abs(remembered.XMm-pose.XMm)<=radiusMm && Math.Abs(remembered.YMm-pose.YMm)<=radiusMm)
                 objects.Add(new(remembered.WorldObjectId,ObjectType.Charger_Basic.ToString(),remembered.XMm,remembered.YMm,
                     true,null,remembered,MemoryOnly:true));
+            if(Robot.Engine.Options.C2.CustomObjects)
+                foreach(var seen in Robot.Engine.Robot!.C2CustomSightings)
+                    if(seen.OriginId==pose.OriginId&&!objects.Any(o=>o.WorldObjectId==seen.ObjectId)&&
+                        Math.Abs(seen.Pose.XMm-pose.XMm)<=radiusMm&&Math.Abs(seen.Pose.YMm-pose.YMm)<=radiusMm)
+                        objects.Add(new(seen.ObjectId,seen.Definition.Type.ToString(),seen.Pose.XMm,seen.Pose.YMm,false,null,
+                            MemoryOnly:true,Label:seen.Definition.Label,WidthMm:seen.Definition.WidthMm,DepthMm:seen.Definition.DepthMm));
             if (roomMaps is not null)
             {
                 foreach (var layer in roomMaps.Where(layer => layer.Anchored).OrderByDescending(layer => layer.Origin.Id == pose.OriginId))

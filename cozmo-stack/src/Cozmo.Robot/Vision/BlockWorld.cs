@@ -239,6 +239,7 @@ public sealed partial class ObservableObject
     internal static ObjectFamily FamilyOf(ObjectType type) =>
         CubeGeometry.IsCube(type) ? ObjectFamily.LightCube
         : type == ObjectType.Charger_Basic ? ObjectFamily.Charger
+        : CustomObjectDefinition.IsCustomType(type) ? ObjectFamily.CustomObject
         : MarkerlessObject.SizeByType(type) is not null ? ObjectFamily.MarkerlessObject
         : ObjectFamily.Unknown;
 
@@ -270,7 +271,7 @@ public sealed partial class ObservableObject
     public bool IsUnique => ObservableMapSlot5C == 1;
     /// <summary>Pose in the robot's world origin; meaningful while <see cref="PoseState"/> is not Unknown.</summary>
     private Pose3d _pose=Pose3d.Identity;
-    private bool HasEmbeddedBlockMarkerPose => CubeGeometry.IsCube(Type) || Type == ObjectType.Block_LIGHTCUBE_GHOST;
+    private bool HasEmbeddedBlockMarkerPose => CubeGeometry.IsCube(Type) || Type == ObjectType.Block_LIGHTCUBE_GHOST || CustomObjectDefinition.IsCustomType(Type);
     private Pose3d? _publicPose;
     private string? _publicPoseSourceName;
     internal Pose3d NativePose=>_pose;
@@ -288,7 +289,7 @@ public sealed partial class ObservableObject
         get
         {
             if(NativeCarryingTree){using var flat=_pose.GetWithRespectToRoot();return Pose3d.FromFlatRotation(flat.Quaternion,flat.Translation);}
-            if(Type!=ObjectType.Charger_Basic && !CubeGeometry.IsCube(Type))return _pose;
+            if(Type!=ObjectType.Charger_Basic && !HasEmbeddedBlockMarkerPose)return _pose;
             // Preserve the API's stable value between writes without lending out the native mutable node.
             // Stack machinery, no engine counterpart (POSE-SNAPSHOT-FLAG-CACHE-1): the C# legacy frame flag is part of the cache key too.
             var snapshot=_publicPose;
@@ -312,7 +313,7 @@ public sealed partial class ObservableObject
                 NativeCarryingTree=_pose.Node?.Parent is { Parent: not null };
             }
             else _pose=value;
-            foreach(var marker in Markers)if(Type==ObjectType.Charger_Basic || CubeGeometry.IsCube(Type))marker.PoseOnObject.SetParent(_pose);
+            foreach(var marker in Markers)if(Type==ObjectType.Charger_Basic || HasEmbeddedBlockMarkerPose)marker.PoseOnObject.SetParent(_pose);
         }
     }
     public PoseState PoseState { get; internal set; } = PoseState.Unknown;
@@ -448,7 +449,7 @@ public sealed partial class ObservableObject
     /// Existing type/marker definitions remain the constructor input; full per-type geometry remains separately owned.
     /// </summary>
     // fidelity: M11-013
-    public ObservableObject Clone() => new(Type, Type == ObjectType.Charger_Basic || CubeGeometry.IsCube(Type)
+    public ObservableObject Clone() => CustomDefinition is {} custom?FromCustomDefinition(custom):new(Type, Type == ObjectType.Charger_Basic || CubeGeometry.IsCube(Type)
         ? CubeGeometry.MarkersFor(Type) : Markers); // fresh definitions, never observation timestamps or connection IDs
 
     /// <summary>
@@ -2133,8 +2134,34 @@ public sealed partial class BlockWorld
         var candidates = new List<(ObjectType Type, KnownMarker Known, ObservedMarker Seen, Pose3d World, double Rms)>();
         foreach (var seen in markers)
         {
-            if (CubeGeometry.LookupMarker(seen.Code) is not { } lk) continue;
-            var (type, known) = lk;
+            var lk=CubeGeometry.LookupMarker(seen.Code);
+            if(lk is null)
+            {
+                var owner=NativeSnapshotOwner?.Invoke();
+                if(owner is null||!owner.Engine.Options.C2.CustomObjects||owner.Lifetime.Destroying)continue;
+                var definition=owner.C2CustomObjectDefinitions.FirstOrDefault(d=>d.Markers.Contains(seen.Code));
+                if(definition is null)continue;
+                // Repeated cube/wall patterns have ambiguous physical orientation.
+                // For C2 observations choose the most upright pose; break ties
+                // with the existing pose (if any), not an invented distinct identity.
+                var solved=definition.MakeMarkers().Where(m=>m.Code==seen.Code).Select(m=>
+                    (Known:m,Solve:PoseEstimation.Solve(camera,m.CornersOnObject(),seen.Corners)))
+                    .Where(x=>x.Solve is not null&&x.Solve.RmsReprojectionPx<=MaxReprojectionRmsPx).ToArray();
+                if(solved.Length==0)continue;
+                var previous=FindLocatedMatchingObjects(new BlockWorldFilter{AllowedTypes={definition.Type}}).FirstOrDefault();
+                var ranked=solved.Select(x=>
+                {
+                    var world=CreateObservedCameraChild(camera,x.Solve!.ObjectInCamera);
+                    using var root=world.GetWithRespectToRoot();
+                    return (x.Known,x.Solve,World:world,Upright:Math.Round((root.Rotation*new Vec3(0,0,1)).Z,3),
+                        Turn:previous is null?0:root.Rotation.AngularDistance(previous.Pose.Rotation));
+                }).OrderByDescending(x=>x.Upright).ThenBy(x=>x.Turn).ToArray();
+                var selected=ranked[0];
+                foreach(var other in ranked.Skip(1))other.World.Dispose();
+                candidates.Add((definition.Type,selected.Known,seen,selected.World,selected.Solve!.RmsReprojectionPx));
+                continue;
+            }
+            var (type, known) = lk.Value;
             var res = PoseEstimation.Solve(camera, known.CornersOnObject(), seen.Corners);
             if (res is null) { EmitPublicLog($"marker {seen.Code}: pose solve failed"); continue; }
             // fidelity: M11-100 (no engine counterpart: ComputePossiblePoses 0x008769F0 has no residual test)
@@ -2162,7 +2189,9 @@ public sealed partial class BlockWorld
                     if (joint is not null && joint.RmsReprojectionPx <= MaxReprojectionRmsPx * 2) { pose = CreateObservedCameraChild(camera,joint.ObjectInCamera); rms = joint.RmsReprojectionPx; }
                 }
                 var seenMarkers = cluster.Select(c => c.Seen).ToList();
-                var instance = new ObservableObject(group.Key, CubeGeometry.MarkersFor(group.Key)) { OriginId = CurrentOriginId,PoseWorld=this };
+                var customDefinition=NativeSnapshotOwner?.Invoke()?.C2CustomObjectDefinitions.FirstOrDefault(d=>d.Type==group.Key);
+                var instance=customDefinition is {} custom?ObservableObject.FromCustomDefinition(custom):new ObservableObject(group.Key,CubeGeometry.MarkersFor(group.Key));
+                instance.OriginId=CurrentOriginId;instance.PoseWorld=this;
                 instance.InitializeNativeMarkerTimes();
                 // 625540/44 -> 4DF628: preserve all camera/history ancestors until this source root-conversion boundary.
                 var prepared=PrepareObservedCluster(pose);
@@ -2281,11 +2310,13 @@ public sealed partial class BlockWorld
             var observation = new ObjectObservation(located, timestamp, located.LastObservedMarkers, prevPose, prevState, before is null, located.LastReprojectionRmsPx);
             EmitPublicLog($"{(before is null ? "new" : "seen")} {located} via {string.Join(",", located.LastObservedMarkers)} rms={located.LastReprojectionRmsPx:F2}px");
             observations.Add(observation);
+            if(c2Owner is {} customOwner && located.CustomDefinition is not null)
+                customOwner.C2ObserveCustom(located);
             if(!(located.IsActive&&located.Family==(ObjectFamily)2&&!CubeGeometry.IsCube(located.Type)))
             {
                 var prefix=new NativeObservedObject(located.LastObservedTimestamp,(uint)located.Family,(uint)located.Type,located.ObjectId);
                 // 0x006211DC calls the common broadcast. The charger's family skips only the top-marker path at 0x0061FF30.
-                if (nativeObjectReport is not null && (CubeGeometry.IsCube(located.Type) || located.Type == ObjectType.Charger_Basic))
+                if (nativeObjectReport is not null && (CubeGeometry.IsCube(located.Type) || located.Type == ObjectType.Charger_Basic || located.CustomDefinition is not null))
                     nativeObjectReport(located, prefix);
                 else NativeObjectObserved?.Invoke(prefix);
             }
@@ -2433,10 +2464,10 @@ public sealed partial class BlockWorld
     /// A UNIQUE type: (a) the located objects of its family and type in the current origin, when there is exactly one, else (b) a
     /// pending instance a confirmer entry holds of that family and type, else (c) the first located object of that family and type in
     /// any other origin, else (d) the last connected object of that family and type, else none.
-    /// The legacy non-unique closest-match/fallback candidate below is UNREACHABLE IN SCOPE:
-    /// shipped non-unique observations here are SDK custom objects only (manager OV78 check).
-    /// Its predicate differs from the native callable 0x006280DA; native ignores angle on this route.
-    /// Retained for inspection, not as a recovered implementation or an in-scope fidelity claim.
+    /// The non-unique route is reachable for the C2 custom-object extension.
+    /// The custom branch uses half-size tolerance 0x004F03DA and ignores angle as
+    /// the native callable 0x006280DA / 0x008769A8 does. The old non-custom
+    /// candidate remains for offline callers only.
     /// </summary>
     // fidelity: M11-004
     public ObservableObject? FindObjectMatchForObservation(ObservableObject observed)
@@ -2452,8 +2483,8 @@ public sealed partial class BlockWorld
             if (other is not null) return other;
             return FindConnectedObjectHelper(FamilyTypeFilter(observed), null, false);      // (d) 0x0050669C
         }
-        // UNREACHABLE IN SCOPE: SDK custom-object route. Do not use this legacy candidate as source evidence.
-        var tol = ObjectMatchToleranceMm(observed.Type);
+        // C2 custom-object path uses the native custom tolerance; old non-custom candidate is unchanged.
+        var tol = observed.CustomDefinition?.MatchTolerance??ObjectMatchToleranceMm(observed.Type);
         var filter = new BlockWorldFilter();
         filter.AllowedTypes.Add(observed.Type);
         filter.IgnoreIds.Add(observed.ObjectId);                                            // 0x0061FAA6: the observed object's own ID
@@ -2464,7 +2495,11 @@ public sealed partial class BlockWorld
         {
             var delta = o.Pose.Translation - observed.Pose.Translation;
             double ang = o.Pose.Rotation.AngularDistance(observed.Pose.Rotation);
-            if (Math.Abs(delta.X) > capturedT.X || Math.Abs(delta.Y) > capturedT.Y || Math.Abs(delta.Z) > capturedT.Z || ang > capturedA) return false;
+            // Custom non-unique matching uses the half-size virtual tolerance
+            // (0x004F03DA) and native predicate 0x006280DA / IsSameAs 0x008769A8
+            // which ignores the angle parameter.
+            if (Math.Abs(delta.X) > capturedT.X || Math.Abs(delta.Y) > capturedT.Y || Math.Abs(delta.Z) > capturedT.Z ||
+                (observed.CustomDefinition is null&&ang>capturedA)) return false;
             capturedT = new Vec3(Math.Abs(delta.X), Math.Abs(delta.Y), Math.Abs(delta.Z));  // legacy candidate, unreachable in scope; not the native predicate
             capturedA = ang;                                                                 // legacy candidate, unreachable in scope; native never tests angle here
             return true;
@@ -2496,7 +2531,7 @@ public sealed partial class BlockWorld
         if (match is null) return false;
         var entry = EntryFor(match.ObjectId);
         if (entry is null || entry.Count < 2) return false;
-        return instance.Pose.IsSameAs(entry.Pose, ObjectMatchToleranceMm(instance.Type), ObjectMatchAngleRad, out _);
+        return instance.Pose.IsSameAs(entry.Pose, instance.CustomDefinition?.MatchTolerance??ObjectMatchToleranceMm(instance.Type), instance.CustomDefinition is null?ObjectMatchAngleRad:Math.PI, out _);
     }
 
     /// <summary>
@@ -2539,7 +2574,7 @@ public sealed partial class BlockWorld
         }
 
         var pose = observed.Pose;
-        if (observed.Pose.IsSameAs(entry.Pose, ObjectMatchToleranceMm(observed.Type), ObjectMatchAngleRad, out _))     // 0x005069FC
+        if (observed.Pose.IsSameAs(entry.Pose, observed.CustomDefinition?.MatchTolerance??ObjectMatchToleranceMm(observed.Type), observed.CustomDefinition is null?ObjectMatchAngleRad:Math.PI, out _))     // 0x005069FC
         {
             int oldCount = entry.Count;
             entry.Count = oldCount + 1;                                                                                  // 0x00506A04..0x00506A0C
@@ -3037,9 +3072,17 @@ public sealed partial class BlockWorld
     {
         using var frameMutation=EnterPoseMutation();
         var forgotten = new List<ObservableObject>();
-        if (!OnTreadsNow()) return forgotten;
-        if (robotMoving) return forgotten;
-        if (worldRotatingGate?.Invoke(timestamp) ?? rotatingTooFast) return forgotten;
+        if (!OnTreadsNow() || robotMoving)
+        {
+            NativeSnapshotOwner?.Invoke()?.C2CheckCustomVisibility(camera,timestamp,false,MinVisibleMarkerSizePx);
+            return forgotten;
+        }
+        if (worldRotatingGate?.Invoke(timestamp) ?? rotatingTooFast)
+        {
+            NativeSnapshotOwner?.Invoke()?.C2CheckCustomVisibility(camera,timestamp,false,MinVisibleMarkerSizePx);
+            return forgotten;
+        }
+        NativeSnapshotOwner?.Invoke()?.C2CheckCustomVisibility(camera,timestamp,true,MinVisibleMarkerSizePx);
         List<ObservableObject> current;
         lock (_gate) current = _located.Where(kv => kv.Key.Origin == CurrentOriginId).Select(kv => kv.Value).ToList();
         if (current.Count == 0) return forgotten;
@@ -3748,7 +3791,8 @@ public sealed partial class BlockWorld
             // Charger _ZTV 0x0101E0F0 + 0xD4, VTT entry 0x0101E244) hold vt+0x5C = 0x004E3883 (at 0x0101CE48 and 0x0101E220), `movs r0,#1`, so both
             // take the unique branch above. The world holds only cubes, the charger (CubeGeometry.LookupMarker, CreateActiveObjectByType) and
             // markerless objects (handled here); the remaining non-unique class is the SDK CustomObject, and SDK mode is not supported (AGENTS.md).
-            if (o.Family != ObjectFamily.MarkerlessObject || MarkerlessObject.SameDistanceTolerance(o.Type) is not { } tolerance)
+            var customTolerance=o.CustomDefinition?.MatchTolerance;
+            if ((customTolerance??MarkerlessObject.SameDistanceTolerance(o.Type)) is not { } tolerance)
                 throw new NotSupportedException("MISSING: M11-043 UpdateObjectOrigins vt+0x30 GetSameDistanceTolerance for a non-unique object that is not a MarkerlessObject: the inventory reads only MarkerlessObject's slot (0x00502B06)");
             counterpart = NativeClosestSpatialQuery.Find(this, o.NativePose, tolerance, f);
         }

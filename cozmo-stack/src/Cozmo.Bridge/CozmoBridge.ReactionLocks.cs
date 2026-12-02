@@ -27,7 +27,7 @@ public sealed partial class CozmoBridge
     private static bool IsQueuedAction(string name) => name is
         "head" or "lift" or "drive-straight" or "turn-in-place" or "turn-to-face" or "turn-to-cube" or
         "track-face" or "animation" or "say-text" or "pickup" or "put-down" or "roll" or "stack" or
-        "flip" or "wheelie" or "go-to-pose" or "mount-charger";
+        "flip" or "wheelie" or "go-to-pose" or "mount-charger" or "go-to-object" or "turn-to-object";
 
     private static BridgeCommand AddAdmissionWaitParameter(BridgeCommand command) => IsQueuedAction(command.Name)
         ? command with
@@ -123,7 +123,14 @@ public sealed partial class CozmoBridge
                 blockingReaction = budget > 0 && owner?.ActionList.ExternalActionsDisabled == true
                     ? owner.BehaviorManagerOwner?.CurrentReactionTrigger : null;
                 capture.BeforeAdmission();
-                pending = command.Execute(this, args, token);
+                // C2 only: passive custom-marker objects have no built
+                // manipulation contract; generic navigation is still allowed.
+                if(Robot.Engine.Options.C2.CustomObjects&&owner is not null&&
+                    command.Name is ("pickup" or "roll" or "stack" or "flip" or "wheelie")&&
+                    args.OptionalUInt("objectId") is uint id&&
+                    IsCustomSighting(owner,id))
+                    pending=Task.FromResult(Refused("Custom marker objects are navigation-only; manipulation is not supported"));
+                else pending = command.Execute(this, args, token);
                 capture.AfterAdmission();
                 if (budget > 0 && blockingReaction is null && owner?.ActionList.ExternalActionsDisabled == true)
                     blockingReaction = owner.BehaviorManagerOwner?.CurrentReactionTrigger;

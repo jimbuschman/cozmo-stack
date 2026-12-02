@@ -87,11 +87,12 @@ public sealed partial class CozmoBridge
 
         foreach (var item in objects)
         {
-            double half = Math.Max(3, (item.Charger ? 40 : 22) * scale);
-            uint color = item.Charger ? C2ChargerColor : C2CubeColor;
+            double half = Math.Max(3, (item.Label is not null ? Math.Max(item.WidthMm??44,item.DepthMm??44)/2 : item.Charger ? 40 : 22) * scale);
+            uint color = item.Label is not null?0xD49EFF:item.Charger ? C2ChargerColor : C2CubeColor;
             double x = PX(item.XMm), y = PY(item.YMm);
             if (item.MemoryOnly) canvas.Outline([(x - half, y - half), (x + half, y - half), (x + half, y + half), (x - half, y + half)], color, 1, C2MapSize, width: 2);
             else canvas.FillRect((int)Math.Round(x - half), (int)Math.Round(y - half), (int)Math.Round(x + half), (int)Math.Round(y + half), color, 1, 0, 0, C2MapSize - 1, C2MapSize - 1);
+            if(item.Label is {} customLabel)canvas.Text(customLabel.ToUpperInvariant(),(int)x+4,(int)y+4,color,C2MapSize);
         }
 
         foreach (var face in faces)

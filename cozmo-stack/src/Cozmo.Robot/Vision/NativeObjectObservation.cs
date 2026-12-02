@@ -30,7 +30,7 @@ internal static class NativeObjectObservation
             {
                 int coefficients=calibration?.DistortionCoefficients.Length ?? 0;
                 if(coefficients is > 0 and < 4) { SteppedBehavior.ReportMissing("M1-034/M11-038 short distortion vector at 0x0085E2AE: report skipped"); return false; }
-                (x,y,w,h)=Rectangle(obj.Type,relative,calibration);
+                (x,y,w,h)=Rectangle(obj.Type,relative,calibration,obj.CustomDefinition?.Corners);
             }
             else
             {
@@ -60,9 +60,9 @@ internal static class NativeObjectObservation
         return CozmoEngine.PublicationAngle(new EngineLocalizationPose(0,0,0,tq.W,tq.X,tq.Y,tq.Z,0));
     }
 
-    internal static (float X,float Y,float Width,float Height) Rectangle(ObjectType type, Pose3d relative, CameraCalibration? calibration)
+    internal static (float X,float Y,float Width,float Height) Rectangle(ObjectType type, Pose3d relative, CameraCalibration? calibration,Vec3[]? customCorners=null)
     {
-        var corners = type == ObjectType.Charger_Basic ? ChargerCorners : CubeCorners;
+        var corners = customCorners??(type == ObjectType.Charger_Basic ? ChargerCorners : CubeCorners);
         // ProjectObject 0x0085E59E -> GetCorners 0x00876C30 -> ApplyTo(vector) 0x0065671C.
         var transformed = new List<Vec3>(corners.Length);
         relative.ApplyTo(corners, transformed);
