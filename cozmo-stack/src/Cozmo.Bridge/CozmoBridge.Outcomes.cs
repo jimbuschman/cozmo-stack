@@ -41,6 +41,7 @@ public sealed partial class CozmoBridge
     {
         contextSessionStart = lastCursor;
         narrationLastAction=null;
+        recoveryCandidate=null;
         foreach (var ticket in pendingIntents) ticket.Closed.TrySetResult(reason);
         foreach (var ticket in trackingIntents.Values) ticket.Closed.TrySetResult(reason);
         outcomeSession = Guid.NewGuid();
@@ -54,7 +55,7 @@ public sealed partial class CozmoBridge
 
     private WorldPose? OutcomePose(string command)
     {
-        if (command is not ("turn-in-place" or "go-to-pose" or "turn-toward-image-point")) return null;
+        if (command is not ("turn-in-place" or "go-to-pose" or "turn-toward-image-point" or "drive-straight" or "cross-obstacle")) return null;
         using var owner = Robot.Engine.EnterSynchronousOwner();
         using var poses = Robot.Vision.World.EnterPoseMutation();
         return ReadWorldPose();

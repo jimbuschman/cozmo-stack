@@ -310,6 +310,7 @@ public sealed partial class CozmoBridge : IDisposable
                 response["outcome"] = DescribeOutcome(intent, result, response, poseAfter: poseAfter);
                 if (!disposed) AttachDuring(response, startCursor, parsed.Text("duringDetail") == "full", result.OwnedCompletionTag);
                 var reply=JsonSerializer.SerializeToElement(response, Json);
+                RecordRecoveryCandidate(intent,result,reply,poseAfter);
                 RecordNarrationOutcome(intent.Session,intent.Owner,command,reply);
                 return reply;
             }
