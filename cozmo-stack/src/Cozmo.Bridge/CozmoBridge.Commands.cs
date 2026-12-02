@@ -270,7 +270,9 @@ public sealed partial class CozmoBridge : IDisposable
                     var closed = JsonSerializer.SerializeToNode(unknown, Json)!.AsObject();
                     closed["outcome"] = DescribeOutcome(intent, unknown, closed);
                     if (!disposed) AttachDuring(closed, startCursor, parsed.Text("duringDetail") == "full", null);
-                    return JsonSerializer.SerializeToElement(closed, Json);
+                    var reply=JsonSerializer.SerializeToElement(closed, Json);
+                    RecordNarrationOutcome(intent.Session,intent.Owner,command,reply);
+                    return reply;
                 }
             }
             var (result, admissionWait) = await operation.ConfigureAwait(false);
@@ -301,8 +303,10 @@ public sealed partial class CozmoBridge : IDisposable
             {
                 response["outcome"] = DescribeOutcome(intent, result, response, poseAfter: poseAfter);
                 if (!disposed) AttachDuring(response, startCursor, parsed.Text("duringDetail") == "full", result.OwnedCompletionTag);
+                var reply=JsonSerializer.SerializeToElement(response, Json);
+                RecordNarrationOutcome(intent.Session,intent.Owner,command,reply);
+                return reply;
             }
-            return JsonSerializer.SerializeToElement(response, Json);
         }
         catch (InvalidOperationException error) when (error.Message.StartsWith("MISSING:", StringComparison.Ordinal))
         {

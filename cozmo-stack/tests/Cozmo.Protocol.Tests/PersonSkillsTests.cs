@@ -64,6 +64,10 @@ public sealed class PersonSkillsTests
             var floor=await BridgeCommandTests.Invoke(bridge,"ground-distance",$"{{\"imageId\":{ids[0]},\"x\":160,\"y\":230}}");
             Assert.Equal("confirmed",floor.GetProperty("status").GetString());
         }
+        var narrated=Data(await client.Tool("get_context",new {narrate=true,detail=true}));
+        var action=narrated.GetProperty("narrationFacts").GetProperty("lastAction");
+        Assert.Equal("find-person",action.GetProperty("command").GetString());
+        Assert.Contains(expected?"completed":"failed: not-found",action.GetProperty("outcome").GetString()!);
     }
 
     [Theory]
