@@ -217,7 +217,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         {
             name = entry.GetProperty("name").GetString(),
             description = entry.GetProperty("description").GetString(),
-            inputSchema = WithDetail(entry.GetProperty("argumentsSchema")),
+            inputSchema = WithDetail(entry.GetProperty("argumentsSchema"), entry.GetProperty("name").GetString()),
         });
         return catalogue.Concat(
         [
@@ -228,10 +228,10 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
             Tool("get_state", "Read timestampUtc, connection (connected/ready/link), pose in the current world origin, batteryVolts, camera (last sent color mode and IR headlight), isCarrying/carriedObjectId, isOnCharger/isCharging, activity/highLevelActivity/behavior/reaction, reactionLocks, needs and knownFaces/knownCubes/knownChargers. Success: a latest-state snapshot; cozmo-guide defines fields and units. Failure: disconnected or not-ready flags and null/empty observations mean unavailable data; tool errors set isError. This read does not imply action success.", """{"type":"object","properties":{},"additionalProperties":false}"""),
             Tool("get_map", "Read the current engine memory map around the robot. Regions have native content types and bounds in world and robot-relative millimeters. Defaults to a 500 mm radius and 64 regions; nearest 16 hazard/object/landmark details, layer counts and omitted totals. Limit caps all variable detail lists, with a 16 KiB metadata budget. Success: a read-only map snapshot. Set render to include a world-aligned PNG with the robot and located objects; with C2:map-image it is 384 px and adds faces, remembered hazards, a scale bar, axes and faded panels for unanchored map layers, explained in image. Failure: available=false means the current pose or map is unavailable; invalid arguments set isError.",
                 """{"type":"object","properties":{"radiusMm":{"type":"number","minimum":50,"maximum":2000,"default":500},"limit":{"type":"integer","minimum":1,"maximum":128,"default":64},"render":{"type":"boolean","default":false}},"additionalProperties":false}"""),
-            Tool("get_camera_image", "See the latest received PNG. With annotate, select the latest vision-processed image and draw its own face/object boxes. If vision has yet to process an image, return the newest received image with visionProcessed=false. Success: PNG and metadata with imageId, latestReceivedImageId, colour/encoding, exposure-time headAngleRad, and liftInView with a pixel liftRegion when visible. A read uses the existing camera and vision settings. Failure: isError when no frame exists or decode fails.",
-                """{"type":"object","properties":{"annotate":{"type":"boolean","default":false}},"additionalProperties":false}"""),
+            Tool("get_camera_image", "See a verified still PNG by default (waitForStill true); waits up to two seconds and reports why if no frame qualifies. Set false for the latest received PNG. With annotate, select the latest vision-processed image and draw its own face/object boxes. If vision has yet to process an image, return the newest received image with visionProcessed=false. Success: PNG and metadata with imageId, latestReceivedImageId, colour/encoding, captureRobotTimestamp, ageMs, movingAtCapture, exposure-time headAngleRad, and liftInView with a pixel liftRegion when visible. A read uses the existing camera and vision settings. Failure: isError when no frame exists or decode fails.",
+                """{"type":"object","properties":{"annotate":{"type":"boolean","default":false},"waitForStill":{"type":"boolean","default":true}},"additionalProperties":false}"""),
             Tool("look-around", "Turn in place through 4 to 8 evenly spaced headings (default 6) using native turn completion, including the start direction. Take one newly exposed image per heading with imageId, measured world/relative heading, head angle and robot pose; optionally return to start heading (default true). Optional headRadians (low to scan the floor). Use to find a person by eye beyond native face detection, then approach-image-point or turn-toward-image-point using these IDs within 60 seconds. Success: completed with one PNG per heading and measured pose metadata. Failure: cliff, pickup, unexpected movement, reaction, owner/origin change or cancellation ends the scan with a reason and images so far.",
-                """{"type":"object","properties":{"headings":{"type":"integer","minimum":4,"maximum":8,"default":6},"headRadians":{"type":"number"},"returnToStart":{"type":"boolean","default":true}},"additionalProperties":false}"""),
+                """{"type":"object","properties":{"headings":{"type":"integer","minimum":4,"maximum":8,"default":6},"headRadians":{"type":"number"},"returnToStart":{"type":"boolean","default":true},"waitForStill":{"type":"boolean","default":true}},"additionalProperties":false}"""),
             Tool("read_events", "Read a page after since and reuse its cursor. types and excludeTypes filter event names; significantOnly waits for significant matches. limit counts matching events before compaction. Success: a page, with gap=true if older events were evicted. An empty page after waiting is a timeout. Failure: isError for invalid arguments or a cursor from another feed.",
                 """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0},"waitMs":{"type":"integer","minimum":0,"maximum":30000,"default":0},"significantOnly":{"type":"boolean","default":false},"types":{"type":"array","items":{"type":"string","minLength":1}},"excludeTypes":{"type":"array","items":{"type":"string","minLength":1}},"limit":{"type":"integer","minimum":1,"default":100},"detail":{"type":"string","enum":["compact","full"],"default":"compact"}},"additionalProperties":false}"""),
             Tool("list_animations", "Read loaded, triggers and clips without playing an animation. Success: the loaded catalogue; use case-sensitive trigger names with animation. Failure: loaded=false/empty lists mean the library is unavailable; invalid arguments or a read error set isError.", """{"type":"object","properties":{},"additionalProperties":false}"""),
@@ -243,7 +243,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         name, description, inputSchema = JsonSerializer.Deserialize<JsonElement>(schema),
     };
 
-    private static JsonElement WithDetail(JsonElement schema)
+    private static JsonElement WithDetail(JsonElement schema, string? command)
     {
         var node = JsonNode.Parse(schema.GetRawText())!.AsObject();
         node["properties"]!.AsObject()["detail"] = new JsonObject
@@ -251,7 +251,17 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
             ["type"] = "boolean",
             ["description"] = "Return the full tool report in quiet mode."
         };
+        if (command == "approach-image-point")
+            node["properties"]!["waitForStill"]!["default"] = true;
         return JsonSerializer.SerializeToElement(node, Json);
+    }
+
+    private static bool ReadStill(JsonElement args)
+    {
+        if (!args.TryGetProperty("waitForStill", out var flag)) return true;
+        if (flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new ArgumentException("waitForStill must be a boolean.");
+        return flag.GetBoolean();
     }
 
     private async Task<object> CallTool(JsonElement parameters, ReplyReceipt receipt, CancellationToken token)
@@ -288,8 +298,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                     result = bridge.GetContext(contextSince,contextLimit,AcknowledgedSnapshot());
                     break;
                 case "get_camera_image":
-                    if (args.EnumerateObject().Any(key => key.Name != "annotate"))
-                        throw new ArgumentException("get_camera_image accepts only 'annotate'.");
+                    if (args.EnumerateObject().Any(key => key.Name is not ("annotate" or "waitForStill")))
+                        throw new ArgumentException("get_camera_image accepts annotate and waitForStill.");
                     bool annotate = false;
                     if (args.TryGetProperty("annotate", out var flag))
                     {
@@ -297,7 +307,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                             throw new ArgumentException("'annotate' must be a boolean.");
                         annotate = flag.GetBoolean();
                     }
-                    var image = bridge.GetCameraImage(annotate);
+                    var image = await bridge.GetCameraImageAsync(annotate, ReadStill(args), token).ConfigureAwait(false);
                     return new
                     {
                         content = new object[] { new { type = "text", text = image.Metadata.GetRawText() },
@@ -306,7 +316,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                         isError = false,
                     };
                 case "look-around":
-                    if(args.EnumerateObject().Any(key=>key.Name is not ("headings" or "headRadians" or "returnToStart")))
+                    if(args.EnumerateObject().Any(key=>key.Name is not ("headings" or "headRadians" or "returnToStart" or "waitForStill")))
                         throw new ArgumentException("Unknown look-around argument.");
                     int headings=6;float? headRadians=null;bool returnToStart=true;
                     if(args.TryGetProperty("headings",out var count)&&(count.ValueKind!=JsonValueKind.Number || !count.TryGetInt32(out headings)||headings is <4 or >8))
@@ -322,7 +332,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                         if(back.ValueKind is not (JsonValueKind.True or JsonValueKind.False))throw new ArgumentException("returnToStart must be a boolean.");
                         returnToStart=back.GetBoolean();
                     }
-                    var scan=await bridge.LookAround(headings,headRadians,returnToStart,token).ConfigureAwait(false);
+                    var scan=await bridge.LookAround(headings,headRadians,returnToStart,token,ReadStill(args)).ConfigureAwait(false);
                     var images=new List<object>{new { type="text",text=scan.Metadata.GetRawText() }};
                     images.AddRange(scan.Images.Select(i=>(object)new { type="image",mimeType="image/png",data=Convert.ToBase64String(i.Png) }));
                     return new { content=images,structuredContent=scan.Metadata,isError=false };
@@ -411,6 +421,12 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                             args = JsonSerializer.SerializeToElement(cleaned, Json);
                         }
                     }
+                    if (tool == "approach-image-point")
+                    {
+                        var cleaned = JsonNode.Parse(args.GetRawText())!.AsObject();
+                        cleaned["waitForStill"] = ReadStill(args);
+                        args = JsonSerializer.SerializeToElement(cleaned, Json);
+                    }
                     compact = !normalVerbosity && !detailRequested && tool != "ground-distance" &&
                         !(args.TryGetProperty("duringDetail", out var duringMode) && duringMode.ValueKind == JsonValueKind.String && duringMode.GetString() == "full");
                     result = await bridge.ExecuteAsync(tool, args, receipt, token).ConfigureAwait(false);
@@ -465,7 +481,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         {
             // Keep small scalar result fields; full native/cache diagnostics remain available via detail.
             if (node["report"] is JsonObject report)
-                foreach (var key in report.Where(p => p.Value is JsonObject or JsonArray).Select(p => p.Key).ToArray())
+                foreach (var key in report.Where(p => p.Key != "freshImage" && p.Value is (JsonObject or JsonArray)).Select(p => p.Key).ToArray())
                     report.Remove(key);
         }
         return JsonSerializer.SerializeToElement(node, Json);
