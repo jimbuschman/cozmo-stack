@@ -234,6 +234,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                 """{"type":"object","properties":{"headings":{"type":"integer","minimum":4,"maximum":8,"default":6},"headRadians":{"type":"number"},"returnToStart":{"type":"boolean","default":true},"waitForStill":{"type":"boolean","default":true}},"additionalProperties":false}"""),
             Tool("find-person", "Look around at neutral head angle using the native scan; if a fresh matching native face is reported, turn toward it. Optional name selects only that recognized face. Success: completed and turned to the face. Failure: not-found returns image IDs and PNGs so you can select a visible floor pixel at the person's feet for approach-person; an interruption reports its reason and partial images. detail:true adds the native scan/turn and during evidence.",
                 """{"type":"object","properties":{"name":{"type":"string","minLength":1,"maxLength":255},"detail":{"type":"boolean","default":false}},"additionalProperties":false}"""),
+            Tool("unstick", "Recover only after a recent same-session drive stalled, twisted or had UnexpectedMovement. Backs up 40 mm slowly, lowers head and returns a fresh still PNG. Optionally retry crossing square-on with absolute headingRadians or imageId and x; distanceMm defaults to 60 and caps at 80. At most two attempts; cliff and pickup stay protected. Success: retreat and inspection, or requested crossing completed. Failure: no eligible drive failure, safety interruption, unavailable still frame, or retry limit; inspect reason and attempt results.",
+                """{"type":"object","properties":{"headingRadians":{"type":"number"},"imageId":{"type":"integer","minimum":0,"maximum":4294967295},"x":{"type":"integer","minimum":0,"maximum":319},"distanceMm":{"type":"number","minimum":1,"default":60},"detail":{"type":"boolean","default":false}},"additionalProperties":false}"""),
             Tool("read_events", "Read a page after since and reuse its cursor. types and excludeTypes filter event names; significantOnly waits for significant matches. limit counts matching events before compaction. Success: a page, with gap=true if older events were evicted. An empty page after waiting is a timeout. Failure: isError for invalid arguments or a cursor from another feed.",
                 """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0},"waitMs":{"type":"integer","minimum":0,"maximum":30000,"default":0},"significantOnly":{"type":"boolean","default":false},"types":{"type":"array","items":{"type":"string","minLength":1}},"excludeTypes":{"type":"array","items":{"type":"string","minLength":1}},"limit":{"type":"integer","minimum":1,"default":100},"detail":{"type":"string","enum":["compact","full"],"default":"compact"}},"additionalProperties":false}"""),
             Tool("list_animations", "Read loaded, triggers and clips without playing an animation. Success: the loaded catalogue; use case-sensitive trigger names with animation. Failure: loaded=false/empty lists mean the library is unavailable; invalid arguments or a read error set isError.", """{"type":"object","properties":{},"additionalProperties":false}"""),
@@ -374,6 +376,43 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                     var personContent=new List<object>{new {type="text",text=personDetail?person.Metadata.GetRawText():person.Metadata.GetProperty("summary").GetString()}};
                     personContent.AddRange(person.Images.Select(i=>(object)new {type="image",mimeType="image/png",data=Convert.ToBase64String(i.Png)}));
                     return new {content=personContent,structuredContent=person.Metadata,isError=person.IsError};
+                case "unstick":
+                    if(args.EnumerateObject().Any(key=>key.Name is not ("headingRadians" or "imageId" or "x" or "distanceMm" or "detail")))
+                        throw new ArgumentException("Unknown unstick argument.");
+                    float? unstickHeading=null;uint? unstickImage=null;int? unstickX=null;float unstickDistance=60;bool unstickDetail=normalVerbosity;
+                    if(args.TryGetProperty("headingRadians",out var h))
+                    {
+                        if(h.ValueKind!=JsonValueKind.Number||!h.TryGetSingle(out var headingValue)||!float.IsFinite(headingValue))
+                            throw new ArgumentException("headingRadians must be finite.");
+                        unstickHeading=headingValue;
+                    }
+                    if(args.TryGetProperty("imageId",out var imageField))
+                    {
+                        if(imageField.ValueKind!=JsonValueKind.Number||!imageField.TryGetUInt32(out var imageValue))
+                            throw new ArgumentException("imageId must be an unsigned integer.");
+                        unstickImage=imageValue;
+                    }
+                    if(args.TryGetProperty("x",out var xField))
+                    {
+                        if(xField.ValueKind!=JsonValueKind.Number||!xField.TryGetInt32(out var xValue)||xValue is <0 or >319)
+                            throw new ArgumentException("x must be an integer from 0 to 319.");
+                        unstickX=xValue;
+                    }
+                    if(args.TryGetProperty("distanceMm",out var d)&&(d.ValueKind!=JsonValueKind.Number||
+                        !d.TryGetSingle(out unstickDistance)||!float.IsFinite(unstickDistance)||unstickDistance<1))
+                        throw new ArgumentException("distanceMm must be finite and positive.");
+                    if(args.TryGetProperty("detail",out var unstickDetailField))
+                    {
+                        if(unstickDetailField.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                            throw new ArgumentException("detail must be a boolean.");
+                        unstickDetail|=unstickDetailField.GetBoolean();
+                    }
+                    var unstickScope=bridge.BeginNarratedSkill();
+                    var unstick=await bridge.Unstick(unstickHeading,unstickImage,unstickX,unstickDistance,unstickDetail,token).ConfigureAwait(false);
+                    bridge.RecordNarratedSkill(unstickScope,"unstick",unstick.Metadata);
+                    var unstickContent=new List<object>{new {type="text",text=unstickDetail?unstick.Metadata.GetRawText():unstick.Metadata.GetProperty("summary").GetString()}};
+                    unstickContent.AddRange(unstick.Images.Select(i=>(object)new {type="image",mimeType="image/png",data=Convert.ToBase64String(i.Png)}));
+                    return new {content=unstickContent,structuredContent=unstick.Metadata,isError=unstick.IsError};
                 case "get_map":
                     if (args.EnumerateObject().Any(key => key.Name is not ("radiusMm" or "limit" or "render")))
                         throw new ArgumentException("Unknown get_map argument.");
