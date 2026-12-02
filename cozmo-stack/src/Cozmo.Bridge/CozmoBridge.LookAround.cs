@@ -18,7 +18,7 @@ public sealed partial class CozmoBridge
     // (0x00545D50, 0x0054642C); image time/pose follows 0x0051879C.
     // Hold the normal command/Selection bracket across the scan, not any
     // reaction lock. Every cliff/pickup/unexpected movement remains live.
-    internal async Task<LookAroundReply> LookAround(int headings,float? headRadians,bool returnToStart,CancellationToken token,bool waitForStill=false)
+    internal async Task<LookAroundReply> LookAround(int headings,float? headRadians,bool returnToStart,CancellationToken token,bool waitForStill=false,Func<EngineRobot,bool>? stopAfterHeading=null)
     {
         ThrowIfDisposed();
         if(headings is <4 or >8)throw new ArgumentException("headings must be 4 through 8");
@@ -31,7 +31,7 @@ public sealed partial class CozmoBridge
         IDisposable? activity=null;
         var images=new List<ScanImage>(headings);
         uint? lastResult=null;
-        bool returned=false,admitted=false;
+        bool returned=false,admitted=false,goalReached=false;
         string? interruption=null;
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(token);
         void Halt(string reason) { if(Interlocked.CompareExchange(ref interruption,reason,null) is null)stop.Cancel(); }
@@ -76,6 +76,7 @@ public sealed partial class CozmoBridge
             var metadata=JsonSerializer.SerializeToElement(new { status=reason is null?"completed":images.Count>0||admitted?"interrupted":"not-admitted",
                 engineResult=lastResult, stopReason=reason, requestedHeadings=headings, capturedHeadings=images.Count,
                 startHeadingRad=start,originId=origin,returnToStartRequested=returnToStart,returnedToStart=returned,
+                goalReached=stopAfterHeading is null?(bool?)null:goalReached,
                 images=images.Select((item,index)=>new { imageId=item.Image.Metadata.GetProperty("imageId").GetUInt32(),
                     robotTimestamp=item.Pose.Timestamp,captureRobotTimestamp=item.Pose.Timestamp,ageMs=ScanImageAge(item),movingAtCapture=item.Image.Metadata.GetProperty("movingAtCapture"),worldHeadingRad=item.Pose.Body,
                     relativeHeadingRad=Radians.Rescale((float)(item.Pose.Body-start)),requestedRelativeHeadingRad=item.RequestedHeading,
@@ -131,6 +132,14 @@ public sealed partial class CozmoBridge
                 var sample=await CaptureSettled(stamp,previous,relative).ConfigureAwait(false);
                 if(sample is null)return Finish(Block()??"no fresh stamped camera image after settle");
                 images.Add(sample);
+                if(stopAfterHeading is not null)
+                {
+                    using(engine.EnterSynchronousOwner())
+                    {
+                        if(Block() is { } stopped)return Finish(stopped);
+                        if(stopAfterHeading(owner!)){goalReached=true;return Finish(null);}
+                    }
+                }
             }
             if(returnToStart)
             {
