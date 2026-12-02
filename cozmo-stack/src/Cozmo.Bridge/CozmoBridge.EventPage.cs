@@ -60,7 +60,7 @@ public sealed partial class CozmoBridge
     private enum EventView { Full, Compact, Push }
 
     private BridgeEventPage CaptureEventPage(long since, int limit, HashSet<string>? include, HashSet<string>? exclude,
-        bool significantOnly = false, EventView view = EventView.Full)
+        bool significantOnly = false, EventView view = EventView.Full, IReadOnlySet<long>? suppress = null)
     {
         ThrowIfDisposed();
         if (since > lastCursor)
@@ -78,7 +78,7 @@ public sealed partial class CozmoBridge
                 EventView.Compact => entry.CompactSignificant,
                 _ => item.Significant,
             };
-            if ((!significantOnly || significant) &&
+            if (suppress?.Contains(item.Cursor) != true && (!significantOnly || significant) &&
                 (include is null || include.Contains(item.Type)) && exclude?.Contains(item.Type) != true)
             {
                 if (selected.Count == limit) break;

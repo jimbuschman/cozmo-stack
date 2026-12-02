@@ -78,6 +78,50 @@ public sealed class ColorCameraMcpTests
         Assert.False(f.Rig.Robot.Lights.HeadlightOn);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CameraStateAndReconnectRespectMcpSessionPolicy(bool mcp)
+    {
+        using var f = new Fixture(sourceNvEmpty: true);
+        var rig = f.Rig;
+        int mark = rig.Mark();
+        using var bridge = new CozmoBridge(rig.Robot, mcpCameraSession: mcp);
+        await using var client = new Client(bridge);
+        await client.Initialize();
+        if (mcp) Assert.True(Assert.Single(rig.SentSince(mark).OfType<EnableColorImages>()).Enable);
+        else Assert.Empty(rig.SentSince(mark).OfType<EnableColorImages>());
+        Assert.Equal(mcp ? "color" : "engine-default",
+            Data(await client.Tool("get_context", new { })).GetProperty("current").GetProperty("camera").GetProperty("colorMode").GetString());
+        await client.Tool("set_camera_color", new { enabled = false });
+        await client.Tool("set-headlight", new { enabled = true });
+        var camera = Data(await client.Tool("get_state", new { })).GetProperty("camera");
+        Assert.Equal("grayscale", camera.GetProperty("colorMode").GetString());
+        Assert.True(camera.GetProperty("irHeadlightOn").GetBoolean());
+        var original = rig.Engine.Robot;
+        rig.Port.TimedOut = true;
+        rig.Port.Raise(Cozmo.Transport.ReceiverMarker.OnDisconnected, M4ControlTests.Rig.RobotEp);
+        rig.Tick();
+        Assert.Equal("grayscale", Data(await client.Tool("get_state", new { })).GetProperty("camera").GetProperty("colorMode").GetString());
+        rig.Port.TimedOut = false;
+        mark = rig.Mark();
+        rig.ToSynced();
+        rig.State(origin: rig.Engine.Robot!.CurrentOriginId);
+        Assert.NotSame(original, rig.Engine.Robot);
+        if (mcp)
+        {
+            Assert.False(Assert.Single(rig.SentSince(mark).OfType<EnableColorImages>()).Enable);
+            Assert.True(Assert.Single(rig.SentSince(mark).OfType<SetHeadlight>()).Enable);
+            rig.State(origin: rig.Engine.Robot.CurrentOriginId);
+            Assert.Single(rig.SentSince(mark).OfType<EnableColorImages>());
+        }
+        else
+        {
+            Assert.Empty(rig.SentSince(mark).OfType<EnableColorImages>());
+            Assert.Empty(rig.SentSince(mark).OfType<SetHeadlight>());
+        }
+    }
+
     [Fact]
     public async Task RecordedColorScanReassemblesAsEncodingNineAndReturnsAColorPng()
     {

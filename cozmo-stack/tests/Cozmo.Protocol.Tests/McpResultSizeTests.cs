@@ -63,6 +63,87 @@ public sealed class McpResultSizeTests(ITestOutputHelper output)
         Assert.Equal(actual,owner.Engine.RoomMap.Hazards(owner).Length);
     }
 
+    [Theory]
+    [InlineData("mount-charger",false)]
+    [InlineData("go-home",false)]
+    [InlineData("go-home",true)]
+    public async Task PlannerFailureRepliesSummarizeThousandsOfMapCells(string tool,bool rememberedOnly)
+    {
+        using var f=new Fixture(sourceNvEmpty:true,engineOptions:new CozmoEngineOptions {
+            ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",C2=CozmoC2Settings.McpDefaults });
+        f.Rig.Robot.SetEnableFreeplayActivity(false);
+        f.Motors();
+        var owner=f.Robot;
+        uint origin=owner.CurrentOriginId,stamp=owner.StoredState!.Timestamp;
+        var root=owner.GetNativeOrigin(origin);
+        using var chargerPose=new Pose3d(Rotation3d.Identity,new Vec3(360,0,0),parent:root);
+        var charger=new ObservableObject(4,ObjectType.Charger_Basic,ChargerGeometry.Markers)
+            { OriginId=origin,PoseState=PoseState.Known,Pose=chargerPose,LastObservedTimestamp=stamp };
+        f.M.World.AddLocatedObject(charger);
+        owner.Engine.C2ChargerMemory.Observe(owner,charger,charger.ObjectId,owner.GetCheckedMainPose());
+        if(rememberedOnly)
+        {
+            var filter=new BlockWorldFilter();filter.AllowedIds.Add(charger.ObjectId);
+            f.M.World.DeleteLocatedObjects(filter);
+        }
+        var map=f.M.World.Maps.Current!;
+        for(int ix=-22;ix<23;ix++)for(int iy=-22;iy<23;iy++)
+        {
+            double x=ix*10+3,y=iy*10+3;
+            Vec2[] footprint=[new(x,y),new(x+4,y),new(x+4,y+4),new(x,y+4)];
+            map.InsertObject(footprint,(ix+iy)%2==0 ? new CliffMapData(new(1,0),stamp) :
+                new SourceMapData(MemoryMapContentType.ClearOfObstacle,stamp,stamp));
+        }
+        // Make the C2 hard start collision deterministic, independent of the
+        // stock planner's observable-obstacle import (0x004FD4B8).
+        owner.Engine.RoomMap.RememberHazard(owner,origin,[new(-80,-80),new(80,-80),new(80,80),new(-80,80)],
+            new CliffMapData(new(1,0),stamp));
+        int fullCells=map.Tree.CaptureCells(0,0,400).Cells.Length;
+        Assert.True(fullCells>1000,$"expected thousands of cells, got {fullCells}");
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var pending=BridgeCommandTests.Invoke(bridge,tool,tool=="mount-charger"?$"{{\"chargerId\":{charger.ObjectId}}}":"{}",cancel.Token);
+        for(int tick=0;tick<100&&!pending.IsCompleted;tick++)
+        {
+            f.Motors();
+            await Task.Delay(10);
+        }
+        var result=await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.InRange(Encoding.UTF8.GetByteCount(result.GetRawText()),1,16*1024);
+        object wire=ToolResult.Invoke(null,[result,true])!;
+        Assert.InRange(WireBytes(JsonSerializer.SerializeToElement(wire)),1,20_000);
+        var report=result.GetProperty("report");
+        uint failure=rememberedOnly ? result.GetProperty("engineResult").GetUInt32() : report.GetProperty("viewingEngineResult").GetUInt32();
+        Assert.Equal(0x03000013u,failure);
+        var context=report.GetProperty("plannerContext");
+        Assert.True(context.GetProperty("available").GetBoolean(),result.GetRawText());
+        Assert.InRange(Encoding.UTF8.GetByteCount(context.GetRawText()),1,CozmoBridge.PlannerContextByteLimit);
+        var points=context.GetProperty("points").EnumerateArray().ToArray();
+        Assert.Contains(points,p=>p.GetProperty("label").GetString()=="start");
+        Assert.Contains(points,p=>p.GetProperty("label").GetString()=="requested approach");
+        int shown=0,omitted=0;
+        foreach(var point in points)
+        {
+            var cells=point.GetProperty("nativeCells").EnumerateArray().ToArray();
+            var hazards=point.GetProperty("rememberedHazards").EnumerateArray().ToArray();
+            var counts=point.GetProperty("countsByType").EnumerateObject().Sum(v=>v.Value.GetInt32());
+            var hazardCounts=point.GetProperty("rememberedCountsByType").EnumerateObject().Sum(v=>v.Value.GetInt32());
+            int omittedCells=point.GetProperty("omitted").GetProperty("nativeCells").GetInt32();
+            int omittedHazards=point.GetProperty("omitted").GetProperty("rememberedHazards").GetInt32();
+            Assert.Equal(counts,cells.Length+omittedCells);
+            Assert.Equal(hazardCounts,hazards.Length+omittedHazards);
+            int blockers=point.GetProperty("countsByType").EnumerateObject().Concat(point.GetProperty("rememberedCountsByType").EnumerateObject())
+                .Where(v=>MemoryMapTypes.BlocksTheRobot(Enum.Parse<MemoryMapContentType>(v.Name))).Sum(v=>v.Value.GetInt32());
+            int selectedBlockers=cells.Concat(hazards).Count(c=>MemoryMapTypes.BlocksTheRobot(Enum.Parse<MemoryMapContentType>(c.GetProperty("type").GetString()!)));
+            Assert.Equal(Math.Min(blockers,cells.Length+hazards.Length),selectedBlockers);
+            shown+=cells.Length+hazards.Length;omitted+=omittedCells+omittedHazards;
+        }
+        Assert.InRange(shown,1,CozmoBridge.PlannerDetailLimit);
+        Assert.True(omitted>100);
+        Assert.Equal(fullCells,map.Tree.CaptureCells(0,0,400).Cells.Length);
+        output.WriteLine($"{tool} remembered-only={rememberedOnly}: {fullCells} cells, {shown} details, {omitted} omitted, {Encoding.UTF8.GetByteCount(result.GetRawText())} bytes");
+    }
+
     [Fact]
     public async Task ExploreLimitBoundsNewHazardsAndSightingsWithoutChangingMemory()
     {

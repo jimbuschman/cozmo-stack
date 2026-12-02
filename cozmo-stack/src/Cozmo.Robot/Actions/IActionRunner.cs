@@ -163,6 +163,8 @@ public abstract class ActionRunner : IActionRunner
     // Host-only attribution for the existing completion report. Never packed or used by the action.
     internal static readonly AsyncLocal<object?> CallerContext = new();
     internal object? HostCaller { get; set; }
+    internal static readonly AsyncLocal<object?> ReplyContext = new();
+    internal object? HostReply { get; set; }
     /// <summary>An optional log sink, wired by the owner (the engine log).</summary>
     public Action<string>? Log { get; set; }
     public SourceLogSink? SourceLog { get; set; }

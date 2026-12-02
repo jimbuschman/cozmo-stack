@@ -42,14 +42,18 @@ public sealed partial class CozmoBridge : IDisposable
     private static readonly BridgeCommand[] Commands =
     [
         new("turn-toward-image-point", "Centre a pixel from a returned camera image with a stamped pose, within 60 seconds and the same pose origin. Supply its imageId and x, and optionally y for head tilt. Success: engineResult=0, absolute target angles in radians and angular expectedPixel from the measured final pose (no depth/parallax estimate). Failure: read detail and get a fresh image before retrying.",
-            [Integer("imageId", "ID returned by get_camera_image.", 0, uint.MaxValue), Integer("x", "Horizontal pixel.", 0, 319),
+            [Integer("imageId", "ID returned by get_camera_image or look-around.", 0, uint.MaxValue), Integer("x", "Horizontal pixel.", 0, 319),
              Integer("y", "Vertical pixel. Omit to leave the head alone.", 0, 239) with { Optional = true }],
             (b, a, ct) => b.TurnToPixel(a.UInt("imageId"), a.Int("x"), a.OptionalInt("y"), ct)),
-        new("approach-image-point", "Use when a point in a returned image (within 60 seconds, same pose origin) identifies a currently clear short forward route. Not for an obstacle, cliff, or blocked route. Turn toward the point and drive at most 200 mm at 50 mm/s using the native action. Success: engineResult=0 with no stopReason; inspect freshImageId and look again with get_camera_image. Failure: nonzero engineResult, not-admitted, interrupted or stopReason (cliff, unexpected movement, off treads); do not retry blindly.",
-            [Integer("imageId", "ID returned by get_camera_image.", 0, uint.MaxValue), Integer("x", "Horizontal pixel.", 0, 319),
-             Integer("y", "Vertical pixel. Omit to leave head alone.", 0, 239) with { Optional = true },
-             Number("distanceMm", "Requested positive forward distance; capped at 200 mm.") with { Minimum = 1 }],
-            (b, a, ct) => b.ApproachPixel(a.UInt("imageId"), a.Int("x"), a.OptionalInt("y"), a.Number("distanceMm"), ct)),
+        new("ground-distance", "Estimate the flat-floor point under a pixel from a returned image ID (within 60 s, same origin), using its stamped calibrated camera pose. Success: distance and bearing from current robot, image-time distance/bearing, world point and one-pixel uncertainty. Failure: read detail for expired pose, above-horizon pixel or range beyond 500 mm. Not an obstacle or object-depth measurement.",
+            [Integer("imageId", "ID returned by get_camera_image or look-around.", 0, uint.MaxValue), Integer("x", "Horizontal pixel.",0,319), Integer("y", "Vertical pixel on the floor.",0,239)],
+            (b,a,ct)=>b.GroundDistance(a.UInt("imageId"),a.Int("x"),a.Int("y"),ct)),
+        new("approach-image-point", "Use a point on a visibly clear forward route in a returned image (within 60 seconds, same pose origin). Not for an obstacle or cliff. Supply positive distanceMm, or y and nonnegative stopShortMm to estimate the flat-floor point and turn toward it in world coordinates, stopping at that margin (optional distanceMm is an extra cap). Native turn and drive at most 200 mm at 50 mm/s; safety reactions stay enabled. Success: engineResult=0 with no stopReason, or confirmed already within margin. Inspect freshImageId. Failure: nonzero result, not-admitted, interrupted or stopReason; do not retry blindly.",
+            [Integer("imageId", "ID returned by get_camera_image or look-around.", 0, uint.MaxValue), Integer("x", "Horizontal pixel.", 0, 319),
+             Integer("y", "Vertical pixel; required for stopShortMm, otherwise optional head tilt.", 0, 239) with { Optional = true },
+             Number("distanceMm", "Requested positive forward distance, or optional extra cap with stopShortMm; capped at 200 mm.") with { Minimum = 1,Optional=true },
+             Number("stopShortMm", "Optional nonnegative margin before the estimated flat-floor point.") with { Minimum=0,Optional=true }],
+            (b, a, ct) => b.ApproachPixel(a.UInt("imageId"), a.Int("x"), a.OptionalInt("y"), a.OptionalNumber("distanceMm"),a.OptionalNumber("stopShortMm"), ct)),
         new("head", "Set the head angle in radians. Success: completed with engineResult=0. Failure: isError, a nonzero engineResult, not-admitted or owner-retired; read detail, why and during.", [Number("radians", "Head angle in radians.")],
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiHeadAngleAsync(a.Number("radians"), ct))),
         new("lift", "Set lift height in millimetres. Success: completed with engineResult=0. Failure: isError, a nonzero engineResult, not-admitted or owner-retired; read detail, why and during.", [Number("heightMm", "Lift height in millimetres.")],
@@ -83,9 +87,9 @@ public sealed partial class CozmoBridge : IDisposable
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiAnimationAsync(Enum.Parse<AnimationTrigger>(a.Text("trigger")),
                 a.UInt("loops"), a.Flag("useSafeLiftMotion"), a.Flag("ignoreBodyTrack"), a.Flag("ignoreHeadTrack"), a.Flag("ignoreLiftTrack"), ct))),
         new("say-text", "Say English text in Cozmo's voice and wait for the native action. Supply optional trigger and tracksToLock alongside text. Expressive triggers with authored speech include CodeLabWondering, NamedFaceInitialGreeting and AcknowledgeFaceNamed. Success: engineResult=0. Failure: inspect detail for an unknown trigger, unavailable audio or native failure. Completion alone does not establish what was heard.",
-            [Text("text", "English text to say."), Text("trigger", "Case-sensitive shipped AnimationTrigger name.") with { Optional = true },
-             Integer("tracksToLock", "Native track mask (head 1, lift 2, body 4) for the requested animation.", 0, 7, 0)],
-            (b, a, ct) => b.SayText(a.Text("text"), a.OptionalText("trigger"), a.Int("tracksToLock"), ct)),
+            [Text("text", "English text to say."), Text("trigger", "Optional case-sensitive shipped AnimationTrigger name; omit for automatic expression or plain speech.") with { Optional = true },
+             Integer("tracksToLock", "Optional integer 0 through 7, default 0: native track mask (head 1, lift 2, body 4) for the requested animation.", 0, 7, 0)],
+            (b, a, ct) => b.SayText(a.Text("text"), a.OptionalText("trigger"), a.Int("tracksToLock"), ct), PlainSchema: true),
         new("pickup", "Use when a cube is registered and reachable. Not for distant or unregistered cubes; steer closer first. Pick up a cube by world object ID, optionally driving to it. Success: native engineResult=0; check fresh isCarrying/carriedObjectId. Failure: nonzero engineResult, not-admitted or owner-retired; inspect why and during, including reaction interruptions.", [WorldObjectId, Boolean("driveToObject", "Drive to the cube before pickup.", true)],
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiPickupCubeAsync(a.UInt("objectId"), a.Flag("driveToObject"), ct))),
         new("set-carrying", "Declare an unmarked object on Cozmo's lift (C2:carry-guard). While on, animation lift tracks are held but direct lift commands and reactions remain available. It clears on robot pickup, put-down or an explicit off command. Success: submitted means the declaration and firmware animation mask were applied; check carryGuard in get_state/get_context. Failure: not-admitted if disabled, unavailable, or mask send failed.",
@@ -193,7 +197,10 @@ public sealed partial class CozmoBridge : IDisposable
     public JsonElement GetCommandCatalogue() => Catalogue;
 
     /// <summary>Invokes an existing Cozmo command and returns its result as JSON.</summary>
-    public async Task<JsonElement> ExecuteAsync(string command, JsonElement arguments, CancellationToken cancellationToken = default)
+    public Task<JsonElement> ExecuteAsync(string command, JsonElement arguments, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(command, arguments, null, cancellationToken);
+
+    internal async Task<JsonElement> ExecuteAsync(string command, JsonElement arguments, ReplyReceipt? receipt, CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
         if (command is null || !ByName.TryGetValue(command, out var entry))
@@ -211,6 +218,8 @@ public sealed partial class CozmoBridge : IDisposable
         long startCursor = intent.Cursor;
         object? previousCaller = ActionRunner.CallerContext.Value;
         ActionRunner.CallerContext.Value = eventCaller;
+        var previousReply = ActionRunner.ReplyContext.Value;
+        ActionRunner.ReplyContext.Value = receipt;
         try
         {
             using var capture = new ActionWhyCapture(this);
@@ -272,6 +281,7 @@ public sealed partial class CozmoBridge : IDisposable
             lock (eventGate) pendingIntents.Remove(intent);
             activeIntent.Value = null;
             ActionRunner.CallerContext.Value = previousCaller;
+            ActionRunner.ReplyContext.Value = previousReply;
         }
     }
 

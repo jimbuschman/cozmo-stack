@@ -2519,7 +2519,21 @@ public sealed partial class CozmoEngine : IDisposable
     /// (0x005134F4/0x0051356C). True when the message was handed to the transport. With no EngineRobot there is no
     /// Robot::SendMessage to run, so only the handler's send happens.
     /// </summary>
-    public bool SendMessage(RobotMessage m) => Robot is { } r ? r.SendChecked(m) : Handler.SendMessage(m);
+    public bool SendMessage(RobotMessage m)
+    {
+        bool sent = Robot is { } r ? r.SendChecked(m) : Handler.SendMessage(m);
+        if (sent)
+        {
+            // Host-only observation of accepted wire sends. Do not keep native component state alive:
+            // the per-robot VisionComponent and BodyLightComponent reset on removal as before.
+            if (m is EnableColorImages color) LastSentColorImages = color.Enable;
+            else if (m is SetHeadlight light) LastSentHeadlight = light.Enable;
+        }
+        return sent;
+    }
+
+    internal bool? LastSentColorImages { get; private set; }
+    internal bool? LastSentHeadlight { get; private set; }
 
     // fidelity: M3-047
     /// <summary>

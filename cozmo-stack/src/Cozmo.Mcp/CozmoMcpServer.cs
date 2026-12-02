@@ -13,6 +13,21 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
     private static readonly string[] Versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
     private readonly SemaphoreSlim outputGate = new(1);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> requests = new();
+    private volatile bool normalVerbosity;
+    private readonly object receiptGate = new();
+    private readonly SortedSet<long> acknowledged = [];
+    private void Acknowledge(long cursor)
+    {
+        lock (receiptGate)
+        {
+            acknowledged.Add(cursor);
+            while (acknowledged.Count > 8192) acknowledged.Remove(acknowledged.Min);
+        }
+    }
+    private IReadOnlySet<long>? AcknowledgedSnapshot()
+    {
+        lock (receiptGate) return normalVerbosity ? null : acknowledged.ToHashSet();
+    }
     private bool initialized;
     private bool ready;
     private readonly TaskCompletionSource<long> channelReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -109,6 +124,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
             try
             {
                 object result;
+                ReplyReceipt? receipt = null;
                 switch (name)
                 {
                     case "initialize":
@@ -137,7 +153,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                         result = new { tools = Tools() };
                         break;
                     case "tools/call" when ready:
-                        result = await CallTool(parameters, cancellation.Token).ConfigureAwait(false);
+                        receipt = new ReplyReceipt(Acknowledge);
+                        result = await CallTool(parameters, receipt, cancellation.Token).ConfigureAwait(false);
                         break;
                     case "resources/list" when ready:
                         ResourceListParameters(parameters);
@@ -164,6 +181,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                         throw new ProtocolException(-32601, $"Unknown method '{name}'.");
                 }
                 await Reply(output, id, result, null, null, CancellationToken.None).ConfigureAwait(false);
+                receipt?.Deliver();
             }
             catch (ProtocolException error)
             {
@@ -199,17 +217,21 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         {
             name = entry.GetProperty("name").GetString(),
             description = entry.GetProperty("description").GetString(),
-            inputSchema = entry.GetProperty("argumentsSchema"),
+            inputSchema = WithDetail(entry.GetProperty("argumentsSchema")),
         });
         return catalogue.Concat(
         [
+            Tool("set-verbosity", "Set the session reply mode (default quiet). Success: returns the selected mode; detail:true requests a full action reply regardless of mode. Failure: invalid mode sets isError.",
+                """{"type":"object","properties":{"verbosity":{"type":"string","enum":["quiet","normal"]}},"required":["verbosity"],"additionalProperties":false}"""),
             Tool("get_context", "Read the start-of-turn snapshot. Success: at most 8192 UTF-8 bytes of structured state, open actions, recent sightings and grouped significant events. Set limit for list sizes; omitted counts and cursor report remaining data. Resume with cursor. Failure: an invalid cursor sets isError; gap and truncated flag incomplete history.",
                 """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0},"limit":{"type":"integer","minimum":1,"maximum":128,"default":32}},"additionalProperties":false}"""),
-            Tool("get_state", "Read timestampUtc, connection (connected/ready/link), pose in the current world origin, batteryVolts, isCarrying/carriedObjectId, isOnCharger/isCharging, activity/highLevelActivity/behavior/reaction, reactionLocks, needs and knownFaces/knownCubes/knownChargers. Success: a latest-state snapshot; cozmo-guide defines fields and units. Failure: disconnected or not-ready flags and null/empty observations mean unavailable data; tool errors set isError. This read does not imply action success.", """{"type":"object","properties":{},"additionalProperties":false}"""),
+            Tool("get_state", "Read timestampUtc, connection (connected/ready/link), pose in the current world origin, batteryVolts, camera (last sent color mode and IR headlight), isCarrying/carriedObjectId, isOnCharger/isCharging, activity/highLevelActivity/behavior/reaction, reactionLocks, needs and knownFaces/knownCubes/knownChargers. Success: a latest-state snapshot; cozmo-guide defines fields and units. Failure: disconnected or not-ready flags and null/empty observations mean unavailable data; tool errors set isError. This read does not imply action success.", """{"type":"object","properties":{},"additionalProperties":false}"""),
             Tool("get_map", "Read the current engine memory map around the robot. Regions have native content types and bounds in world and robot-relative millimeters. Defaults to a 500 mm radius and 64 regions; nearest 16 hazard/object/landmark details, layer counts and omitted totals. Limit caps all variable detail lists, with a 16 KiB metadata budget. Success: a read-only map snapshot. Set render to include a world-aligned PNG with the robot and located objects; with C2:map-image it is 384 px and adds faces, remembered hazards, a scale bar, axes and faded panels for unanchored map layers, explained in image. Failure: available=false means the current pose or map is unavailable; invalid arguments set isError.",
                 """{"type":"object","properties":{"radiusMm":{"type":"number","minimum":50,"maximum":2000,"default":500},"limit":{"type":"integer","minimum":1,"maximum":128,"default":64},"render":{"type":"boolean","default":false}},"additionalProperties":false}"""),
             Tool("get_camera_image", "See the latest received PNG. With annotate, select the latest vision-processed image and draw its own face/object boxes. If vision has yet to process an image, return the newest received image with visionProcessed=false. Success: PNG and metadata with imageId, latestReceivedImageId, colour/encoding, exposure-time headAngleRad, and liftInView with a pixel liftRegion when visible. A read uses the existing camera and vision settings. Failure: isError when no frame exists or decode fails.",
                 """{"type":"object","properties":{"annotate":{"type":"boolean","default":false}},"additionalProperties":false}"""),
+            Tool("look-around", "Turn in place through 4 to 8 evenly spaced headings (default 6) using native turn completion, including the start direction. Take one newly exposed image per heading with imageId, measured world/relative heading, head angle and robot pose; optionally return to start heading (default true). Optional headRadians (low to scan the floor). Use to find a person by eye beyond native face detection, then approach-image-point or turn-toward-image-point using these IDs within 60 seconds. Success: completed with one PNG per heading and measured pose metadata. Failure: cliff, pickup, unexpected movement, reaction, owner/origin change or cancellation ends the scan with a reason and images so far.",
+                """{"type":"object","properties":{"headings":{"type":"integer","minimum":4,"maximum":8,"default":6},"headRadians":{"type":"number"},"returnToStart":{"type":"boolean","default":true}},"additionalProperties":false}"""),
             Tool("read_events", "Read a page after since and reuse its cursor. types and excludeTypes filter event names; significantOnly waits for significant matches. limit counts matching events before compaction. Success: a page, with gap=true if older events were evicted. An empty page after waiting is a timeout. Failure: isError for invalid arguments or a cursor from another feed.",
                 """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0},"waitMs":{"type":"integer","minimum":0,"maximum":30000,"default":0},"significantOnly":{"type":"boolean","default":false},"types":{"type":"array","items":{"type":"string","minLength":1}},"excludeTypes":{"type":"array","items":{"type":"string","minLength":1}},"limit":{"type":"integer","minimum":1,"default":100},"detail":{"type":"string","enum":["compact","full"],"default":"compact"}},"additionalProperties":false}"""),
             Tool("list_animations", "Read loaded, triggers and clips without playing an animation. Success: the loaded catalogue; use case-sensitive trigger names with animation. Failure: loaded=false/empty lists mean the library is unavailable; invalid arguments or a read error set isError.", """{"type":"object","properties":{},"additionalProperties":false}"""),
@@ -221,7 +243,18 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         name, description, inputSchema = JsonSerializer.Deserialize<JsonElement>(schema),
     };
 
-    private async Task<object> CallTool(JsonElement parameters, CancellationToken token)
+    private static JsonElement WithDetail(JsonElement schema)
+    {
+        var node = JsonNode.Parse(schema.GetRawText())!.AsObject();
+        node["properties"]!.AsObject()["detail"] = new JsonObject
+        {
+            ["type"] = "boolean",
+            ["description"] = "Return the full tool report in quiet mode."
+        };
+        return JsonSerializer.SerializeToElement(node, Json);
+    }
+
+    private async Task<object> CallTool(JsonElement parameters, ReplyReceipt receipt, CancellationToken token)
     {
         if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String)
             throw new ProtocolException(-32602, "tools/call requires a tool name.");
@@ -231,8 +264,17 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         try
         {
             JsonElement result;
+            bool compact = false;
             switch (tool)
             {
+                case "set-verbosity":
+                    if (args.EnumerateObject().Count() != 1 ||
+                        !args.TryGetProperty("verbosity", out var mode) || mode.ValueKind != JsonValueKind.String ||
+                        mode.GetString() is not ("quiet" or "normal"))
+                        throw new ArgumentException("verbosity must be quiet or normal.");
+                    normalVerbosity = mode.GetString() == "normal";
+                    result = JsonSerializer.SerializeToElement(new { verbosity = mode.GetString() });
+                    break;
                 case "get_context":
                     if (args.EnumerateObject().Any(key => key.Name is not ("since" or "limit"))) throw new ArgumentException("Unknown get_context argument.");
                     long contextSince = 0;
@@ -243,7 +285,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                     if(args.TryGetProperty("limit",out var contextSize) &&
                         (contextSize.ValueKind!=JsonValueKind.Number || !contextSize.TryGetInt32(out contextLimit) || contextLimit is <1 or >128))
                         throw new ArgumentException("limit must be an integer between 1 and 128.");
-                    result = bridge.GetContext(contextSince,contextLimit);
+                    result = bridge.GetContext(contextSince,contextLimit,AcknowledgedSnapshot());
                     break;
                 case "get_camera_image":
                     if (args.EnumerateObject().Any(key => key.Name != "annotate"))
@@ -263,6 +305,27 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                         structuredContent = image.Metadata,
                         isError = false,
                     };
+                case "look-around":
+                    if(args.EnumerateObject().Any(key=>key.Name is not ("headings" or "headRadians" or "returnToStart")))
+                        throw new ArgumentException("Unknown look-around argument.");
+                    int headings=6;float? headRadians=null;bool returnToStart=true;
+                    if(args.TryGetProperty("headings",out var count)&&(count.ValueKind!=JsonValueKind.Number || !count.TryGetInt32(out headings)||headings is <4 or >8))
+                        throw new ArgumentException("headings must be an integer between 4 and 8.");
+                    if(args.TryGetProperty("headRadians",out var tilt))
+                    {
+                        if(tilt.ValueKind!=JsonValueKind.Number||!tilt.TryGetSingle(out var radians)||!float.IsFinite(radians))
+                            throw new ArgumentException("headRadians must be a finite number.");
+                        headRadians=radians;
+                    }
+                    if(args.TryGetProperty("returnToStart",out var back))
+                    {
+                        if(back.ValueKind is not (JsonValueKind.True or JsonValueKind.False))throw new ArgumentException("returnToStart must be a boolean.");
+                        returnToStart=back.GetBoolean();
+                    }
+                    var scan=await bridge.LookAround(headings,headRadians,returnToStart,token).ConfigureAwait(false);
+                    var images=new List<object>{new { type="text",text=scan.Metadata.GetRawText() }};
+                    images.AddRange(scan.Images.Select(i=>(object)new { type="image",mimeType="image/png",data=Convert.ToBase64String(i.Png) }));
+                    return new { content=images,structuredContent=scan.Metadata,isError=false };
                 case "get_map":
                     if (args.EnumerateObject().Any(key => key.Name is not ("radiusMm" or "limit" or "render")))
                         throw new ArgumentException("Unknown get_map argument.");
@@ -333,7 +396,24 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                         EventTypes(args, "types"), EventTypes(args, "excludeTypes"), full, token, significantOnly).ConfigureAwait(false);
                     break;
                 default:
-                    result = await bridge.ExecuteAsync(tool, args, token).ConfigureAwait(false);
+                    bool detailRequested = false;
+                    if (args.TryGetProperty("detail", out var fullReport))
+                    {
+                        if (fullReport.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                            throw new ArgumentException("detail must be a boolean.");
+                        detailRequested = fullReport.GetBoolean();
+                        var cleaned = JsonNode.Parse(args.GetRawText())!.AsObject();
+                        cleaned.Remove("detail");
+                        args = JsonSerializer.SerializeToElement(cleaned, Json);
+                        if (detailRequested)
+                        {
+                            cleaned["duringDetail"] = "full";
+                            args = JsonSerializer.SerializeToElement(cleaned, Json);
+                        }
+                    }
+                    compact = !normalVerbosity && !detailRequested && tool != "ground-distance" &&
+                        !(args.TryGetProperty("duringDetail", out var duringMode) && duringMode.ValueKind == JsonValueKind.String && duringMode.GetString() == "full");
+                    result = await bridge.ExecuteAsync(tool, args, receipt, token).ConfigureAwait(false);
                     if (result.TryGetProperty("error", out var error) && error.GetProperty("code").GetString() == "unknown-command")
                         throw new ProtocolException(-32602, $"Unknown tool '{tool}'.");
                     break;
@@ -345,6 +425,10 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                 result.TryGetProperty("engineResult", out var code) && code.ValueKind == JsonValueKind.Number && code.GetUInt32() != 0 &&
                     !(tool is ("mount-charger" or "go-home") && status.GetString() == "confirmed" &&
                       result.GetProperty("outcome").GetProperty("physical").GetProperty("status").GetString() == "verified");
+            receipt.Eligible = !failed && result.TryGetProperty("status", out var terminal) &&
+                terminal.GetString() is ("completed" or "confirmed") &&
+                result.TryGetProperty("engineResult", out var native) && native.ValueKind == JsonValueKind.Number && native.GetUInt32() == 0;
+            if (compact) result = QuietReply(result, receipt, failed);
             return ToolResult(result, failed);
         }
         catch (ArgumentException error) { return ToolResult(JsonSerializer.SerializeToElement(new { error = error.Message }), true); }
@@ -353,6 +437,38 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
             diagnostic?.Invoke(error.ToString());
             return ToolResult(JsonSerializer.SerializeToElement(new { error = error.Message }), true);
         }
+    }
+
+    // Host presentation only: preserve failure reports and every non-routine event.
+    internal static JsonElement QuietReply(JsonElement result, ReplyReceipt receipt, bool failed)
+    {
+        var node = JsonNode.Parse(result.GetRawText())!.AsObject();
+        var status = node["status"]?.ToString() ?? (failed ? "failed" : "result");
+        var engine = node["engineResult"]?.ToString();
+        var reason = node["detail"]?.ToString() ?? (node["error"] is JsonObject error ? error["message"]?.ToString() ?? error.ToString() : node["error"]?.ToString());
+        var physical = node["outcome"]?["physical"]?["status"]?.ToString();
+        var summary = status + (physical is null ? "" : "; physical " + physical) +
+            (engine is null ? "" : "; engineResult " + engine) +
+            (reason is null ? "" : "; " + reason.Replace('\n', ' ').Replace('\r', ' '));
+        if (node["during"] is JsonObject during && during["events"] is JsonArray events)
+        {
+            var reactions = events.OfType<JsonObject>().Where(e => e["type"]?.ToString().Contains("reaction", StringComparison.OrdinalIgnoreCase) == true)
+                .Select(e => e["type"]!.ToString()).Distinct().ToArray();
+            if (reactions.Length > 0) summary += "; " + string.Join(", ", reactions);
+            if (receipt.Eligible)
+                for (int i = events.Count - 1; i >= 0; i--)
+                    if (events[i] is JsonObject e && e["cursor"] is JsonValue cursor &&
+                        cursor.TryGetValue<long>(out long id) && receipt.Contains(id)) events.RemoveAt(i);
+        }
+        node["summary"] = summary;
+        if (!failed && receipt.Eligible)
+        {
+            // Keep small scalar result fields; full native/cache diagnostics remain available via detail.
+            if (node["report"] is JsonObject report)
+                foreach (var key in report.Where(p => p.Value is JsonObject or JsonArray).Select(p => p.Key).ToArray())
+                    report.Remove(key);
+        }
+        return JsonSerializer.SerializeToElement(node, Json);
     }
 
     private static string[]? EventTypes(JsonElement args, string name)

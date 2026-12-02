@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using Cozmo.Protocol;
 using Cozmo.Robot.Manipulation;
 using Cozmo.Robot;
@@ -27,6 +29,21 @@ public sealed partial class CozmoBridge
     private static bool PlannerRefused(CommandResult result)=>result.EngineResult==0x03000013u ||
         result.Detail?.Contains("03000013",StringComparison.Ordinal)==true;
 
+    // LLM host response limits only. The native planner/map and every hazard
+    // remain unchanged; only the diagnostic view over 0x0068176E is bounded.
+    internal const int PlannerDetailLimit=16;
+    internal const int PlannerContextByteLimit=8*1024;
+    private const double PlannerContextRadius=100;
+    private sealed record PlannerCellDetail(MemoryMapContentType Type,double[] Bounds,uint? LastTimestamp,
+        long? AgeMs,uint? ObjectId,uint? Origin,bool Remembered);
+
+    private static double PlannerDistance(double[] bounds,double x,double y)
+    {
+        double dx=Math.Max(0,Math.Max(bounds[0]-x,x-bounds[2]));
+        double dy=Math.Max(0,Math.Max(bounds[1]-y,y-bounds[3]));
+        return dx*dx+dy*dy;
+    }
+
     private object PlannerContext(EngineRobot owner,RoomPose? goal)
     {
         using var read=Robot.Engine.EnterSynchronousOwner();
@@ -44,11 +61,48 @@ public sealed partial class CozmoBridge
         }
         var hazards=owner.Engine.RoomMap.Hazards(owner);
         uint? stamp=owner.StoredState?.Timestamp;
-        return new { available=true,origin=pose.OriginId, points=points.Select(point=>new {
-            point.label,point.x,point.y,
-            nativeCells=map.Tree.CaptureTimedCells(point.x,point.y,100).Select(c=>new { type=c.Type.ToString(),bounds=Bounds(c.Bounds),lastTimestamp=c.Last,ageMs=stamp.HasValue?(uint?)unchecked(stamp.Value-c.Last):null }).ToArray(),
-            rememberedHazards=hazards.Where(h=>h.CurrentPolygon is { } polygon && polygon.Any(v=>Math.Abs(v.X-point.x)<=100 && Math.Abs(v.Y-point.y)<=100)).ToArray()
-        }).ToArray() };
+        // Share a single 16-item budget across the start, requested goal and
+        // optional pre-dock point, so adding a diagnostic point cannot expand
+        // the reply unboundedly. Preserve complete local counts before selection.
+        var inputs=points.Select(point=>
+        {
+            var cells=map.Tree.CaptureTimedCells(point.x,point.y,PlannerContextRadius).Select(c=>
+                new PlannerCellDetail(c.Type,[c.Bounds.MinX,c.Bounds.MinY,c.Bounds.MaxX,c.Bounds.MaxY],c.Last,
+                    stamp.HasValue?(long?)unchecked(stamp.Value-c.Last):null,null,null,false)).ToArray();
+            var nearby=hazards.Where(h=>h.CurrentPolygon is { Length:>0 }).Select(h=>
+            {
+                var p=h.CurrentPolygon!;
+                // An AABB is diagnostic only: explicitly label it bounds, not
+                // an abbreviated footprint or the actual collision geometry.
+                return new PlannerCellDetail(h.Type,[p.Min(v=>v.X),p.Min(v=>v.Y),p.Max(v=>v.X),p.Max(v=>v.Y)],
+                    null,h.AgeMs,h.ObjectId,h.Origin.Id,true);
+            }).Where(h=>h.Bounds[0]<=point.x+PlannerContextRadius && h.Bounds[2]>=point.x-PlannerContextRadius &&
+                h.Bounds[1]<=point.y+PlannerContextRadius && h.Bounds[3]>=point.y-PlannerContextRadius).ToArray();
+            var sorted=cells.Concat(nearby).OrderByDescending(c=>MemoryMapTypes.BlocksTheRobot(c.Type))
+                .ThenBy(c=>PlannerDistance(c.Bounds,point.x,point.y)).ThenBy(c=>c.AgeMs??long.MaxValue)
+                .ThenBy(c=>c.Type).ThenBy(c=>c.Remembered).ToArray();
+            return new { point, sorted, nativeCount=cells.Length, rememberedCount=nearby.Length,
+                countsByType=cells.GroupBy(c=>c.Type).ToDictionary(g=>g.Key.ToString(),g=>g.Count()),
+                rememberedCountsByType=nearby.GroupBy(c=>c.Type).ToDictionary(g=>g.Key.ToString(),g=>g.Count()) };
+        }).ToArray();
+        for(int detail=PlannerDetailLimit;;detail/=2)
+        {
+            var summaries=inputs.Select((input,index)=>
+            {
+                int share=detail/points.Count+(index<detail%points.Count?1:0);
+                var selected=input.sorted.Take(share).ToArray();
+                var native=selected.Where(c=>!c.Remembered).Select(c=>new { type=c.Type.ToString(),c.Bounds,c.LastTimestamp,c.AgeMs }).ToArray();
+                var retained=selected.Where(c=>c.Remembered).Select(c=>new { type=c.Type.ToString(),c.Bounds,c.Origin,c.ObjectId,c.AgeMs }).ToArray();
+                return new { input.point.label,input.point.x,input.point.y,nativeCells=native,rememberedHazards=retained,
+                    input.countsByType,input.rememberedCountsByType,
+                    omitted=new { nativeCells=input.nativeCount-native.Length,rememberedHazards=input.rememberedCount-retained.Length } };
+            }).ToArray();
+            var context=JsonSerializer.SerializeToElement(new { available=true,origin=pose.OriginId,
+                detailLimit=detail,radiusMm=PlannerContextRadius,points=summaries },Json);
+            // Counts-only has a fixed maximum of three points and eleven
+            // enum keys per source, and therefore always fits this budget.
+            if(detail==0 || Encoding.UTF8.GetByteCount(context.GetRawText())<=PlannerContextByteLimit)return context;
+        }
     }
 
     private sealed record DockReport(uint? ViewingEngineResult, object? PlannerContext, uint? ContactTimestamp);

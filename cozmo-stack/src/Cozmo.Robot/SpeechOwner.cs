@@ -268,6 +268,7 @@ public sealed partial class CozmoRobot
                 return Task.FromResult(new AiSpeechActionResult(false, null, "Speech action was not admitted", !Current()));
             }
             action.HostCaller = ActionRunner.CallerContext.Value;
+            action.HostReply = ActionRunner.ReplyContext.Value;
             var task = AwaitSpeech(action, owner, cancellationToken, freeplay);
             freeplay = null;
             return task;

@@ -434,7 +434,7 @@ public sealed partial class CozmoMotion
 
     private async Task<AiPickupActionResult> QueueAiMountChargerNativeAsync(uint chargerId,
         Manipulation.PathMotionProfile? motionProfile, CancellationToken cancellationToken,
-        EngineRobot? expectedOwner = null, Vision.ObservableObject? c2Geometry = null)
+        EngineRobot? expectedOwner = null, Vision.ObservableObject? c2Geometry = null, bool c2CloseIn = false)
     {
         AiPickupActionResult Reject(string detail,bool retired=false)
         { c2Geometry?.DisposeC2ChargerGeometry(); return new(false,null,detail,retired); }
@@ -456,7 +456,7 @@ public sealed partial class CozmoMotion
             uint tag=AllocateAiTag();
             if(tag==0)return Reject("No external action tag is available");
             bool Current()=>!owner.Lifetime.Destroying && ReferenceEquals(engine.Robot,owner) && !runtime.IsRetired && ReferenceEquals(owner.NativeBehaviorRuntime,runtime);
-            action=new Manipulation.NativeDriveToMountChargerRunner(manipulation,owner,chargerId,Current,c2Geometry);
+            action=new Manipulation.NativeDriveToMountChargerRunner(manipulation,owner,chargerId,Current,c2Geometry,c2CloseIn);
             task=AdmitAiAction(action,owner,tag,cancellationToken,"Native charger mount ended",true,()=>Current() && AiOwnerReady(engine,owner), motionProfile);
         }
         var result=await task.ConfigureAwait(false);
@@ -784,6 +784,7 @@ public sealed partial class CozmoMotion
                 return Task.FromResult(new AiHeadActionResult(false, null, disabled ? "External actions are disabled by a reaction" : "Action admission failed", !Current()));
             }
             action.HostCaller = ActionRunner.CallerContext.Value;
+            action.HostReply = ActionRunner.ReplyContext.Value;
             admitted?.Invoke(action.Tag);
             var task = AwaitAiMove(action, completion, owner, cancellationToken, detail, freeplay);
             freeplay = null; // The terminal action owns the activity handoff from here.

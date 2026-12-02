@@ -87,18 +87,29 @@ public sealed partial class CozmoBridge
     internal const float ApproachMaximumDistanceMm = 200f;
     internal const float ApproachSpeedMmps = 50f;
 
-    private async Task<CommandResult> ApproachPixel(uint id, int x, int? y, float requestedDistance, CancellationToken token)
+    private async Task<CommandResult> ApproachPixel(uint id, int x, int? y, float? requestedDistance, float? stopShortMm, CancellationToken token)
     {
         var engine = Robot.Engine;
         EngineRobot? owner;
         uint origin;
-        float distance = Math.Min(requestedDistance, ApproachMaximumDistanceMm);
+        float cap=Math.Min(requestedDistance??ApproachMaximumDistanceMm,ApproachMaximumDistanceMm);
+        float distance=cap;
+        GroundEstimate? ground=null;
+        bool withinMargin=false;
+        float StopDistance(double range)=>Math.Min(cap,(float)Math.Max(0,range-(stopShortMm??0)));
         using (engine.EnterSynchronousOwner())
         {
             owner = engine.Robot;
             if (owner is null || owner.Lifetime.Destroying || !engine.IsReadyDelivered || engine.ConnectionState != 2)
                 return CommandResult.NotReady();
             origin = owner.CurrentOriginId;
+            if(stopShortMm.HasValue)
+            {
+                if(y is not int py)return Refused("stopShortMm requires a floor pixel y");
+                var resolved=ResolveGroundPixel(owner,id,x,py);
+                if(resolved.Estimate is not { } estimate)return Refused(resolved.Failure??"floor projection failed");
+                ground=estimate;distance=StopDistance(estimate.DistanceMm);
+            }
         }
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
         string? interruption = null;
@@ -137,7 +148,16 @@ public sealed partial class CozmoBridge
             using (engine.EnterSynchronousOwner())
             {
                 blocked = Block();
-                turning = blocked is null ? TurnToPixel(id, x, y, stop.Token) : null;
+                if(blocked is null && ground is not null && distance==0)
+                {
+                    withinMargin=true;return CommandResult.Confirmed(Report(null,null));
+                }
+                // In stop-short mode the point is in the stamped world origin;
+                // the robot may have moved since exposure. Aim the body at
+                // its actual world bearing, not the old image's optical angle.
+                turning = blocked is not null ? null : ground is null ? TurnToPixel(id,x,y,stop.Token) :
+                    FromAction(Robot.Motion.QueueAiTurnInPlaceAsync((float)ground.WorldHeadingRad,
+                        TurnInPlaceAction.DefaultMaxSpeed,TurnInPlaceAction.DefaultAccel,absolute:true,cancellationToken:stop.Token));
             }
             if (turning is null) return Refused(blocked!) with { Report = Report(blocked, null) };
             turn = await turning.ConfigureAwait(false);
@@ -145,6 +165,21 @@ public sealed partial class CozmoBridge
             using (engine.EnterSynchronousOwner())
             {
                 blocked = Block(); // observes the complete native D4 dispatch before admitting the next action
+                if(blocked is null && turn.EngineResult==0 && ground is not null)
+                {
+                    // A turn can shift MAIN or relocalize. Re-read the current
+                    // distance and bearing before the native straight action;
+                    // never drive if the ground target is outside the native
+                    // two-degree turn tolerance (0x00545D50) or range policy.
+                    var (range,bearing,_)=GroundFromCurrent(owner,ground.Projection.Point);
+                    if(!double.IsFinite(range)||range>GroundDistanceMaximumMm)blocked="floor target outside range after turn";
+                    else
+                    {
+                        distance=StopDistance(range);
+                        if(distance==0){withinMargin=true;return CommandResult.Confirmed(Report(null,null));}
+                        if(Math.Abs(bearing)>TurnInPlaceAction.MinToleranceRad)blocked="floor target bearing changed during turn";
+                    }
+                }
                 driving = turn.EngineResult == 0 && blocked is null
                     ? FromAction(Robot.Motion.QueueAiDriveStraightAsync(distance, ApproachSpeedMmps, false, stop.Token))
                     : null;
@@ -185,6 +220,7 @@ public sealed partial class CozmoBridge
         object Report(string? reason, uint? freshImageId) => new
         {
             imageId = id, requestedDistanceMm = requestedDistance, commandedDistanceMm = distance,
+            stopShortMm, withinStopShortMargin=withinMargin, groundEstimate=ground is null?null:GroundReport(ground),
             distanceCapMm = ApproachMaximumDistanceMm, speedMmps = ApproachSpeedMmps,
             turn = turn?.Report, turnEngineResult = turn?.EngineResult, driveEngineResult = drive?.EngineResult,
             stopReason = reason, freshImageId, freshImageAvailable = freshImageId.HasValue

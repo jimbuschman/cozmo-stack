@@ -12,7 +12,9 @@ public sealed partial class CozmoBridge
     private sealed record ContextEvent(string Type, string? Subject, string? Detail, int Count,
         DateTimeOffset FirstTimestampUtc, DateTimeOffset TimestampUtc, long FirstCursor, long Cursor);
 
-    public JsonElement GetContext(long since = 0,int limit=32)
+    public JsonElement GetContext(long since = 0,int limit=32) => GetContext(since, limit, null);
+
+    internal JsonElement GetContext(long since,int limit,IReadOnlySet<long>? suppress)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(since);
         if(limit is < 1 or > 128)throw new ArgumentOutOfRangeException(nameof(limit));
@@ -94,12 +96,12 @@ public sealed partial class CozmoBridge
             actions=actions.Take(Math.Min(8,limit)).ToArray();
             var recent = sightings.Values.GroupBy(s => s.Kind)
                 .SelectMany(group => group.OrderBy(s => s.AgeMs ?? double.MaxValue).Take(3)).Take(limit).ToArray();
-            int eventCount=CaptureEventPage(since,int.MaxValue,null,null,significantOnly:true).Events.Count;
+            int eventCount=CaptureEventPage(since,int.MaxValue,null,null,significantOnly:true, suppress: suppress).Events.Count;
             int eventLimit = Math.Min(32,limit);
             bool trimmed = false;
             while (true)
             {
-                var page = CaptureEventPage(since, eventLimit, null, null, significantOnly: true);
+                var page = CaptureEventPage(since, eventLimit, null, null, significantOnly: true, suppress: suppress);
                 var grouped = page.Events.GroupBy(e => (e.Type, Subject: Identify(e.Payload), Detail: EventDetail(e.Payload)))
                     .Select(g => new ContextEvent(g.Key.Type, g.Key.Subject, g.Key.Detail, g.Count(), g.First().TimestampUtc,
                         g.Last().TimestampUtc, g.First().Cursor, g.Last().Cursor)).ToArray();
@@ -110,7 +112,7 @@ public sealed partial class CozmoBridge
                     limit, omitted=new { outstanding=actionCount-actions.Length,sightings=sightings.Count-recent.Length,events=eventCount-page.Events.Count },
                     hasMoreEvents = page.Cursor < lastCursor, originId = origin,
                     current = new { timestampUtc = now, activity = state.GetProperty("activity"), behavior = state.GetProperty("behavior"),
-                        reaction = state.GetProperty("reaction"), needs = state.GetProperty("needs"), connection = state.GetProperty("connection"),
+                        reaction = state.GetProperty("reaction"), needs = state.GetProperty("needs"), connection = state.GetProperty("connection"), camera = state.GetProperty("camera"),
                         isCarrying = state.GetProperty("isCarrying"), carriedObjectId = state.GetProperty("carriedObjectId"), carryGuard = state.GetProperty("carryGuard") },
                     outstanding = actions, sightings = recent, events = grouped,
                 }, Json);

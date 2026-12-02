@@ -8,13 +8,14 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
 {
     internal NativeDriveToObjectRunner Drive { get; }
     internal MountChargerAction Mount { get; }
+    internal bool C2CloseIn { get; }
     internal TaskCompletionSource<(uint Result, bool OwnerRetired)>? AiNativeEnded;
     internal EngineRobot? AiOwner;
     internal string? HostUnavailable { get; private set; }
     internal ObservableObject? C2Geometry { get; private set; }
 
     internal NativeDriveToMountChargerRunner(ManipulationSystem m, EngineRobot owner, uint id, Func<bool> current,
-        ObservableObject? c2Geometry = null)
+        ObservableObject? c2Geometry = null, bool c2CloseIn = false)
         : base(() => m.Robot.Engine.Timer.SecondsF)
     {
         SourceLog = (level, channel, key, text) => m.Robot.Engine.EmitSourceLog(level, channel, key, text);
@@ -31,7 +32,9 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         // useManualSpeed), +0x81=false (handler literal zero).
         Mount = new(m, id, flag80: false, flag81: false) { C2Geometry = c2Geometry };
         // 0x0054E848 / 0x0054E88A: append both in order, both bools zero; no proxy.
-        AddAction(Drive, false, false);
+        C2CloseIn = c2Geometry is not null && c2CloseIn;
+        if (!C2CloseIn) AddAction(Drive, false, false);
+        else Drive.RetireNeverAdmittedTree(); // C2 uses the handler's MountCharger-only branch (0x0052A2D6).
         AddAction(new MountRunner(m, owner, Mount, Live), false, false);
     }
 

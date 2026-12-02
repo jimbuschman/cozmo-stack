@@ -3,6 +3,7 @@ namespace Cozmo.Robot;
 public sealed record ActionCompletionReport(uint Tag,int ActionType,uint Result,IReadOnlyList<uint> SubActionResults,uint NativeCompletionCache)
 {
     internal object? HostCaller { get; init; }
+    internal object? HostReply { get; init; }
     public string? AnimationName {get;init;}
     public byte? CompletionVariant {get;init;}
     public ObjectInteractionCompletion? ObjectInteraction {get;init;}
@@ -19,7 +20,7 @@ public sealed partial class CozmoEngine
             EmitStackLog($"{policyRecord} action completion tag {record.Tag}, type {record.ActionType}: zeroed four undefined object-interaction ID words (operator decision 2026-11-22).");
         var typed=new ActionCompletionReport(record.Tag,record.ActionType,record.Result,
             Array.AsReadOnly(record.SubActionResults.ToArray()),record.CompletionUnion)
-            {AnimationName=record.AnimationName,CompletionVariant=record.CompletionVariant,ObjectInteraction=record.ObjectInteraction,HostCaller=record.HostCaller,
+            {AnimationName=record.AnimationName,CompletionVariant=record.CompletionVariant,ObjectInteraction=record.ObjectInteraction,HostCaller=record.HostCaller,HostReply=record.HostReply,
                 TrackLockDetail=record.TrackLockDetail};
         if(record.ObjectInteraction is {IsPayloadDefined:false})
         {
