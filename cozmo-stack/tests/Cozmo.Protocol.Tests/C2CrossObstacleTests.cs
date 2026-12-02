@@ -69,7 +69,10 @@ public sealed class C2CrossObstacleTests
         var reply=await task.WaitAsync(TimeSpan.FromSeconds(5));var report=reply.GetProperty("report");
         Assert.Equal(outcome=="straight",report.GetProperty("success").GetBoolean());
         if(outcome is "twist" or "stall"){Assert.Contains(outcome=="twist"?"twisted":"stalled",report.GetProperty("reason").GetString());Assert.True(report.GetProperty("backedOff").GetBoolean());}
-        else Assert.Single(f.Rig.SentSince(mark).OfType<ExecutePath>());
+        else if(outcome=="straight")Assert.Single(f.Rig.SentSince(mark).OfType<ExecutePath>());
+        // A real native cliff reaction can queue its own backup (CliffPickupBehaviors.cs).
+        // Assert the crossing skill did not initiate a back-off rather than forbidding that native path.
+        else Assert.Equal(System.Text.Json.JsonValueKind.Null,report.GetProperty("reverseDistanceMm").ValueKind);
         Assert.DoesNotContain(manager.GetReactionLocks(),l=>l.Id.StartsWith(CozmoC2Settings.CrossObstacleName+":",StringComparison.Ordinal));
         if(outcome!="cliff")
         {
