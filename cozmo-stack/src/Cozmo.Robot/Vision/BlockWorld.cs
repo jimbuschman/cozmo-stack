@@ -2010,7 +2010,7 @@ public sealed partial class BlockWorld
             AddLiftOccluder(camera, pd);                                           // 0x00624FA4
             _didObjectsChange = false;                                             // 0x00624FAC
             var instances = CreateObjectsFromMarkers(markers, camera);             // 0x00624FC4 (always succeeds, 0x00625616)
-            uint status = AddAndUpdateObjects(instances, camera, ts, pd, observations,nativeObjectReport,nativeComputedPose,nativeCameraMovingAt);   // 0x0062505A
+            uint status = AddAndUpdateObjects(instances, camera, ts, pd, observations,nativeObjectReport,nativeComputedPose,nativeCameraMovingAt,markers);   // 0x0062505A
             if (status != 0)
             {
                 Source(EngineLogLevel.Error, null, "BlockWorld.UpdateObservedMarkers.AddAndUpdateFailed", "");
@@ -2220,7 +2220,7 @@ public sealed partial class BlockWorld
     /// its cross-origin branch (<c>Rejigger</c>, 0x00515854..0x005159B2) are built.
     /// </summary>
     // fidelity: M11-013, M11-004, M11-007, M11-044
-    private uint AddAndUpdateObjects(List<ObservableObject> instances, CameraModel camera, uint timestamp, VisionPoseData pd, List<ObjectObservation> observations, Action<ObservableObject,NativeObservedObject>? nativeObjectReport, Func<uint,Pose3d?>? nativeComputedPose, Func<uint,bool>? nativeCameraMovingAt)
+    private uint AddAndUpdateObjects(List<ObservableObject> instances, CameraModel camera, uint timestamp, VisionPoseData pd, List<ObjectObservation> observations, Action<ObservableObject,NativeObservedObject>? nativeObjectReport, Func<uint,Pose3d?>? nativeComputedPose, Func<uint,bool>? nativeCameraMovingAt,IReadOnlyList<ObservedMarker> observedMarkers)
     {
         var robotPos = (CurrentRobotPose?.Invoke() ?? pd.RobotPose).Translation;
         var c2Owner = NativeSnapshotOwner?.Invoke();
@@ -2266,7 +2266,11 @@ public sealed partial class BlockWorld
                 nativeComputedPose?.Invoke(instance.LastObservedTimestamp) is { } robotAtSighting)
                 // The public VisionPoseData facade is flat; the existing keyed
                 // native history supplier retains the actual observation origin.
-                memoryOwner.Engine.C2ChargerMemory.Observe(memoryOwner,instance,located.ObjectId,robotAtSighting);
+                {
+                    var marker=observedMarkers.FirstOrDefault(m=>m.Code==ChargerGeometry.Markers[0].Code && m.Timestamp==instance.LastObservedTimestamp);
+                    memoryOwner.Engine.C2ChargerMemory.Observe(memoryOwner,instance,located.ObjectId,robotAtSighting,
+                        marker is null ? null : C2ChargerMemory.MarkerLooksSquare(marker,camera.Calibration));
+                }
             if (c2Owner is { } roomOwner && roomOwner.Engine.Options.C2.MapReanchor)
                 roomOwner.Engine.RoomMap.Observe(roomOwner, instance, located);
             if (potentials.Insert(instance, located, dist, flag, pd.CameraMoving) == 1)   // 0x0062115E

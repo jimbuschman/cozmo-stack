@@ -405,7 +405,7 @@ public sealed partial class CozmoRobot : IDisposable
                         if (Current() && Engine.Robot is { } owner)
                             Engine.RoomMap.RememberHazard(owner, origin, polygon, data);
                     };
-                    map.ReadC2Hazards = () => Current() ? Engine.RoomMap.Hazards(Engine.Robot) : [];
+                    map.ReadC2Hazards = () => Current() ? Engine.RoomMap.Hazards(Engine.Robot,forPlanning:true) : [];
                     map.C2HazardDecision = message => Engine.EmitStackLog(CozmoC2Settings.ObstacleMemoryName + ": " + message);
                 };
             }

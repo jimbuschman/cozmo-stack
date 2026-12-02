@@ -88,7 +88,29 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         private CompoundActionSequential? _stage;
         private Stage _phase;
 
-        private enum Stage { Align, Mount, Retry }
+        private enum Stage { Align, Mount, Retry, Seat }
+        private BackupRunner? _backup;
+
+        private bool SeatSafe()=>M.Robot.Sensors.OffTreadsState==OffTreadsState.OnTreads &&
+            M.Robot.Sensors.CliffSensorEnabled && !M.Robot.Sensors.CliffDetectedByEvent &&
+            !M.Robot.Sensors.CliffDetectedNow && !_owner.C2CliffHoldActive &&
+            _owner.BehaviorManagerOwner?.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected)==true;
+        private const int MaxSeatAttempts=3;
+        private const float SeatAngleRad=.08f,SeatReverseMm=15;
+        private uint StartSeat()
+        {
+            if(!SeatSafe()||!Live())return (uint)ActionResult.RetryDriveDone;
+            if(M.Robot.Sensors.OnChargerContacts)return _mount.BackupCheckIfDone(()=>EngineActionResult.Running,_owner);
+            if(_mount.C2SeatAttempts==MaxSeatAttempts)return (uint)ActionResult.RetryDriveDone;
+            // Operator C2 policy. Native turn 0x00545D50 and DriveStraight
+            // 0x005475F6; retain contact-first native backup CheckIfDone 0x0054E7A8.
+            float angle=(++_mount.C2SeatAttempts%2==1?1:-1)*SeatAngleRad;
+            _owner.Engine.EmitStackLog($"C2:charger-dock: seat attempt {_mount.C2SeatAttempts}/{MaxSeatAttempts}, turn {angle} rad, reverse {SeatReverseMm} mm");
+            var turn=new NativeTurnInPlaceRunner(M,_owner,angle,MountChargerAction.TurnMaxSpeedRadPerSec,
+                MountChargerAction.TurnAccelRadPerSec2,0,false){ ScopedParentCurrent=Live };
+            SetStage(Stage.Seat,turn,new BackupRunner(M,_owner,_mount,SeatReverseMm,seat:true));
+            return CheckIfDone();
+        }
         private bool Live() => ScopedCurrent && !DestructionObserved;
         protected override string ActionName => "MountCharger";
         public override string? NativeName => ActionName;
@@ -119,6 +141,11 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         public override uint CheckIfDone()
         {
             if (!Live()) return EngineActionResult.Cancelled;
+            if(_phase==Stage.Seat)
+            {
+                if(M.Robot.Sensors.OnChargerContacts)return _mount.BackupCheckIfDone(()=>EngineActionResult.Running,_owner);
+                if(!SeatSafe())return EngineActionResult.Cancelled;
+            }
             uint result = _stage!.Update();
             if (!Live()) return EngineActionResult.Cancelled;
             if (result == EngineActionResult.Running) return result;
@@ -132,7 +159,7 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
                 var turn = new NativeTurnInPlaceRunner(M, _owner, angle,
                     MountChargerAction.TurnMaxSpeedRadPerSec, MountChargerAction.TurnAccelRadPerSec2, 0, true)
                     { ScopedParentCurrent = Live };
-                var backup = new BackupRunner(M, _owner, _mount);
+                var backup = _backup = new BackupRunner(M, _owner, _mount);
                 if (liftBelow)
                     SetStage(Stage.Mount, turn,
                         M.Robot.Motion.CreateNativeLiftChild(MountChargerAction.LiftHeightForMountMm,
@@ -145,7 +172,13 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             {
                 // C2 retries return to the viewing/re-observation owner instead of
                 // starting the original 0x0054E3D4..0x0054E3E8 blind forward retry.
-                if(_mount.C2Geometry is not null)return result;
+                if(_mount.C2Geometry is not null)
+                {
+                    if(_backup?.StallAtLip==true && SeatSafe() &&
+                        result is (uint)ActionResult.RetryDriveDone or (uint)ActionResult.FailedTraversingPath)
+                        return StartSeat();
+                    return result;
+                }
                 using var mutation = M.World.EnterPoseMutation();
                 if (!_mount.InsideRetryWindow(_owner))
                 {
@@ -158,6 +191,8 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
                     return CheckIfDone();
                 }
             }
+            if(_phase==Stage.Seat && result is (uint)ActionResult.RetryDriveDone or (uint)ActionResult.FailedTraversingPath)
+                return StartSeat();
             return _phase == Stage.Retry && result == 0 ? (uint)MountChargerAction.RetryDriveResult : result;
         }
 
@@ -191,18 +226,69 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         }
     }
 
-    private sealed class BackupRunner(ManipulationSystem m, EngineRobot owner, MountChargerAction mount)
-        : DriveStraightAction(m, owner, MountChargerAction.MountDriveMm, MountChargerAction.MountSpeedMmps, false)
+    internal static bool C2IsRampLipStall(double remainingMm,uint startStamp,uint now,UnexpectedMovementReport movement)
+        => remainingMm>=0 && remainingMm<=20 && unchecked((int)(movement.Timestamp-startStamp))>0 &&
+            unchecked(now-movement.Timestamp)<=500 && float.IsFinite(movement.AverageLeftMmps) &&
+            float.IsFinite(movement.AverageRightMmps) && movement.AverageLeftMmps<0 && movement.AverageRightMmps<0 &&
+            movement.Type is UnexpectedMovementType.TurnedButStopped or UnexpectedMovementType.TurnedInOppositeDirection;
+
+    private sealed class BackupRunner(ManipulationSystem m, EngineRobot owner, MountChargerAction mount,
+        float distanceMm,bool seat=false)
+        : DriveStraightAction(m, owner, -Math.Abs(distanceMm), MountChargerAction.MountSpeedMmps, false)
     {
+        // Original factory shape remains available to the native baseline and
+        // the recorded post-alignment fixture.
+        internal BackupRunner(ManipulationSystem m,EngineRobot owner,MountChargerAction mount)
+            :this(m,owner,mount,Math.Abs(MountChargerAction.MountDriveMm),false) { }
         public override float TimeoutSeconds { get; set; } = MountChargerAction.BackupTimeoutSec;
+        private Vec3 _start;
+        private double _heading;
+        private uint _stamp,_origin;
+        private bool _initialized;
+        internal bool StallAtLip { get; private set; }
         public override int Init()
         {
             if(mount.C2Geometry is null)return base.Init();
+            if(seat && m.Robot.Sensors.OnChargerContacts)return 0;
+            if(seat)return base.Init();
             uint allowed;
-            using(m.World.EnterPoseMutation()) allowed=mount.C2CheckBeforeBackup(owner);
-            return allowed==0 ? base.Init() : unchecked((int)allowed);
+            using(m.World.EnterPoseMutation())
+            {
+                allowed=mount.C2CheckBeforeBackup(owner);
+                if(allowed==0)
+                {
+                    var pose=owner.GetCheckedMainPose();
+                    _start=pose.Translation;_heading=pose.AngleAroundZ;
+                    _origin=owner.CurrentOriginId;_stamp=owner.StoredState?.Timestamp??0;
+                }
+            }
+            if(allowed!=0)return unchecked((int)allowed);
+            int result=base.Init();_initialized=result==0;return result;
         }
-        public override uint CheckIfDone() => mount.BackupCheckIfDone(base.CheckIfDone, _nativeOwner);
+        public override uint CheckIfDone()
+        {
+            uint result=mount.BackupCheckIfDone(base.CheckIfDone,_nativeOwner);
+            if(mount.C2Geometry is null || seat || !_initialized || result==0 || owner.CurrentOriginId!=_origin ||
+                owner.StoredState is not { } state || m.Robot.Sensors.UnexpectedMovement.Last is not { } movement) return result;
+            // The report is the engine's actual MovementComponent unexpected
+            // motion result (0x0063E398). In session 11 the public report was
+            // -5.58/-7.58 after Respond/Rewind, but raw F0 reverse wheels are
+            // -35..-54/-42..-60; under the C2 lock Respond is skipped
+            // (0x0063E398 B12), so do not require the post-rewind means.
+            // Qualify the actual reverse mismatch only in the final 20 mm
+            // of the commanded reverse using the measured MAIN displacement.
+            double remaining;
+            using(m.World.EnterPoseMutation())
+            {
+                var delta=owner.GetCheckedMainPose().Translation-_start;
+                remaining=distanceMm+delta.X*Math.Cos(_heading)+delta.Y*Math.Sin(_heading);
+            }
+            if(!C2IsRampLipStall(remaining,_stamp,state.Timestamp,movement))return result;
+            StallAtLip=true;
+            owner.Engine.EmitStackLog($"C2:charger-dock: ramp lip stall, {remaining:F1} mm remaining; {movement}");
+            // End the current owned drive before admitting the seat child.
+            return result==EngineActionResult.Running ? (uint)ActionResult.RetryDriveDone : result;
+        }
     }
 
     // fidelity: M13-016, M12-017, M12-037

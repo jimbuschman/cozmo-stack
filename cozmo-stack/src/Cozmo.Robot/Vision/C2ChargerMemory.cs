@@ -15,17 +15,52 @@ public sealed record C2ChargerEstimate(uint WorldObjectId, long OwnerEpoch, uint
 internal sealed class C2ChargerMemory
 {
     private readonly record struct Origin(long OwnerEpoch, uint Id);
+    internal const double DockTiltScaleDeg=7.5, DockMarkerCenterFraction=0.12, DockMarkerSymmetryFraction=0.15;
+    internal sealed record DockSample(uint Stamp,double X,double Y,double Yaw,double Weight,bool? MarkerSquare);
+    private readonly Dictionary<Origin,List<DockSample>> _dockSamples=new();
+
+    // C2 host image cross-check. Corners are native decoder TL, BL, TR, BR
+    // (VisionMarker::Extract 0x0089F0DA etc.); compare projected left/right and
+    // top/bottom lengths, not a fabricated angle from the bounding box.
+    internal static bool MarkerLooksSquare(ObservedMarker marker,CameraCalibration cal)
+    {
+        var q=marker.Corners;
+        if(q.Length!=4||cal.Columns==0)return false;
+        double left=Math.Sqrt((q[1]-q[0]).LengthSq),right=Math.Sqrt((q[3]-q[2]).LengthSq);
+        double top=Math.Sqrt((q[2]-q[0]).LengthSq),bottom=Math.Sqrt((q[3]-q[1]).LengthSq);
+        bool symmetric(double a,double b)=>a>0&&b>0&&Math.Abs(a-b)/Math.Max(a,b)<=DockMarkerSymmetryFraction;
+        return Math.Abs(marker.Center.X-cal.CenterX)<=cal.Columns*DockMarkerCenterFraction &&
+            symmetric(left,right)&&symmetric(top,bottom);
+    }
+
+    internal (Pose3d Pose,int Count,int SquareMarkers)? CopyFreshDockPose(EngineRobot owner,uint id,uint freshness)
+    {
+        if(owner.StoredState is not { } state)return null;
+        lock(_gate)
+        {
+            var key=new Origin(owner.C2MapOwnerEpoch,owner.CurrentOriginId);
+            if(!_estimates.TryGetValue(key,out var aggregate)||aggregate.ObjectId!=id||
+                !_dockSamples.TryGetValue(key,out var samples))return null;
+            var recent=samples.Where(s=>unchecked(state.Timestamp-s.Stamp)<=freshness).ToArray();
+            if(recent.Length==0)return null;
+            double w=recent.Sum(s=>s.Weight);
+            double x=recent.Sum(s=>s.X*s.Weight)/w,y=recent.Sum(s=>s.Y*s.Weight)/w;
+            double yaw=Math.Atan2(recent.Sum(s=>Math.Sin(s.Yaw)*s.Weight),recent.Sum(s=>Math.Cos(s.Yaw)*s.Weight));
+            return (new Pose3d(Rotation3d.FromAngleAxis((float)yaw,new Vec3(0,0,1)),new Vec3(x,y,0),
+                parent:owner.GetNativeOrigin(owner.CurrentOriginId)),recent.Length,recent.Count(s=>s.MarkerSquare==true));
+        }
+    }
     private sealed class Aggregate
     {
         internal uint ObjectId, Stamp;
         internal long Count, Order;
         internal double Weight, X, Y, Sin, Cos, Distance, View;
-        internal void Add(uint id, uint stamp, double x, double y, double yaw, double distance, double view, long order)
+        internal void Add(uint id, uint stamp, double x, double y, double yaw, double distance, double view, long order,double tiltWeight)
         {
             // Explicit C2 policy, not an engine constant: inverse-square range with a
             // one-mm floor against division by zero, times squared front incidence
             // clamped to 0.05 for extreme oblique measurements. No yaw-wrap averaging.
-            double weight = Math.Pow(Math.Max(0.05, Math.Cos(view)), 2) / Math.Pow(Math.Max(1.0, distance), 2);
+            double weight = tiltWeight * Math.Pow(Math.Max(0.05, Math.Cos(view)), 2) / Math.Pow(Math.Max(1.0, distance), 2);
             X += weight*x; Y += weight*y;
             Sin += weight*Math.Sin(yaw); Cos += weight*Math.Cos(yaw);
             Weight += weight; Count++; ObjectId=id; Stamp=stamp; Distance=distance; View=view; Order=order;
@@ -57,7 +92,7 @@ internal sealed class C2ChargerMemory
         previous.TrySetResult();
     }
 
-    internal void Observe(EngineRobot owner, ObservableObject observed, uint locatedId, Pose3d robotAtSighting)
+    internal void Observe(EngineRobot owner, ObservableObject observed, uint locatedId, Pose3d robotAtSighting, bool? markerSquare=null)
     {
         // 0x00625540..0x006255AC gives the single observed instance and stamp;
         // 0x00621146..0x006211DC accepts it into BlockWorld. Use that instance,
@@ -72,12 +107,18 @@ internal sealed class C2ChargerMemory
             !Pose3d.GetWithRespectTo(robotAtSighting, observed.NativePose, inCharger)) return;
         var pos=inOrigin.Translation;
         double yaw=inOrigin.AngleAroundZ;
+        Radians roll=new(),pitch=new(),heading=new();
+        inOrigin.Rotation.GetEulerAngles(ref roll,ref pitch,ref heading);
+        double tilt=Math.Max(Math.Abs(roll.Value),Math.Abs(pitch.Value))*180/Math.PI;
+        // C2 dock only: downweight 7.5deg tilt by 1/2, 15deg by 1/5.
+        // Retain the source observation, do not change BlockWorld.
+        double tiltWeight=owner.Engine.Options.C2.ChargerDock ? 1/(1+Math.Pow(tilt/DockTiltScaleDeg,2)) : 1;
         var r=inCharger.Translation;
         double range=r.Length, xy=Math.Sqrt(r.X*r.X+r.Y*r.Y);
         // The charger-facing reference is its -X axis (native pre-dock pose
         // 0x004E9FE4..0x004EA01A). Use the observation-time pose, not current robot motion.
         double view=Math.Abs(Math.Atan2(r.Y,-r.X));
-        if (!double.IsFinite(pos.X) || !double.IsFinite(pos.Y) || !double.IsFinite(yaw) ||
+        if (!double.IsFinite(pos.X) || !double.IsFinite(pos.Y) || !double.IsFinite(yaw) || !double.IsFinite(tilt) ||
             !double.IsFinite(range) || !double.IsFinite(view) || xy<=0) return;
         C2ChargerEstimate snapshot;
         lock (_gate)
@@ -87,7 +128,16 @@ internal sealed class C2ChargerMemory
             // One accepted distinct camera frame per origin; monotonic uint
             // timestamps may wrap, so reject an equal or older signed difference.
             if (estimate.Count!=0 && unchecked((int)(observed.LastObservedTimestamp-estimate.Stamp))<=0) return;
-            estimate.Add(locatedId,observed.LastObservedTimestamp,pos.X,pos.Y,yaw,range,view,++_order);
+            estimate.Add(locatedId,observed.LastObservedTimestamp,pos.X,pos.Y,yaw,range,view,++_order,tiltWeight);
+            if(owner.Engine.Options.C2.ChargerDock)
+            {
+                if(!_dockSamples.TryGetValue(key,out var samples))_dockSamples[key]=samples=new();
+                if(samples.Count!=0 && unchecked((int)(observed.LastObservedTimestamp-samples[^1].Stamp))<=0)samples.Clear();
+                double weight=tiltWeight*Math.Pow(Math.Max(.05,Math.Cos(view)),2)/Math.Pow(Math.Max(1,range),2);
+                samples.Add(new(observed.LastObservedTimestamp,pos.X,pos.Y,yaw,weight,markerSquare));
+                samples.RemoveAll(s=>unchecked(observed.LastObservedTimestamp-s.Stamp)>CozmoMotion.C2DockFreshnessMs);
+                if(samples.Count>64)samples.RemoveAt(0);
+            }
             snapshot=SnapshotLocked(key,estimate,true);
             NotifyChangedLocked();
         }
@@ -107,6 +157,7 @@ internal sealed class C2ChargerMemory
             var from=new Origin(owner.C2MapOwnerEpoch,oldOriginId);
             var to=new Origin(owner.C2MapOwnerEpoch,newOriginId);
             if (!_estimates.Remove(from,out var previous)) return;
+            _dockSamples.Remove(from); _dockSamples.Remove(to);
             previous.Transform(oldInNew);
             if (_estimates.TryGetValue(to,out var existing)) { existing.Merge(previous); count=existing.Count; }
             else { _estimates[to]=previous; count=previous.Count; }
