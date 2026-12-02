@@ -26,6 +26,7 @@ public sealed partial class CozmoBridge
         if(PlaceOwner(out var owner,out var pose) is { } refused)return Task.FromResult(refused);
         string name=args.Text("name").Trim();string? note=args.OptionalText("note");
         var point=new RoomPose(pose!.XMm,pose.YMm,pose.HeadingRad);
+        double? pixelError=0;
         int? x=args.OptionalInt("x"),y=args.OptionalInt("y");
         bool hasImage=args.OptionalUInt("imageId") is uint;
         if(hasImage || x.HasValue || y.HasValue)
@@ -35,22 +36,110 @@ public sealed partial class CozmoBridge
             var (estimate,failure)=ResolveGroundPixel(owner!,image,px,py);
             if(estimate is null)return Task.FromResult(Refused(failure??"floor projection failed"));
             point=new(estimate.Projection.Point.X,estimate.Projection.Point.Y,estimate.WorldHeadingRad);
+            pixelError=estimate.Projection.OnePixelUncertaintyMm;
         }
-        var place=new RoomPlace(name,note,point,timeProvider.GetUtcNow());
+        var now=timeProvider.GetUtcNow();
+        var uncertainty=pixelError+owner!.C2Drift.Snapshot().EstimateMm;
+        var place=new RoomPlace(name,note,point,now,Source:"llm",Confidence:0.5,
+            CreatedAt:now,LastConfirmedAt:now,UncertaintyMm:uncertainty);
         if(!place.Valid)return Task.FromResult(Refused("Place name must be nonempty, at most 32 characters/64 UTF-8 bytes and contain no control characters"));
-        if(!Robot.Engine.RoomMap.TryLabelPlace(owner!,place))return Task.FromResult(Refused("A place with that name already exists; forget it explicitly before relabelling"));
-        Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapPlacesName}: labelled {name} in origin {owner!.CurrentOriginId}");
-        return Task.FromResult(CommandResult.Confirmed(new {place=Robot.Engine.RoomMap.Places(owner).Single(p=>p.Place.Name==name)}));
+        var (saved,change,labelFailure)=Robot.Engine.RoomMap.LabelPlace(owner,place);
+        if(saved is null)return Task.FromResult(Refused(labelFailure??"Place could not be labelled"));
+        if(change=="moved")Add("place-moved",new { saved.Place.PlaceId,saved.Place.Name,saved.Place.Source,place=saved });
+        Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapPlacesName}: {change} {name} in origin {owner.CurrentOriginId}");
+        return Task.FromResult(CommandResult.Confirmed(new {place=saved,change}));
     }
 
-    private Task<CommandResult> ListPlaces(int offset,int limit,CancellationToken token)
+    // Relative geometry from published engine pose and anchored host labels.
+    private sealed record NearbyPlace(Guid PlaceId,string Name,string Source,double Confidence,double DistanceMm,
+        double BearingRad,double? UncertaintyMm);
+    private static NearbyPlace? RelativePlace(MappedPlace place,WorldPose here)
+    {
+        if(place.CurrentPose is not {} at)return null;
+        var dx=at.XMm-here.XMm;var dy=at.YMm-here.YMm;
+        double distance=Math.Sqrt(dx*dx+dy*dy);
+        double bearing=Math.Atan2(dy,dx)-here.HeadingRad;
+        return new(place.Place.PlaceId,place.Place.Name,place.Place.Source,place.Place.Confidence,distance,
+            distance<1e-6?0:Math.Atan2(Math.Sin(bearing),Math.Cos(bearing)),place.Place.UncertaintyMm);
+    }
+    private NearbyPlace[] NearbyPlaces(EngineRobot owner,WorldPose here,double radius,int limit)=>
+        Robot.Engine.RoomMap.Places(owner).Select(p=>RelativePlace(p,here)).OfType<NearbyPlace>()
+            .Where(p=>p.DistanceMm<=radius).OrderBy(p=>p.DistanceMm).Take(limit).ToArray();
+
+    private Task<CommandResult> ListPlaces(int offset,int limit,bool near,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var engine=Robot.Engine.EnterSynchronousOwner();using var world=Robot.LocalizationWorld.EnterPoseMutation();
+        if(PlaceOwner(out var owner,out var pose) is { } refused)return Task.FromResult(refused);
+        var places=Robot.Engine.RoomMap.Places(owner);
+        if(near)places=places.Where(p=>RelativePlace(p,pose!) is {DistanceMm:<=1000})
+            .OrderBy(p=>RelativePlace(p,pose!)!.DistanceMm).ToArray();
+        var page=places.Skip(offset).Take(limit).ToArray();
+        return Task.FromResult(CommandResult.Confirmed(new {places=page,total=places.Length,offset,limit,nextOffset=offset+page.Length<places.Length?offset+page.Length:(int?)null}));
+    }
+
+    private Task<CommandResult> ConfirmPlace(BridgeArguments args,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         using var engine=Robot.Engine.EnterSynchronousOwner();using var world=Robot.LocalizationWorld.EnterPoseMutation();
         if(PlaceOwner(out var owner,out _) is { } refused)return Task.FromResult(refused);
-        var places=Robot.Engine.RoomMap.Places(owner);
-        var page=places.Skip(offset).Take(limit).ToArray();
-        return Task.FromResult(CommandResult.Confirmed(new {places=page,total=places.Length,offset,limit,nextOffset=offset+page.Length<places.Length?offset+page.Length:(int?)null}));
+        string? label=args.OptionalText("label")?.Trim(),idText=args.OptionalText("placeId");
+        if((label is null)==(idText is null))return Task.FromResult(Refused("Supply exactly one of label or placeId"));
+        Guid? id=null;
+        if(idText is not null)
+        {
+            if(!Guid.TryParse(idText,out var parsed)||parsed==Guid.Empty)return Task.FromResult(Refused("placeId must be a valid saved GUID"));
+            id=parsed;
+        }
+        uint? imageId=args.OptionalUInt("imageId");
+        if(imageId is uint image)
+        {
+            lock(cameraGate)
+            {
+                CullReturnedImages(timeProvider.GetUtcNow());
+                if(!returnedImages.TryGetValue(image,out var captured)||!ReferenceEquals(captured.Owner,owner)||captured.Origin!=owner!.CurrentOriginId)
+                    return Task.FromResult(Refused("Image is unknown, expired or belongs to another origin"));
+            }
+        }
+        bool present=args.Flag("present");var (place,failure)=Robot.Engine.RoomMap.ConfirmPlace(owner!,id,label,present,timeProvider.GetUtcNow());
+        if(place is null)return Task.FromResult(Refused(failure??"Place not found"));
+        if(!present)Add("place-missing",new {place.Place.PlaceId,place.Place.Name,source="llm",imageId,place.Place.MissingCount});
+        Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapPlacesName}: LLM reported {place.Place.Name} present={present}");
+        return Task.FromResult(CommandResult.Confirmed(new {place,present,source="llm",imageId}));
+    }
+
+    // Host novelty policy: 300 mm, +/-60 degrees, leave >400 mm to
+    // re-arm, and at least two minutes between notifications for one place.
+    private readonly Dictionary<Guid,(bool Armed,DateTimeOffset? Last)> nearbyPlaceState=new();
+    private EngineRobot? nearbyPlaceOwner;
+    private void OnPlaceState(EngineRobotState state)
+    {
+        if(!Robot.Engine.Options.C2.MapPlaces)return;
+        using var engine=Robot.Engine.EnterSynchronousOwner();using var world=Robot.LocalizationWorld.EnterPoseMutation();
+        // RobotStatePublished runs after Robot::Update (0x0052F6E4..0x0052F716).
+        // Raw device StateUpdated precedes the pose-history update and could
+        // announce the previous position. Ignore retired or superseded reports.
+        if(PlaceOwner(out var owner,out var here) is not null||!ReferenceEquals(owner!.LastPublishedState,state)||
+            state.Pose.OriginId!=here!.OriginId)return;
+        if(!ReferenceEquals(nearbyPlaceOwner,owner)){nearbyPlaceState.Clear();nearbyPlaceOwner=owner;}
+        var all=Robot.Engine.RoomMap.Places(owner);
+        var ids=all.Select(p=>p.Place.PlaceId).ToHashSet();
+        foreach(var old in nearbyPlaceState.Keys.Where(id=>!ids.Contains(id)).ToArray())nearbyPlaceState.Remove(old);
+        var now=timeProvider.GetUtcNow();
+        foreach(var place in all)
+        {
+            if(RelativePlace(place,here!) is not {} relative)continue;
+            var id=relative.PlaceId;
+            var visit=nearbyPlaceState.TryGetValue(id,out var prior)?prior:(Armed:true,Last:(DateTimeOffset?)null);
+            if(relative.DistanceMm>400)visit.Armed=true;
+            if(visit.Armed && relative.DistanceMm<=300 && Math.Abs(relative.BearingRad)<=Math.PI/3 &&
+                (visit.Last is null||now-visit.Last.Value>=TimeSpan.FromMinutes(2)))
+            {
+                visit=(false,now);
+                Add("place-nearby",relative,here!.RobotTimestamp);
+            }
+            nearbyPlaceState[id]=visit;
+        }
     }
 
     private Task<CommandResult> ForgetPlace(string name,CancellationToken token)
@@ -64,7 +153,7 @@ public sealed partial class CozmoBridge
         return Task.FromResult(CommandResult.Confirmed(new {name,forgotten=count}));
     }
 
-    private async Task<CommandResult> GoToPlace(string name,CancellationToken token)
+    private async Task<CommandResult> GoToPlace(string name,float stopShortMm,bool faceIt,CancellationToken token)
     {
         name=name.Trim();var engine=Robot.Engine;EngineRobot? original=null;int attempts=0;
         CommandResult Finish(CommandResult result,string reason,MappedPlace? target)
@@ -74,7 +163,7 @@ public sealed partial class CozmoBridge
             string where=here is null?"at an unknown pose":FormattableString.Invariant($"at ({here.XMm:F0}, {here.YMm:F0}) mm in origin {here.OriginId}");
             string detail=$"Stopped {where}: {reason}.";
             engine.EmitStackLog($"{CozmoC2Settings.MapPlacesName}: {detail}");
-            return result with {Detail=detail,Report=new {name,attempts,target,lastPose=here,reason}};
+            return result with {Detail=detail,Report=new {name,attempts,target,lastPose=here,reason,stopShortMm,faceIt,uncertaintyMm=target?.Place.UncertaintyMm}};
         }
         string? Block(EngineRobot owner)
         {
@@ -96,15 +185,21 @@ public sealed partial class CozmoBridge
             using(Robot.LocalizationWorld.EnterPoseMutation())
             {
                 token.ThrowIfCancellationRequested();
-                if(PlaceOwner(out var owner,out _) is { } refused)return Finish(refused,refused.Detail??"robot unavailable",target);
+                if(PlaceOwner(out var owner,out var here) is { } refused)return Finish(refused,refused.Detail??"robot unavailable",target);
                 original??=owner;
                 var matches=engine.RoomMap.Places(owner).Where(p=>string.Equals(p.Place.Name,name,StringComparison.OrdinalIgnoreCase)).ToArray();
                 if(matches.Length!=1)return Finish(Refused(matches.Length==0?"Place not found":"Place name is ambiguous"),matches.Length==0?"place not found":"place name is ambiguous",null);
                 target=matches[0];origin=owner!.CurrentOriginId;
                 if(target.CurrentPose is not { } destination)return Finish(Refused("Place origin is not anchored to the current map"),"place origin is not anchored to the current map",target);
                 if(Block(owner) is { } blocked)return Finish(Refused(blocked),blocked,target);
+                // Stop on the near side, never back away just to attain the margin.
+                double dx=destination.XMm-here!.XMm,dy=destination.YMm-here.YMm;
+                double distance=Math.Sqrt(dx*dx+dy*dy);
+                double heading=distance<1e-6?here.HeadingRad:Math.Atan2(dy,dx);
+                double travel=Math.Max(0,distance-stopShortMm);
+                double x=here.XMm+travel*Math.Cos(heading),y=here.YMm+travel*Math.Sin(heading);
                 attempts++;
-                drive=Robot.Motion.QueueAiGotoPoseAsync((float)destination.XMm,(float)destination.YMm,(float)destination.HeadingRad,token);
+                drive=Robot.Motion.QueueAiGotoPoseAsync((float)x,(float)y,(float)(faceIt?heading:destination.HeadingRad),token);
             }
             var result=await FromAction(drive).ConfigureAwait(false);
             using(engine.EnterSynchronousOwner())
