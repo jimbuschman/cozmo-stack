@@ -467,8 +467,10 @@ public sealed partial class CozmoBridge
                 if (own && trackingIntents.Remove(report.Tag, out var intent))
                 {
                     var ended = CommandResult.Action(true, report.Result, "Tracking ended", false);
-                    Add("action-completed", new { completion = report, resultName, faceId,
-                        outcome = DescribeOutcome(intent, ended, null, faceId) },
+                    var outcome=DescribeOutcome(intent,ended,null,faceId);
+                    RecordNarrationOutcome(intent.Session,intent.Owner,intent.Command,JsonSerializer.SerializeToElement(new
+                    {ended.Status,ended.EngineResult,ended.EngineResultName,outcome},Json));
+                    Add("action-completed", new { completion = report, resultName, faceId,outcome },
                         eligible: own, compactEligible: true, pushEligible: push);
                 }
                 else Add("action-completed", new { completion = report, resultName, faceId },

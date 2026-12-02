@@ -223,8 +223,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         [
             Tool("set-verbosity", "Set the session reply mode (default quiet). Success: returns the selected mode; detail:true requests a detailed action reply regardless of mode (grouped sightings; bounded during window with omissions counted). Failure: invalid mode sets isError.",
                 """{"type":"object","properties":{"verbosity":{"type":"string","enum":["quiet","normal"]}},"required":["verbosity"],"additionalProperties":false}"""),
-            Tool("get_context", "Read the start-of-turn snapshot. Success: at most 8192 UTF-8 bytes of structured state, open actions, recent sightings and grouped significant events. Set limit for list sizes; omitted counts and cursor report remaining data. Resume with cursor. Failure: an invalid cursor sets isError; gap and truncated flag incomplete history.",
-                """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0},"limit":{"type":"integer","minimum":1,"maximum":128,"default":32}},"additionalProperties":false}"""),
+            Tool("get_context", "Read the start-of-turn snapshot. Success: at most 8192 UTF-8 bytes of structured state, open actions, recent sightings and grouped significant events. Set limit for list sizes; omitted counts and cursor report remaining data. Resume with cursor. narrate:true returns a first-person snapshot of recorded facts (at most 150 words); detail:true adds the ordinary context and facts. Prose-only does not advance the event cursor. Failure: invalid arguments set isError; gap and truncated flag incomplete history.",
+                """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0},"limit":{"type":"integer","minimum":1,"maximum":128,"default":32},"narrate":{"type":"boolean","default":false},"detail":{"type":"boolean","default":false}},"additionalProperties":false}"""),
             Tool("get_state", "Read timestampUtc, connection (connected/ready/link), pose in the current world origin, batteryVolts, camera (last sent color mode and IR headlight), isCarrying/carriedObjectId, isOnCharger/isCharging, activity/highLevelActivity/behavior/reaction, reactionLocks, needs and knownFaces/knownCubes/knownChargers. Success: a latest-state snapshot; cozmo-guide defines fields and units. Failure: disconnected or not-ready flags and null/empty observations mean unavailable data; tool errors set isError. This read does not imply action success.", """{"type":"object","properties":{},"additionalProperties":false}"""),
             Tool("get_map", "Read the current engine memory map around the robot. Regions have native content types and bounds in world and robot-relative millimeters. Defaults to a 500 mm radius and 64 regions; nearest 16 hazard/object/landmark details, layer counts and omitted totals. Limit caps all variable detail lists, with a 16 KiB metadata budget. Success: a read-only map snapshot. Set render to include a world-aligned PNG with the robot and located objects; with C2:map-image it is 384 px and adds faces, remembered hazards, a scale bar, axes and faded panels for unanchored map layers, explained in image. Failure: available=false means the current pose or map is unavailable; invalid arguments set isError.",
                 """{"type":"object","properties":{"radiusMm":{"type":"number","minimum":50,"maximum":2000,"default":500},"limit":{"type":"integer","minimum":1,"maximum":128,"default":64},"render":{"type":"boolean","default":false}},"additionalProperties":false}"""),
@@ -288,7 +288,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                     result = JsonSerializer.SerializeToElement(new { verbosity = mode.GetString() });
                     break;
                 case "get_context":
-                    if (args.EnumerateObject().Any(key => key.Name is not ("since" or "limit"))) throw new ArgumentException("Unknown get_context argument.");
+                    if (args.EnumerateObject().Any(key => key.Name is not ("since" or "limit" or "narrate" or "detail"))) throw new ArgumentException("Unknown get_context argument.");
                     long contextSince = 0;
                     if (args.TryGetProperty("since", out var resume) &&
                         (resume.ValueKind != JsonValueKind.Number || !resume.TryGetInt64(out contextSince) || contextSince < 0))
@@ -297,7 +297,20 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                     if(args.TryGetProperty("limit",out var contextSize) &&
                         (contextSize.ValueKind!=JsonValueKind.Number || !contextSize.TryGetInt32(out contextLimit) || contextLimit is <1 or >128))
                         throw new ArgumentException("limit must be an integer between 1 and 128.");
-                    result = bridge.GetContext(contextSince,contextLimit,AcknowledgedSnapshot());
+                    bool narrate=false,narrationDetail=false;
+                    if(args.TryGetProperty("narrate",out var narrationFlag))
+                    {
+                        if(narrationFlag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))throw new ArgumentException("narrate must be boolean.");
+                        narrate=narrationFlag.GetBoolean();
+                    }
+                    if(args.TryGetProperty("detail",out var narrationDetailFlag))
+                    {
+                        if(narrationDetailFlag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))throw new ArgumentException("detail must be boolean.");
+                        narrationDetail=narrationDetailFlag.GetBoolean();
+                    }
+                    result = bridge.GetContext(contextSince,contextLimit,AcknowledgedSnapshot(),narrate,narrate&&(normalVerbosity||narrationDetail));
+                    if(narrate&&!normalVerbosity&&!narrationDetail)
+                        return new {content=new[]{new {type="text",text=result.GetProperty("narration").GetString()}},structuredContent=result,isError=false};
                     break;
                 case "get_camera_image":
                     if (args.EnumerateObject().Any(key => key.Name is not ("annotate" or "waitForStill")))
@@ -334,7 +347,9 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                         if(back.ValueKind is not (JsonValueKind.True or JsonValueKind.False))throw new ArgumentException("returnToStart must be a boolean.");
                         returnToStart=back.GetBoolean();
                     }
+                    var scanScope=bridge.BeginNarratedSkill();
                     var scan=await bridge.LookAround(headings,headRadians,returnToStart,token,ReadStill(args)).ConfigureAwait(false);
+                    bridge.RecordNarratedSkill(scanScope,"look-around",scan.Metadata);
                     var images=new List<object>{new { type="text",text=scan.Metadata.GetRawText() }};
                     images.AddRange(scan.Images.Select(i=>(object)new { type="image",mimeType="image/png",data=Convert.ToBase64String(i.Png) }));
                     return new { content=images,structuredContent=scan.Metadata,isError=false };
@@ -353,7 +368,9 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                         if(personDetailField.ValueKind is not (JsonValueKind.True or JsonValueKind.False))throw new ArgumentException("detail must be a boolean.");
                         personDetail=personDetailField.GetBoolean()||normalVerbosity;
                     }
+                    var personScope=bridge.BeginNarratedSkill();
                     var person=await bridge.FindPerson(personName,personDetail,token).ConfigureAwait(false);
+                    bridge.RecordNarratedSkill(personScope,"find-person",person.Metadata);
                     var personContent=new List<object>{new {type="text",text=personDetail?person.Metadata.GetRawText():person.Metadata.GetProperty("summary").GetString()}};
                     personContent.AddRange(person.Images.Select(i=>(object)new {type="image",mimeType="image/png",data=Convert.ToBase64String(i.Png)}));
                     return new {content=personContent,structuredContent=person.Metadata,isError=person.IsError};

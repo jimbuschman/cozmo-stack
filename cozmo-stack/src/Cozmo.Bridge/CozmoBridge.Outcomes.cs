@@ -40,6 +40,7 @@ public sealed partial class CozmoBridge
     private void EndOutcomeSession(string reason)
     {
         contextSessionStart = lastCursor;
+        narrationLastAction=null;
         foreach (var ticket in pendingIntents) ticket.Closed.TrySetResult(reason);
         foreach (var ticket in trackingIntents.Values) ticket.Closed.TrySetResult(reason);
         outcomeSession = Guid.NewGuid();

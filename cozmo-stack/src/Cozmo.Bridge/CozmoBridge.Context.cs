@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Cozmo.Bridge;
 
@@ -8,13 +10,14 @@ public sealed partial class CozmoBridge
     public const int ContextByteLimit = 8192;
     private long contextSessionStart;
     private sealed record ContextSighting(string Kind, long Id, DateTimeOffset? TimestampUtc, uint? RobotTimestamp,
-        double? AgeMs, bool Stale, bool? InCurrentMap, double? XMm, double? YMm);
+        double? AgeMs, bool Stale, bool? InCurrentMap, double? XMm, double? YMm,
+        [property:JsonIgnore] bool CurrentSession=true,[property:JsonIgnore] string? Name=null);
     private sealed record ContextEvent(string Type, string? Subject, string? Detail, int Count,
         DateTimeOffset FirstTimestampUtc, DateTimeOffset TimestampUtc, long FirstCursor, long Cursor);
 
     public JsonElement GetContext(long since = 0,int limit=32) => GetContext(since, limit, null);
 
-    internal JsonElement GetContext(long since,int limit,IReadOnlySet<long>? suppress)
+    internal JsonElement GetContext(long since,int limit,IReadOnlySet<long>? suppress,bool narrate=false,bool narrationDetail=false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(since);
         if(limit is < 1 or > 128)throw new ArgumentOutOfRangeException(nameof(limit));
@@ -65,7 +68,7 @@ public sealed partial class CozmoBridge
                     age = Math.Max(age, robotAge);
                 sightings[(kind, id)] = new(kind, id, now.AddMilliseconds(-age), entry.RobotTimestamp, age,
                     lost || !sameSession || age > ContextFreshMs, current, current ? NumberField(point, "x") : null,
-                    current ? NumberField(point, "y") : null);
+                    current ? NumberField(point, "y") : null,sameSession,kind=="face"?TextField(data,"name"):null);
             }
             // Retained world observations can predate the event ring (or the bridge).
             foreach (var (kind, field) in new[] { ("face", "knownFaces"), ("cube", "knownCubes"), ("charger", "knownChargers") })
@@ -77,7 +80,7 @@ public sealed partial class CozmoBridge
                 bool current = origin.HasValue && item.TryGetProperty("relative", out var rel) && rel.ValueKind == JsonValueKind.Object;
                 double? age = ClockAge(stamp);
                 sightings[(kind, id)] = new(kind, id, age is { } ms ? now.AddMilliseconds(-ms) : null, stamp, age,
-                    age is null || age > ContextFreshMs, current, null, null);
+                    age is null || age > ContextFreshMs, current, null, null,true,kind=="face"?TextField(item,"name"):null);
             }
 
             var memory = state.GetProperty("chargerMemory");
@@ -103,6 +106,17 @@ public sealed partial class CozmoBridge
             actions=actions.Take(Math.Min(8,limit)).ToArray();
             var recent = sightings.Values.GroupBy(s => s.Kind)
                 .SelectMany(group => group.OrderBy(s => s.AgeMs ?? double.MaxValue).Take(3)).Take(limit).ToArray();
+            NarrationFacts? narrationFacts=narrate?CaptureNarrationFacts(state,sightings.Values.ToArray(),now):null;
+            string? narration=narrationFacts is null?null:RenderNarration(narrationFacts);
+            if(narration is not null&&narration.Length==0)narration="I have no recorded observations to narrate.";
+            if(narrate&&!narrationDetail)
+            {
+                var first=CaptureEventPage(since,1,null,null,significantOnly:true,suppress:suppress);
+                // A prose snapshot is not an event page; do not advance over
+                // unseen event evidence. The detailed reply keeps normal paging.
+                return JsonSerializer.SerializeToElement(new {success=true,reason="rendered from available recorded observations",
+                    narration,timestampUtc=now,sessionId=outcomeSession,cursor=since,asOfCursor=lastCursor,first.Gap},Json);
+            }
             int eventCount=CaptureEventPage(since,int.MaxValue,null,null,significantOnly:true, suppress: suppress).Events.Count;
             int eventLimit = Math.Min(32,limit);
             bool trimmed = false;
@@ -123,6 +137,13 @@ public sealed partial class CozmoBridge
                         isCarrying = state.GetProperty("isCarrying"), carriedObjectId = state.GetProperty("carriedObjectId"), carryGuard = state.GetProperty("carryGuard") },
                     outstanding = actions, sightings = recent, events = grouped, places, customObjects,
                 }, Json);
+                if(narrationFacts is not null)
+                {
+                    var additional=JsonNode.Parse(snapshot.GetRawText())!.AsObject();
+                    additional["success"]=true;additional["reason"]="rendered from available recorded observations";
+                    additional["narration"]=narration;additional["narrationFacts"]=JsonSerializer.SerializeToNode(narrationFacts,Json);
+                    snapshot=JsonSerializer.SerializeToElement(additional,Json);
+                }
                 if (Encoding.UTF8.GetByteCount(snapshot.GetRawText()) <= ContextByteLimit) return snapshot;
                 // Rebuild a shorter prefix so the cursor never skips an undisplayed event.
                 trimmed = true;
