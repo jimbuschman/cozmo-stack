@@ -210,3 +210,7 @@ These are repository handoffs for the behavior already built; hardware acceptanc
 ### Reply verbosity
 
 MCP starts in quiet mode. Use `set-verbosity` with `verbosity: "normal"` for the original result format, or add `detail: true` to an action call for its full report. Quiet replies include a one-line summary and preserve failure and safety evidence; routine acknowledged successful completions are omitted from the same session’s `get_context`. `read_events` still exposes the original feed.
+
+### Settled images
+
+By default MCP image-producing calls use `waitForStill: true`: a frame must have been captured after the wheel/head/lift motion ended, with matching RobotState history. The wait is bounded at two seconds and reports a reason on timeout; it never invents a still image. Set false for the original immediate read or fresh post-action frame. Each image has `captureRobotTimestamp` (robot milliseconds), `ageMs` estimated using the latest robot timestamp and host elapsed time, and `movingAtCapture` (null when native state history is unavailable). Annotation never substitutes an older moving frame for the selected still frame.

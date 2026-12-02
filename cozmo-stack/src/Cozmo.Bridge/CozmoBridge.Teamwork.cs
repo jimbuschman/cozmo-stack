@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Cozmo.Protocol;
 using Cozmo.Robot;
 using Cozmo.Robot.Vision;
@@ -87,7 +88,7 @@ public sealed partial class CozmoBridge
     internal const float ApproachMaximumDistanceMm = 200f;
     internal const float ApproachSpeedMmps = 50f;
 
-    private async Task<CommandResult> ApproachPixel(uint id, int x, int? y, float? requestedDistance, float? stopShortMm, CancellationToken token)
+    private async Task<CommandResult> ApproachPixel(uint id, int x, int? y, float? requestedDistance, float? stopShortMm, bool waitForStill, CancellationToken token)
     {
         var engine = Robot.Engine;
         EngineRobot? owner;
@@ -96,6 +97,8 @@ public sealed partial class CozmoBridge
         float distance=cap;
         GroundEstimate? ground=null;
         bool withinMargin=false;
+        JsonElement? freshImage = null;
+        string? freshImageReason = null;
         float StopDistance(double range)=>Math.Min(cap,(float)Math.Max(0,range-(stopShortMm??0)));
         using (engine.EnterSynchronousOwner())
         {
@@ -200,8 +203,31 @@ public sealed partial class CozmoBridge
                     ? owner.StoredState?.Timestamp : null;
                 lock (cameraGate) frameAtCompletion = receivedCamera?.Frame;
             }
-            uint? fresh = completedStamp is { } timestamp
-                ? await WaitForFreshImageId(owner, origin, id, timestamp, frameAtCompletion, token).ConfigureAwait(false) : null;
+            uint? fresh = null;
+            if (completedStamp is { } timestamp)
+            {
+                try
+                {
+                    if (waitForStill)
+                    {
+                        var selected = await WaitSettledCamera(owner, origin, timestamp, frameAtCompletion, token).ConfigureAwait(false);
+                        freshImage = GetCameraImageCore(false, true, out _, selected).Metadata;
+                        fresh = freshImage.Value.GetProperty("imageId").GetUInt32();
+                    }
+                    else
+                    {
+                        fresh = await WaitForFreshImageId(owner, origin, id, timestamp, frameAtCompletion, token).ConfigureAwait(false);
+                        if (fresh.HasValue)
+                        {
+                            var image = GetCameraImage();
+                            if (image.Metadata.GetProperty("imageId").GetUInt32()==fresh.Value) freshImage=image.Metadata;
+                        }
+                    }
+                }
+                catch (InvalidOperationException error) { freshImageReason = error.Message; }
+            }
+            if (!fresh.HasValue) freshImageReason ??= "No fresh camera image after motion.";
+            if (freshImage is null && fresh.HasValue) { fresh = null; freshImageReason = "Fresh frame was replaced before its capture metadata could be returned."; }
             string? endReason = blocked ?? (drive.EngineResult == 0 ? null : drive.Detail ?? "drive failed");
             // Never turn a native interruption into a success report.
             return (endReason is not null && drive.EngineResult == 0
@@ -223,7 +249,7 @@ public sealed partial class CozmoBridge
             stopShortMm, withinStopShortMargin=withinMargin, groundEstimate=ground is null?null:GroundReport(ground),
             distanceCapMm = ApproachMaximumDistanceMm, speedMmps = ApproachSpeedMmps,
             turn = turn?.Report, turnEngineResult = turn?.EngineResult, driveEngineResult = drive?.EngineResult,
-            stopReason = reason, freshImageId, freshImageAvailable = freshImageId.HasValue
+            stopReason = reason, freshImageId, freshImageAvailable = freshImageId.HasValue, freshImage, freshImageReason
         };
     }
 

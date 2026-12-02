@@ -15,6 +15,108 @@ public sealed partial class CozmoBridge
     private TaskCompletionSource cameraChanged = NewEventSignal();
     private sealed record ReceivedCameraFrame(EngineRobot? Owner, CameraFrame Frame, double? Head);
     private ReceivedCameraFrame? receivedCamera;
+    private readonly Queue<ReceivedCameraFrame> recentCameraFrames = new();
+    private EngineRobot? motionOwner;
+    private uint? motionEndStamp;
+    private uint motionStateStamp;
+    private bool? motionMoving;
+    private DateTimeOffset motionStateReceived;
+    private const int SettledCameraTimeoutMs = 2000;
+
+    // M11-004 WasCameraMoving (0x00642802) uses HeadInPos and AreWheelsMoving.
+    // MovementComponent::Update 0x0063E30A..31A stores IsMoving; add LiftInPos
+    // for the host's all-three-track still-image policy (RobotState CLAD flags).
+    private static bool CaptureMoving(RobotState state) =>
+        state.Has(RobotStatusFlag.IsMoving) || state.Has(RobotStatusFlag.AreWheelsMoving) ||
+        !state.Has(RobotStatusFlag.HeadInPos) || !state.Has(RobotStatusFlag.LiftInPos);
+
+    private void CaptureMotionState(RobotState state)
+    {
+        var owner = Robot.Engine.Robot;
+        lock (cameraGate)
+        {
+            if (!ReferenceEquals(motionOwner, owner))
+            {
+                motionOwner = owner;
+                motionEndStamp = null;
+                motionMoving = null;
+                recentCameraFrames.Clear();
+            }
+            bool moving = CaptureMoving(state);
+            if (!moving && motionMoving != false) motionEndStamp = state.Timestamp;
+            motionMoving = moving;
+            motionStateStamp = state.Timestamp;
+            motionStateReceived = timeProvider.GetUtcNow();
+            SignalCameraChange();
+        }
+    }
+
+    // Caller holds cameraGate, signal state changes as well as frame arrivals.
+    private void SignalCameraChange()
+    {
+        var changed = cameraChanged;
+        cameraChanged = NewEventSignal();
+        changed.TrySetResult();
+    }
+
+    private bool? MovingAtCapture(EngineRobot? owner, uint timestamp)
+    {
+        if (owner is null || timestamp < owner.PoseHistory.OldestTimeStamp ||
+            timestamp > owner.PoseHistory.NewestTimeStamp) return null;
+        uint resolved = 0;
+        using var history = new HistRobotState();
+        return owner.PoseHistory.ComputeStateAt(timestamp, ref resolved, history, false) == 0
+            ? CaptureMoving(history.State) : null;
+    }
+
+    // Wait on actual delivered camera and state observations, never a synthetic sleep.
+    private async Task<ReceivedCameraFrame> WaitSettledCamera(EngineRobot owner, uint origin, uint? after,
+        CameraFrame? previous, CancellationToken token)
+    {
+        using var deadline = new CancellationTokenSource(SettledCameraTimeoutMs);
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+        while (true)
+        {
+            Task changed;
+            using (Robot.Engine.EnterSynchronousOwner())
+            lock (cameraGate)
+            {
+                if (disposed || !ReferenceEquals(owner, Robot.Engine.Robot) || owner.Lifetime.Destroying ||
+                    owner.CurrentOriginId != origin) throw new InvalidOperationException("Robot or origin changed while waiting for a still image.");
+                changed = cameraChanged.Task;
+                if (ReferenceEquals(motionOwner, owner) && motionMoving == false && motionEndStamp is { } end)
+                {
+                    foreach (var frame in recentCameraFrames)
+                    {
+                        uint stamp = frame.Frame.Timestamp;
+                        if (!ReferenceEquals(frame.Owner, owner) || ReferenceEquals(frame.Frame, previous) ||
+                            unchecked((int)(stamp-end)) <= 0 || after is { } floor && unchecked((int)(stamp-floor)) <= 0 ||
+                            unchecked((int)(motionStateStamp-stamp)) < 0) continue;
+                        if (MovingAtCapture(owner, stamp) == false) return frame;
+                    }
+                }
+            }
+            try { await changed.WaitAsync(wait.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested && !token.IsCancellationRequested)
+            {
+                throw new InvalidOperationException($"No verified still camera image within {SettledCameraTimeoutMs} ms (wheel/head/lift motion or capture-time state unavailable).");
+            }
+        }
+    }
+
+    internal async Task<BridgeCameraImage> GetCameraImageAsync(bool annotate, bool waitForStill, CancellationToken token)
+    {
+        if (!waitForStill) return GetCameraImage(annotate);
+        EngineRobot owner;
+        uint origin;
+        using (Robot.Engine.EnterSynchronousOwner())
+        {
+            owner = Robot.Engine.Robot ?? throw new InvalidOperationException("Robot is not connected.");
+            origin = owner.CurrentOriginId;
+        }
+        var frame = await WaitSettledCamera(owner, origin, null, null, token).ConfigureAwait(false);
+        return GetCameraImageCore(annotate, true, out _, frame);
+    }
     // Host-side delivery cache, not an extension to RobotStateHistory (native
     // 3000 ms: ctor 0x005308BE, cull 0x00530A02..0x00530A0E). Only retain
     // immutable angular aim data, never the decoded images or pose-tree nodes.
@@ -101,6 +203,8 @@ public sealed partial class CozmoBridge
         Robot.Sensors.UnexpectedMovementDetected += UnexpectedMovement;
         Robot.Sensors.RobotHiccupsStarted += OnHiccupsStarted;
         Robot.State.StateUpdated += PowerState;
+        Robot.State.StateUpdated += CaptureMotionState;
+        if (Robot.State.Latest is { } initial) CaptureMotionState(initial);
     }
     private void DetachSenses()
     {
@@ -115,7 +219,8 @@ public sealed partial class CozmoBridge
         Robot.Sensors.UnexpectedMovementDetected -= UnexpectedMovement;
         Robot.Sensors.RobotHiccupsStarted -= OnHiccupsStarted;
         Robot.State.StateUpdated -= PowerState;
-        lock (cameraGate) { receivedCamera = null; processedCamera = null; returnedImages.Clear(); cameraChanged.TrySetResult(); }
+        Robot.State.StateUpdated -= CaptureMotionState;
+        lock (cameraGate) { receivedCamera = null; processedCamera = null; returnedImages.Clear(); recentCameraFrames.Clear(); cameraChanged.TrySetResult(); }
     }
     private void CameraReceived(CameraFrame frame)
     {
@@ -131,9 +236,9 @@ public sealed partial class CozmoBridge
                 frame.Timestamp < previous.Frame.Timestamp))
                 processedCamera = null;
             receivedCamera = new(owner, frame, head);
-            var changed = cameraChanged;
-            cameraChanged = NewEventSignal();
-            changed.TrySetResult();
+            recentCameraFrames.Enqueue(receivedCamera);
+            while (recentCameraFrames.Count > 24) recentCameraFrames.Dequeue();
+            SignalCameraChange();
         }
     }
 
@@ -237,7 +342,7 @@ public sealed partial class CozmoBridge
 
     // The scan returns its images as one response. Do not admit their IDs
     // into the returned-image cache until that response is assembled.
-    private BridgeCameraImage GetCameraImageCore(bool annotate,bool register,out ReturnedImagePose? aim)
+    private BridgeCameraImage GetCameraImageCore(bool annotate,bool register,out ReturnedImagePose? aim, ReceivedCameraFrame? selected = null)
     {
         ThrowIfDisposed();
         CameraFrame frame;
@@ -245,6 +350,8 @@ public sealed partial class CozmoBridge
         double? head;
         CameraFrame newest;
         ProcessedCameraCapture? reports;
+        bool? movingAtCapture;
+        double? captureAgeMs;
         using (Robot.Engine.EnterSynchronousOwner())
         {
             lock (cameraGate)
@@ -256,9 +363,27 @@ public sealed partial class CozmoBridge
 
                 newest = received.Frame;
                 reports = processedCamera;
-                if (!annotate && !ReferenceEquals(reports?.Frame, newest)) reports = null;
-                frame = reports?.Frame ?? newest;
-                head = reports is null ? received.Head : processedCameraHead;
+                if (selected is not null)
+                {
+                    if (!ReferenceEquals(selected.Owner, owner)) throw new InvalidOperationException("Camera owner changed.");
+                    if (!ReferenceEquals(motionOwner,owner) || motionMoving != false || motionEndStamp is not { } end ||
+                        unchecked((int)(selected.Frame.Timestamp-end)) <= 0 || MovingAtCapture(owner,selected.Frame.Timestamp) != false)
+                        throw new InvalidOperationException("Motion resumed before the still frame could be returned.");
+                    if (!ReferenceEquals(reports?.Frame, selected.Frame)) reports = null;
+                    frame = selected.Frame;
+                    head = selected.Head;
+                }
+                else
+                {
+                    if (!annotate && !ReferenceEquals(reports?.Frame, newest)) reports = null;
+                    frame = reports?.Frame ?? newest;
+                    head = reports is null ? received.Head : processedCameraHead;
+                }
+                movingAtCapture = MovingAtCapture(owner, frame.Timestamp);
+                captureAgeMs = ReferenceEquals(motionOwner,owner) && motionMoving.HasValue &&
+                    unchecked((int)(motionStateStamp-frame.Timestamp)) >= 0
+                    ? unchecked((int)(motionStateStamp-frame.Timestamp)) + Math.Max(0,(timeProvider.GetUtcNow()-motionStateReceived).TotalMilliseconds)
+                    : null;
             }
             aim=owner is null ? null : CaptureReturnedImagePose(owner,frame);
         }
@@ -279,7 +404,7 @@ public sealed partial class CozmoBridge
         new ImageWriter().WritePng(rgb, width, height, ColorComponents.RedGreenBlue, output);
         var metadata = JsonSerializer.SerializeToElement(new
         {
-            frame.ImageId, robotTimestamp = frame.Timestamp, frame.ReceivedUtc, width, height,
+            frame.ImageId, robotTimestamp = frame.Timestamp, captureRobotTimestamp = frame.Timestamp, ageMs = captureAgeMs, movingAtCapture, frame.ReceivedUtc, width, height,
             frame.IsColor, frame.Encoding,
             headAngleRad = head, annotated = annotate && reports is not null,
             visionProcessed = reports is not null, latestReceivedImageId = newest.ImageId,

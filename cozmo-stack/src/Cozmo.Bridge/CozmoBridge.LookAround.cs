@@ -18,7 +18,7 @@ public sealed partial class CozmoBridge
     // (0x00545D50, 0x0054642C); image time/pose follows 0x0051879C.
     // Hold the normal command/Selection bracket across the scan, not any
     // reaction lock. Every cliff/pickup/unexpected movement remains live.
-    internal async Task<LookAroundReply> LookAround(int headings,float? headRadians,bool returnToStart,CancellationToken token)
+    internal async Task<LookAroundReply> LookAround(int headings,float? headRadians,bool returnToStart,CancellationToken token,bool waitForStill=false)
     {
         ThrowIfDisposed();
         if(headings is <4 or >8)throw new ArgumentException("headings must be 4 through 8");
@@ -54,6 +54,13 @@ public sealed partial class CozmoBridge
             if(owner.ActionList.ExternalActionsDisabled)return "external actions disabled by a reaction";
             return null;
         }
+        double? ScanImageAge(ScanImage item)
+        {
+            lock (cameraGate)
+                return ReferenceEquals(motionOwner,item.Pose.Owner) && unchecked((int)(motionStateStamp-item.Pose.Timestamp))>=0
+                    ? unchecked((int)(motionStateStamp-item.Pose.Timestamp)) + Math.Max(0,(timeProvider.GetUtcNow()-motionStateReceived).TotalMilliseconds)
+                    : null;
+        }
         LookAroundReply Finish(string? reason)
         {
             // All IDs become deliverable now, and thus receive the full 60 s
@@ -70,7 +77,7 @@ public sealed partial class CozmoBridge
                 engineResult=lastResult, stopReason=reason, requestedHeadings=headings, capturedHeadings=images.Count,
                 startHeadingRad=start,originId=origin,returnToStartRequested=returnToStart,returnedToStart=returned,
                 images=images.Select((item,index)=>new { imageId=item.Image.Metadata.GetProperty("imageId").GetUInt32(),
-                    robotTimestamp=item.Pose.Timestamp,worldHeadingRad=item.Pose.Body,
+                    robotTimestamp=item.Pose.Timestamp,captureRobotTimestamp=item.Pose.Timestamp,ageMs=ScanImageAge(item),movingAtCapture=item.Image.Metadata.GetProperty("movingAtCapture"),worldHeadingRad=item.Pose.Body,
                     relativeHeadingRad=Radians.Rescale((float)(item.Pose.Body-start)),requestedRelativeHeadingRad=item.RequestedHeading,
                     headAngleRad=item.Pose.Head,robotPose=new { xMm=item.Pose.Position!.Value.X,yMm=item.Pose.Position.Value.Y,
                         zMm=item.Pose.Position.Value.Z,headingRad=item.Pose.Body,originId=item.Pose.Origin },
@@ -159,6 +166,18 @@ public sealed partial class CozmoBridge
 
         async Task<ScanImage?> CaptureSettled(uint stamp,CameraFrame? previous,double relative)
         {
+            if (waitForStill)
+            {
+                try
+                {
+                    var selected = await WaitSettledCamera(owner!,origin,stamp,previous,stop.Token).ConfigureAwait(false);
+                    var image = GetCameraImageCore(false,false,out var pose,selected);
+                    using (engine.EnterSynchronousOwner())
+                        return Block() is null && pose is { Failure:null, Position:not null } && ReferenceEquals(pose.Owner,owner) && pose.Origin==origin
+                            ? new(image,pose,relative) : null;
+                }
+                catch (InvalidOperationException error) { Halt(error.Message); return null; }
+            }
             using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(2));
             using var wait=CancellationTokenSource.CreateLinkedTokenSource(stop.Token,deadline.Token);
             while(!wait.IsCancellationRequested)

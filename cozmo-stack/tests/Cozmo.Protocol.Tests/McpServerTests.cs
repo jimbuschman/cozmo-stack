@@ -211,6 +211,8 @@ public sealed class McpServerTests
             var actual = System.Text.Json.Nodes.JsonNode.Parse(tool.GetProperty("inputSchema").GetRawText())!.AsObject();
             Assert.Equal("boolean", actual["properties"]!["detail"]!["type"]!.ToString());
             actual["properties"]!.AsObject().Remove("detail");
+            if (entry.GetProperty("name").GetString()=="approach-image-point")
+                actual["properties"]!["waitForStill"]!["default"] = false;
             Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(entry.GetProperty("argumentsSchema").GetRawText()), actual));
         }
         var state = Data(await client.Tool("get_state", new { }));
@@ -758,6 +760,41 @@ public sealed class McpServerTests
         Assert.Contains("radians", failure.GetProperty("summary").GetString(), StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task StillImageDefaultWaitsForPostMotionCaptureAndReportsTimeout()
+    {
+        using var f = new Fixture(sourceNvEmpty: true);
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        await using var client = new Client(bridge);
+        await client.Initialize(normal: false);
+        f.Motors(RobotStatusFlag.IsMoving | RobotStatusFlag.AreWheelsMoving);
+        f.Image(5000);
+        var moving = Data(await client.Request("tools/call", new { name = "get_camera_image", arguments = new { waitForStill = false } }));
+        Assert.True(moving.GetProperty("movingAtCapture").GetBoolean());
+        int call = await client.Send("tools/call", new { name = "get_camera_image", arguments = new { } });
+        var pending = client.Receive(call);
+        Assert.False(pending.IsCompleted);
+        f.Motors(RobotStatusFlag.IsMoving | RobotStatusFlag.AreWheelsMoving);
+        f.Image(5001);
+        Assert.False(pending.IsCompleted);
+        f.Motors();
+        f.Image(5002); // At the first observed still state, not strictly after it.
+        Assert.False(pending.IsCompleted);
+        f.Motors();
+        f.Image(5003);
+        uint stamp = f.Robot.StoredState!.Timestamp;
+        var settled = Data(await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(5003u, settled.GetProperty("imageId").GetUInt32());
+        Assert.Equal(stamp, settled.GetProperty("captureRobotTimestamp").GetUInt32());
+        Assert.False(settled.GetProperty("movingAtCapture").GetBoolean());
+        Assert.True(settled.GetProperty("ageMs").GetDouble() >= 0);
+        f.Motors(RobotStatusFlag.IsMoving | RobotStatusFlag.AreWheelsMoving);
+        f.Image(5004);
+        var timeout = (await client.Request("tools/call", new { name = "get_camera_image", arguments = new { } })).GetProperty("result");
+        Assert.True(timeout.GetProperty("isError").GetBoolean());
+        Assert.Contains("No verified still camera image", timeout.GetProperty("structuredContent").GetProperty("error").GetString());
+    }
+
     // A duplex, line-oriented in-process MCP client. Every call crosses serialized JSON-RPC.
     // The channel readers remain open while awaiting replies, as a stdio client does.
     internal sealed class Client : IAsyncDisposable
@@ -790,7 +827,16 @@ public sealed class McpServerTests
             await Input.WaitRead();
         }
         internal async Task<JsonElement> Request(string method, object parameters) => await Receive(await Send(method, parameters));
-        internal Task<JsonElement> Tool(string name, object arguments) => Request("tools/call", new { name, arguments });
+        internal Task<JsonElement> Tool(string name, object arguments)
+        {
+            if (name is "get_camera_image" or "look-around" or "approach-image-point")
+            {
+                var args = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(arguments))!.AsObject();
+                if (!args.ContainsKey("waitForStill")) args["waitForStill"] = false;
+                arguments = args;
+            }
+            return Request("tools/call", new { name, arguments });
+        }
         internal async Task<JsonElement> NextAfterRequest(string method, object parameters)
         {
             await Send(method, parameters);
