@@ -41,7 +41,14 @@ public sealed class VisitInterestingEdgeBehavior : SteppedBehavior, IDisposable
     {
         public float Scalar24()=>(float)MemoryMap.ContentPrecisionMm;
         public uint Ray30(Point2f first,Point2f second,IReadOnlyList<bool> contentTypes)=>
-            map.HasCollisionRayWithTypes(new(first.X,first.Y),new(second.X,second.Y),type=>contentTypes[(int)type])?1u:0u;
+            map.Tree.HasCollisionRayWithTypes(new(first.X,first.Y),new(second.X,second.Y),NativeMask(contentTypes))?1u:0u;
+        // 0x0068176E queries the native tree only. Archived hazards remain in the actual planner.
+        private static uint NativeMask(IReadOnlyList<bool> types)
+        {
+            uint mask=0;
+            for(int i=0;i<11;i++)if(types[i])mask|=1u<<i;
+            return mask;
+        }
     }
 
     public InterestingEdgeGoalSelector Goals {get;}=new();
@@ -51,6 +58,9 @@ public sealed class VisitInterestingEdgeBehavior : SteppedBehavior, IDisposable
     private LifecycleConfig? _life;
     private long _generation;
     private int _retired;
+    // Host-only policy: let other Freeplay behaviors act after an unreachable vantage.
+    private const float C2FailureBackoffSeconds=30f;
+    private float _c2RetryAfterSec;
     private uint _waitTag,_squintTag;     // +0x174, +0x180
     private RetainedSubscription? _waiting; // +0x178/+0x17C
     private double _startArea;            // +0x188, written only by StartWaitingForEdges
@@ -83,6 +93,7 @@ public sealed class VisitInterestingEdgeBehavior : SteppedBehavior, IDisposable
     // 0x005E6520..0x005E6824. Mutates its own vantage state and draws RNG on every evaluation, even when it returns false.
     protected override bool IsRunnableInternal(BehaviorContext context)
     {
+        if(!EngineRunning && _originalRobot?.Engine.Options.C2.VisitEdgeBackoff==true && Now<_c2RetryAfterSec)return false;
         if(NativeInputs is null && _originalRobot is {} robot)
         {
             var runtime=robot.NativeBehaviorRuntime;
@@ -165,10 +176,25 @@ public sealed class VisitInterestingEdgeBehavior : SteppedBehavior, IDisposable
                     Info(".S1.Retry",$"Trying again ({attempt})");
                     MoveToVantagePoint(unchecked((byte)(attempt+1)),g);
                 }
-                else Info(".S1.Bail","Could not reach the vantage point; not retrying");
+                else
+                {
+                    Info(".S1.Bail","Could not reach the vantage point; not retrying");
+                    C2Backoff(completed.Result);
+                }
                 break;
-            case CategoryAbort:Info(".S1.Unhandled",$"Unhandled result 0x{completed.Result:X8}");break;
+            case CategoryAbort:
+                Info(".S1.Unhandled",$"Unhandled result 0x{completed.Result:X8}");
+                C2Backoff(completed.Result);
+                break;
         }
+    }
+    // Native callback 0x005E8E74..0x005E8F4A has no cooldown. This is a switchable C2 policy;
+    // native action results, retries, mood and reaction dispatch are unchanged. Cancellation is category 2.
+    private void C2Backoff(uint result)
+    {
+        if(_originalRobot?.Engine.Options.C2.VisitEdgeBackoff!=true)return;
+        _c2RetryAfterSec=Now+C2FailureBackoffSeconds;
+        _originalRobot.Engine.EmitStackLog($"{CozmoC2Settings.VisitEdgeBackoffName}: {Id} terminal vantage failure 0x{result:X8}; retry after {C2FailureBackoffSeconds}s");
     }
     // S2 0x005E7BFC..0x005E7CDA: queued directly on the ActionList, not the common acting handle.
     private void GatherBorderPrecision(long g)
