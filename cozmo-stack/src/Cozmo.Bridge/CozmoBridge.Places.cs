@@ -114,6 +114,7 @@ public sealed partial class CozmoBridge
     private EngineRobot? nearbyPlaceOwner;
     private void OnPlaceState(EngineRobotState state)
     {
+        MaybeScheduleFrontierForState(state);
         if(!Robot.Engine.Options.C2.MapPlaces)return;
         using var engine=Robot.Engine.EnterSynchronousOwner();using var world=Robot.LocalizationWorld.EnterPoseMutation();
         // RobotStatePublished runs after Robot::Update (0x0052F6E4..0x0052F716).
@@ -215,7 +216,7 @@ public sealed partial class CozmoBridge
             // Host skill policy: one fresh, guarded native turn/camera sweep on a
             // planning refusal, then resolve the same label again against the current
             // origin graph. No blind retry after cancellation or a safety failure.
-            var scan=await LookAround(4,null,true,token,waitForStill:true).ConfigureAwait(false);
+            var scan=await LookAround(4,null,true,token,waitForStill:true,markLooked:false).ConfigureAwait(false);
             if(scan.Metadata.GetProperty("status").GetString()!="completed")
                 return Finish(result,"fresh look-around stopped: "+scan.Metadata.GetProperty("stopReason").GetString(),target);
         }

@@ -50,7 +50,7 @@ public sealed partial class CozmoBridge
 
     private JsonElement BoundedMapMetadata(WorldPose? pose,double radiusMm,int limit,SourceQuadBounds root,
         MemoryMapCell[] cells,MappedHazard[]? hazards,RoomLayer[]? rooms,C2ChargerEstimate? chargerMemory,
-        List<MapObject> objects,object? image,bool available)
+        List<MapObject> objects,object? image,bool available,LookedCoverage? coverage=null)
     {
         var orderedHazards=(hazards??[]).OrderBy(h=>HazardDistance(h,pose)).ThenBy(h=>h.AgeMs).ToArray();
         var hazardCounts=orderedHazards.GroupBy(h=>h.Origin).ToDictionary(g=>g.Key,g=>g.Count());
@@ -101,6 +101,12 @@ public sealed partial class CozmoBridge
                 limit,detailLimit=detail,omitted,regions=selected,chargerMemory,
                 roomMaps=rooms is null?null:shownRooms,rememberedHazards=hazards is null?null:shownHazards,
                 objects=shownObjects,image=boundedImage },Json);
+            if(coverage is not null)
+            {
+                var withCoverage=JsonNode.Parse(metadata.GetRawText())!.AsObject();
+                withCoverage["lookedCoverage"]=JsonSerializer.SerializeToNode(coverage,Json);
+                metadata=JsonSerializer.SerializeToElement(withCoverage,Json);
+            }
             if(Encoding.UTF8.GetByteCount(metadata.GetRawText())<=MapMetadataByteLimit)return metadata;
             // Deterministically shorten detail and region prefixes, preserving
             // counts and closest entries. PNG is independent of this cap.
@@ -130,11 +136,13 @@ public sealed partial class CozmoBridge
         var faces = new List<MapFace>();
         MappedPlace[]? places=null;
         DriftObservation? drift=null;
+        LookedLayer[] looked=[];
         using (Robot.Engine.EnterSynchronousOwner())
         {
             var world = Robot.LocalizationWorld;
             using var poseRead = world.EnterPoseMutation();
             pose = ReadWorldPose();
+            if(Robot.Engine.Options.C2.MapImage&&pose is not null)looked=Robot.Engine.RoomMap.LookedLayers(Robot.Engine.Robot);
             if(c2Image && Robot.Engine.Options.C2.MapReanchor && Robot.Engine.Robot is { } driftOwner)drift=driftOwner.C2Drift.Snapshot();
             if(c2Image && Robot.Engine.Options.C2.MapPlaces)places=Robot.Engine.RoomMap.Places(Robot.Engine.Robot);
             rememberedHazards = Robot.Engine.Options.C2.ObstacleMemory ? Robot.Engine.RoomMap.Hazards(Robot.Engine.Robot) : null;
@@ -142,7 +150,7 @@ public sealed partial class CozmoBridge
             chargerMemory = Robot.Engine.Options.C2.ChargerMemory ? Robot.Engine.C2ChargerMemory.Get(pose is null ? null : Robot.Engine.Robot) : null;
             // MapComponent::GetCurrentMemoryMapHelper 0x0067EA5C..0x0067EA88.
             if (pose is null || world.Maps.CurrentOrigin != pose.OriginId || world.Maps.Current is not { } map)
-                return new(BoundedMapMetadata(pose,radiusMm,limit,default,[],rememberedHazards,roomMaps,chargerMemory,objects,null,false),null);
+                return new(BoundedMapMetadata(pose,radiusMm,limit,default,[],rememberedHazards,roomMaps,chargerMemory,objects,null,false,Robot.Engine.Options.C2.MapImage&&pose is not null?Coverage(pose,radiusMm,looked):null),null);
 
             (root, cells) = map.Tree.CaptureCells(pose.XMm, pose.YMm, radiusMm);
             if (Robot.Engine.Robot!.TryGetNativeOriginOwner(pose.OriginId, out var origin) && origin is not null)
@@ -207,9 +215,10 @@ public sealed partial class CozmoBridge
 
         byte[]? png = null;
         object? image = null;
-        if (c2Image) (png, image) = RenderC2Map(pose, radiusMm, cells, objects, faces, rememberedHazards, roomMaps, chargerMemory,places,drift);
+        if (c2Image) (png, image) = RenderC2Map(pose, radiusMm, cells, objects, faces, rememberedHazards, roomMaps, chargerMemory,places,drift,looked);
         else if (render) png = RenderMap(pose, radiusMm, cells, objects);
-        var metadata=BoundedMapMetadata(pose,radiusMm,limit,root,cells,rememberedHazards,roomMaps,chargerMemory,objects,image,true);
+        var metadata=BoundedMapMetadata(pose,radiusMm,limit,root,cells,rememberedHazards,roomMaps,chargerMemory,objects,image,true,Robot.Engine.Options.C2.MapImage?Coverage(pose,radiusMm,looked):null);
+        if(looked.Length>0)ScheduleFrontierOffer();
         return new(metadata, png);
     }
 

@@ -18,7 +18,7 @@ public sealed partial class CozmoBridge
     // (0x00545D50, 0x0054642C); image time/pose follows 0x0051879C.
     // Hold the normal command/Selection bracket across the scan, not any
     // reaction lock. Every cliff/pickup/unexpected movement remains live.
-    internal async Task<LookAroundReply> LookAround(int headings,float? headRadians,bool returnToStart,CancellationToken token,bool waitForStill=false,Func<EngineRobot,bool>? stopAfterHeading=null)
+    internal async Task<LookAroundReply> LookAround(int headings,float? headRadians,bool returnToStart,CancellationToken token,bool waitForStill=false,Func<EngineRobot,bool>? stopAfterHeading=null,bool markLooked=true)
     {
         ThrowIfDisposed();
         if(headings is <4 or >8)throw new ArgumentException("headings must be 4 through 8");
@@ -73,6 +73,7 @@ public sealed partial class CozmoBridge
                     if(ReferenceEquals(item.Pose.Owner,engine.Robot)&&!item.Pose.Owner.Lifetime.Destroying)
                         returnedImages[item.Image.Metadata.GetProperty("imageId").GetUInt32()]=item.Pose with { DeliveredAt=now };
             }
+            if(markLooked)foreach(var item in images)RecordLookedImage(item.Pose);
             var metadata=JsonSerializer.SerializeToElement(new { status=reason is null?"completed":images.Count>0||admitted?"interrupted":"not-admitted",
                 engineResult=lastResult, stopReason=reason, requestedHeadings=headings, capturedHeadings=images.Count,
                 startHeadingRad=start,originId=origin,returnToStartRequested=returnToStart,returnedToStart=returned,

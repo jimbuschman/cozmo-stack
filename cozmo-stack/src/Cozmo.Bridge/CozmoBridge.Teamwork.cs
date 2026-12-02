@@ -215,7 +215,7 @@ public sealed partial class CozmoBridge
                     if (waitForStill)
                     {
                         var selected = await WaitSettledCamera(owner, origin, timestamp, frameAtCompletion, token).ConfigureAwait(false);
-                        freshImage = GetCameraImageCore(false, true, out _, selected).Metadata;
+                        freshImage = GetCameraImageCore(false, true, out _, selected,markLooked:false).Metadata;
                         fresh = freshImage.Value.GetProperty("imageId").GetUInt32();
                     }
                     else
@@ -223,7 +223,7 @@ public sealed partial class CozmoBridge
                         fresh = await WaitForFreshImageId(owner, origin, id, timestamp, frameAtCompletion, token).ConfigureAwait(false);
                         if (fresh.HasValue)
                         {
-                            var image = GetCameraImage();
+                            var image = GetCameraImageCore(false,true,out _,markLooked:false);
                             if (image.Metadata.GetProperty("imageId").GetUInt32()==fresh.Value) freshImage=image.Metadata;
                         }
                     }
