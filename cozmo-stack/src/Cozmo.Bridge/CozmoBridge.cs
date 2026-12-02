@@ -170,6 +170,8 @@ public sealed partial class CozmoBridge
             cliffHoldActive = connected && Robot.Engine.Robot?.C2CliffHoldActive == true,
             connection = new { connected, ready = connected && Robot.Engine.IsReadyDelivered, link = Robot.Transport.State.ToString() },
             pose = ReadWorldPose(),
+            drift = connected && Robot.Engine.Options.C2.MapReanchor && Robot.Engine.Robot is { } driftOwner ?
+                DriftSummary(driftOwner.C2Drift.Snapshot()) : null,
             batteryVolts = raw?.BatteryVoltage,
             camera = new
             {

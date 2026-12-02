@@ -1192,7 +1192,7 @@ public sealed class CozmoSensors
                         UnexpectedMovement.BodyTrackLocked = (_robot.Motion.LockedTracks & CozmoMotion.BodyTrack) != 0;
                         var movement = UnexpectedMovement.Update(s);
                         if(movement is not null)
-                        {_robot.Engine.QueueAppEvent(UnexpectedMovementDetected,movement);UnexpectedMovementDetectedInternal?.Invoke(movement);}
+                        {er.C2UnexpectedDrift();_robot.Engine.QueueAppEvent(UnexpectedMovementDetected,movement);UnexpectedMovementDetectedInternal?.Invoke(movement);}
                     }
                     // M11-044's moved-since-localized OR is before the treads/origin/history branches.
                     _robot.LocalizationWorld.NoteRobotState((s.Status&(uint)RobotStatusFlag.HeadInPos)==0 || s.Has(RobotStatusFlag.AreWheelsMoving),
@@ -1212,6 +1212,7 @@ public sealed class CozmoSensors
                         if(admission==0)
                         {
                             bool updated=CliffThresholdSchedule(s); // before-pose, UpdateCurrPoseFromHistory, after-pose
+                            if(updated && FrameMatches(s) && OffTreads.Current==OffTreadsState.OnTreads)er.C2ObserveDrift(s);
                             er.LastFullStateResult=updated?0u:1u;
                             if(FrameMatches(s)){_frameMismatchCount=0;runTail=true;}
                             else

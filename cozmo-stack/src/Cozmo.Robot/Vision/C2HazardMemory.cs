@@ -1,9 +1,9 @@
 namespace Cozmo.Robot.Vision;
 
 internal sealed record RememberedHazard(MemoryMapContentType Type, Vec2[] Polygon, uint? ObjectId,
-    uint Timestamp, DateTimeOffset SeenAt);
+    uint Timestamp, DateTimeOffset SeenAt, bool LowConfidence=false);
 internal sealed record MappedHazard(RoomOrigin Origin, [property: System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<MemoryMapContentType>))] MemoryMapContentType Type, uint? ObjectId,
-    Vec2[] LocalPolygon, Vec2[]? CurrentPolygon, long AgeMs);
+    Vec2[] LocalPolygon, Vec2[]? CurrentPolygon, long AgeMs, bool LowConfidence=false);
 
 internal sealed partial class C2RoomMap
 {
@@ -43,6 +43,14 @@ internal sealed partial class C2RoomMap
             else if (unchecked((int)(data.Last - records[index].Timestamp)) > 0) records[index] = item;
         }
         if (added) owner.Engine.EmitStackLog($"{CozmoC2Settings.ObstacleMemoryName}: retained {data.Type} in origin {origin}");
+    }
+
+    // Hint confidence is metadata, never a relaxation of an actual obstacle or cliff.
+    internal void MarkHazardsBeforeHint(EngineRobot owner)
+    {
+        lock(_gate)
+            foreach(var layer in _layers.Where(p=>p.Key.Epoch==owner.C2MapOwnerEpoch).Select(p=>p.Value))
+                for(int i=0;i<layer.Hazards.Count;i++)layer.Hazards[i]=layer.Hazards[i] with {LowConfidence=true};
     }
 
     private static bool SameFootprint(Vec2[] left, Vec2[] right) =>
@@ -87,7 +95,7 @@ internal sealed partial class C2RoomMap
                     if (supersedeArchivedCharger && h.Type==MemoryMapContentType.ObstacleCharger &&
                         (source!=current || h.Timestamp!=live!.LastObservedTimestamp)) continue;
                     result.Add(new(source, h.Type, h.ObjectId, h.Polygon.ToArray(), polygon,
-                        Math.Max(0, (long)(now - h.SeenAt).TotalMilliseconds)));
+                        Math.Max(0, (long)(now - h.SeenAt).TotalMilliseconds),h.LowConfidence||(anchored&&path.Hint)));
                 }
             }
         }

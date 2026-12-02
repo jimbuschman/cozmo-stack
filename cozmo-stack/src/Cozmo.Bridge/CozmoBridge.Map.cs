@@ -74,7 +74,7 @@ public sealed partial class CozmoBridge
                     .Take(remaining).ToArray();
                 remaining-=landmarks.Length;
                 int hazardCount=hazardCounts.GetValueOrDefault(layer.Origin);
-                return new { layer.Origin,layer.Anchored,layer.ToCurrent,layer.RejoinedAt,landmarks,
+                return new { layer.Origin,layer.Anchored,layer.ToCurrent,layer.RejoinedAt,layer.HintAnchored,landmarks,
                     landmarkCount=layer.Landmarks.Length,landmarksOmitted=layer.Landmarks.Length-landmarks.Length,
                     hazardCount,hazardsOmitted=hazardCount-shownHazards.Count(h=>h.Origin==layer.Origin) };
             }).ToArray();
@@ -129,11 +129,13 @@ public sealed partial class CozmoBridge
         bool c2Image = render && Robot.Engine.Options.C2.MapImage;
         var faces = new List<MapFace>();
         MappedPlace[]? places=null;
+        DriftObservation? drift=null;
         using (Robot.Engine.EnterSynchronousOwner())
         {
             var world = Robot.LocalizationWorld;
             using var poseRead = world.EnterPoseMutation();
             pose = ReadWorldPose();
+            if(c2Image && Robot.Engine.Options.C2.MapReanchor && Robot.Engine.Robot is { } driftOwner)drift=driftOwner.C2Drift.Snapshot();
             if(c2Image && Robot.Engine.Options.C2.MapPlaces)places=Robot.Engine.RoomMap.Places(Robot.Engine.Robot);
             rememberedHazards = Robot.Engine.Options.C2.ObstacleMemory ? Robot.Engine.RoomMap.Hazards(Robot.Engine.Robot) : null;
             roomMaps = Robot.Engine.Options.C2.MapReanchor ? Robot.Engine.RoomMap.Snapshot(pose is null ? null : Robot.Engine.Robot) : null;
@@ -199,7 +201,7 @@ public sealed partial class CozmoBridge
 
         byte[]? png = null;
         object? image = null;
-        if (c2Image) (png, image) = RenderC2Map(pose, radiusMm, cells, objects, faces, rememberedHazards, roomMaps, chargerMemory,places);
+        if (c2Image) (png, image) = RenderC2Map(pose, radiusMm, cells, objects, faces, rememberedHazards, roomMaps, chargerMemory,places,drift);
         else if (render) png = RenderMap(pose, radiusMm, cells, objects);
         var metadata=BoundedMapMetadata(pose,radiusMm,limit,root,cells,rememberedHazards,roomMaps,chargerMemory,objects,image,true);
         return new(metadata, png);

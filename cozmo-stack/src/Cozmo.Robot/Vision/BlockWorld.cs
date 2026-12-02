@@ -1386,6 +1386,7 @@ public sealed partial class BlockWorld
             return 1;
         }
         owner.MarkVisionPoseUpdated();                                           // S15 0x00515A88..0x00515A8C: [Robot+0x2C6] := 1
+        owner.C2ResetDriftFromLandmark(); // host estimate reset only after native localization succeeds
         return 0;
     }
 

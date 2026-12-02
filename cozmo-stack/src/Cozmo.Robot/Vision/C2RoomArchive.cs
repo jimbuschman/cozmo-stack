@@ -3,7 +3,7 @@ using Cozmo.Protocol;
 namespace Cozmo.Robot.Vision;
 
 internal sealed record SavedLayer(Guid Id, uint Origin, RoomLandmark[] Landmarks, RememberedHazard[] Hazards, RoomPlace[]? Places = null);
-internal sealed record SavedJoin(Guid From, Guid To, RoomPose Transform, DateTimeOffset At);
+internal sealed record SavedJoin(Guid From, Guid To, RoomPose Transform, DateTimeOffset At,bool Hint=false);
 internal sealed record SavedRoom(int Version, uint Serial, SavedLayer[] Layers, SavedJoin[] Joins, Guid Revision)
 {
     private static bool Finite(RoomPose p) => double.IsFinite(p.XMm) && double.IsFinite(p.YMm) && double.IsFinite(p.HeadingRad);
@@ -47,7 +47,7 @@ internal sealed partial class C2RoomMap
                 foreach (var edge in layer.Joins.Values)
                 {
                     var other = _layers[edge.To].PersistentId;
-                    if (layer.PersistentId.CompareTo(other)<0) joins.Add(new(layer.PersistentId,other,edge.Transform,edge.At));
+                    if (layer.PersistentId.CompareTo(other)<0) joins.Add(new(layer.PersistentId,other,edge.Transform,edge.At,edge.Hint));
                 }
             }
             return new(1,serial,layers.ToArray(),joins.ToArray(),Guid.NewGuid());
@@ -76,7 +76,7 @@ internal sealed partial class C2RoomMap
             foreach (var edge in file.Joins.OrderByDescending(j => j.At))
             {
                 var from = keys[edge.From]; var to = keys[edge.To];
-                if (!PathsTo(from).ContainsKey(to)) Link(from,to,edge.Transform,edge.At);
+                if (!PathsTo(from).ContainsKey(to)) Link(from,to,edge.Transform,edge.At,edge.Hint);
             }
         }
     }

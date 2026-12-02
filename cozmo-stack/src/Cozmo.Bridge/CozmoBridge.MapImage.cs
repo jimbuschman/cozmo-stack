@@ -33,7 +33,7 @@ public sealed partial class CozmoBridge
     };
 
     private (byte[] Png, object Info) RenderC2Map(WorldPose pose, double radiusMm, MemoryMapCell[] cells, List<MapObject> objects,
-        List<MapFace> faces, MappedHazard[]? hazards, RoomLayer[]? rooms, C2ChargerEstimate? charger,MappedPlace[]? places)
+        List<MapFace> faces, MappedHazard[]? hazards, RoomLayer[]? rooms, C2ChargerEstimate? charger,MappedPlace[]? places,DriftObservation? drift)
     {
         // Layers whose transform to the current map is unknown cannot be placed in it. Each is drawn faded
         // in its own panel, in its own coordinates, and reported with offsetUnknown.
@@ -74,7 +74,7 @@ public sealed partial class CozmoBridge
             anchoredHazards++;
             var points = polygon.Select(p => (PX(p.X), PY(p.Y))).ToArray();
             canvas.FillPolygon(points, C2HazardFill, 0.6, C2MapSize);
-            canvas.Outline(points, C2HazardEdge, 1, C2MapSize);
+            canvas.Outline(points, C2HazardEdge, hazard.LowConfidence ? .6 : 1, C2MapSize);
         }
 
         // World origin, when it is in view.
@@ -97,6 +97,15 @@ public sealed partial class CozmoBridge
         foreach (var face in faces)
             canvas.Disc(PX(face.XMm), PY(face.YMm), 5, C2FaceColor, 1, C2MapSize);
 
+        // Diagnostic trail since last anchor, corrected by an explicit C2 hint.
+        // It is not collision geometry or a verified route.
+        var trail=drift is { } d && d.OriginId==pose.OriginId?d.Trail:Array.Empty<RoomPose>();
+        for(int i=1;i<trail.Length;i++)
+        {
+            var a=trail[i-1];var b=trail[i];
+            if(Math.Abs(a.XMm-pose.XMm)<=radiusMm&&Math.Abs(a.YMm-pose.YMm)<=radiusMm&&Math.Abs(b.XMm-pose.XMm)<=radiusMm&&Math.Abs(b.YMm-pose.YMm)<=radiusMm)
+                canvas.Line(PX(a.XMm),PY(a.YMm),PX(b.XMm),PY(b.YMm),0xC0D0E0,.75,C2MapSize);
+        }
         double cx = PX(pose.XMm), cy = PY(pose.YMm);
         var (sin, cos) = Math.SinCos(pose.HeadingRad);
         canvas.Disc(cx, cy, 6, C2RobotColor, 1, C2MapSize);
@@ -166,10 +175,12 @@ public sealed partial class CozmoBridge
                 face = "orange disc",
                 rememberedHazard = "red polygon (C2:map-obstacle-memory)",
                 place = "mint marker and uppercase label (C2:map-places); faded in detached maps",
+                driftTrail = "pale line since last anchor, corrected by explicit hints; not a verified route",
                 regions = "cells use the get_map colours: grey clear, dark grey unknown, red cliff, blue charger, yellow edge, purple other obstacle",
                 unanchored = "faded panels below the map: layers whose offset from the current map is unknown, each in its own coordinates (+X right, +Y up)",
             },
             places = drawnPlaces,
+            driftTrailSamples=trail.Length,
             faces = faces.Select(f => new { f.FaceId, f.Name, f.XMm, f.YMm, f.LastObservedTimestamp }),
             unanchoredLayers = panelInfo,
             unanchoredLayersNotDrawn = panels.Length - shown.Length,

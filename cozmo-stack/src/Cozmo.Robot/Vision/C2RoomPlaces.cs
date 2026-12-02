@@ -12,7 +12,7 @@ internal sealed record RoomPlace(string Name,string? Note,RoomPose Pose,DateTime
         (Note is null || Encoding.UTF8.GetByteCount(Note)<=NoteBytes) &&
         double.IsFinite(Pose.XMm) && double.IsFinite(Pose.YMm) && double.IsFinite(Pose.HeadingRad);
 }
-internal sealed record MappedPlace(RoomOrigin Origin,RoomPlace Place,RoomPose? CurrentPose)
+internal sealed record MappedPlace(RoomOrigin Origin,RoomPlace Place,RoomPose? CurrentPose,bool HintAnchored=false)
 {
     public bool Anchored => CurrentPose.HasValue;
 }
@@ -49,7 +49,7 @@ internal sealed partial class C2RoomMap
             var current=new RoomOrigin(owner.C2MapOwnerEpoch,owner.CurrentOriginId);
             var paths=PathsTo(current);
             return _layers.Where(p=>p.Key.Epoch==current.Epoch).SelectMany(pair=>pair.Value.Places.Values.Select(place=>
-                new MappedPlace(pair.Key,place,paths.TryGetValue(pair.Key,out var path)?path.Pose.Apply(place.Pose):null)))
+                new MappedPlace(pair.Key,place,paths.TryGetValue(pair.Key,out var path)?path.Pose.Apply(place.Pose):null,path.Hint)))
                 .OrderBy(p=>p.Place.Name,StringComparer.OrdinalIgnoreCase).ThenBy(p=>p.Origin.Id).ThenBy(p=>p.Origin.ArchiveId).ToArray();
         }
     }
