@@ -154,7 +154,7 @@ public sealed partial class CozmoBridge
         BridgeEventPage page;
         lock (eventGate) page = CaptureEventPage(since, int.MaxValue, null, null,
             view: full ? EventView.Full : EventView.Compact);
-        int budget = full ? int.MaxValue : CompactToolReplyBytes - EchoPayloadCost(JsonSerializer.SerializeToElement(response, Json));
+        int budget = CompactToolReplyBytes - EchoPayloadCost(JsonSerializer.SerializeToElement(response, Json));
         response["during"] = JsonNode.Parse(FormatDuring(page, since, full, budget, completionTag).GetRawText());
     }
 
@@ -257,9 +257,122 @@ public sealed partial class CozmoBridge
         }
     }
 
+    // LLM-REPLY-BOUNDS-3: host presentation only. Raw read_events(detail:"full") remains unaltered.
+    // Group only routine sightings and repeat recognitions of the same identity. Do not merge
+    // different objects, or a first recognition/name change. Preserve original payloads in summaries.
+    private readonly record struct DetailSightingKey(string Type, int? FaceId = null, uint? ObjectId = null, string? Name = null);
+    private sealed record DetailSightings(string Type, int Count, long FirstCursor, long LastCursor,
+        DateTimeOffset FirstTimestampUtc, DateTimeOffset LastTimestampUtc,
+        uint? FirstRobotTimestamp, uint? LastRobotTimestamp, JsonElement LastPayload,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? FaceId,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] uint? ObjectId,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name);
+
+    private static (BridgeEvent[] Events, DetailSightings[] Sightings) CollapseDetailed(BridgeEvent[] entries)
+    {
+        var groups = new Dictionary<DetailSightingKey,List<BridgeEvent>>();
+        var previousName = new Dictionary<int,string>();
+        foreach (var entry in entries)
+        {
+            var payload = entry.Payload;
+            DetailSightingKey key;
+            if (entry.Type is "face-seen" or "face-recognised")
+            {
+                if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("faceId", out var id) ||
+                    id.ValueKind != JsonValueKind.Number || !id.TryGetInt32(out int faceId)) continue;
+                if (entry.Type == "face-recognised")
+                {
+                    if (!payload.TryGetProperty("name", out var nameField) || nameField.ValueKind != JsonValueKind.String ||
+                        nameField.GetString() is not { Length: > 0 } name) continue;
+                    string? prior = previousName.GetValueOrDefault(faceId);
+                    previousName[faceId] = name;
+                    if (prior != name) continue;
+                    key = new(entry.Type, FaceId: faceId, Name: name);
+                }
+                else key = new(entry.Type, FaceId: faceId);
+            }
+            else if (entry.Type is "cube-seen" or "charger-seen" or "object-seen")
+            {
+                if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("objectId", out var id) ||
+                    id.ValueKind != JsonValueKind.Number || !id.TryGetUInt32(out uint objectId)) continue;
+                key = new(entry.Type, ObjectId: objectId);
+            }
+            else if (entry.Type == "robot-state") key = new(entry.Type);
+            else continue;
+            if (!groups.TryGetValue(key,out var group)) groups.Add(key,group=[]);
+            group.Add(entry);
+        }
+        var collapsed = new HashSet<long>();
+        var sightings = new List<DetailSightings>();
+        foreach (var (key,group) in groups)
+        {
+            if (group.Count == 1) continue;
+            var first=group[0];var last=group[^1];
+            sightings.Add(new(key.Type,group.Count,first.Cursor,last.Cursor,first.TimestampUtc,last.TimestampUtc,
+                first.RobotTimestamp,last.RobotTimestamp,last.Payload,key.FaceId,key.ObjectId,key.Name));
+            foreach (var entry in group) collapsed.Add(entry.Cursor);
+        }
+        return (entries.Where(e=>!collapsed.Contains(e.Cursor)).ToArray(),sightings.ToArray());
+    }
+
+    // Only explicitly routine data may be omitted. Unknown event types are retained,
+    // as are every failure, reaction, safety event, identity change and owned completion.
+    private static bool OptionalDetailedEvent(BridgeEvent entry, uint? completionTag)
+    {
+        if (entry.Type == "action-completed")
+            return !(completionTag is { } tag && IsCompletionFor(entry,tag)) &&
+                entry.Payload.TryGetProperty("completion",out var completion) &&
+                completion.TryGetProperty("result",out var result) && result.ValueKind==JsonValueKind.Number &&
+                result.TryGetUInt32(out uint code) && code==0;
+        return entry.Type is "face-seen" or "cube-seen" or "charger-seen" or "object-seen" or "robot-state" or
+            "animation-started" or "animation-ended" or "needs-changed";
+    }
+
+    private static JsonElement FormatDetailedDuring(BridgeEventPage page,long since,int budget,uint? completionTag)
+    {
+        var (entries,sightings)=CollapseDetailed(page.Events.ToArray());
+        var required=entries.Where(e=>!OptionalDetailedEvent(e,completionTag)).ToArray();
+        // Prefer latest observations and summaries to older routine events, without
+        // biasing the required list towards either end of the action window.
+        var optional=entries.Where(e=>OptionalDetailedEvent(e,completionTag)).OrderByDescending(e=>e.Cursor).ToArray();
+        var groups=sightings.OrderByDescending(g=>g.LastCursor).ToArray();
+        int keepGroups=groups.Length,keepEvents=optional.Length;
+        JsonElement Render(bool exceeded=false)
+        {
+            int omitted=optional.Length-keepEvents+groups.Skip(keepGroups).Sum(g=>g.Count);
+            return JsonSerializer.SerializeToElement(new
+            {
+                page.Cursor,page.OldestCursor,page.Gap,
+                events=required.Concat(optional.Take(keepEvents)).OrderBy(e=>e.Cursor).ToArray(),
+                sightings=groups.Take(keepGroups).OrderBy(g=>g.FirstCursor).ToArray(),
+                omittedCount=omitted,budgetBytes=CompactToolReplyBytes,budgetExceeded=exceeded,
+                continuation=omitted==0 ? null : new { since, through=page.Cursor },
+            },Json);
+        }
+        var complete=Render();
+        if (EchoPayloadCost(complete)<=budget)return complete;
+        // If mandatory evidence alone exceeds the ceiling, flag the exception instead
+        // of truncating a failure or a safety report. read_events can still page the feed.
+        keepEvents=0;keepGroups=0;
+        if (EchoPayloadCost(Render())>budget)return Render(exceeded:true);
+        int LargestFit(int upper,Action<int> set)
+        {
+            int low=0,high=upper;
+            while(low<high)
+            {
+                int mid=low+(high-low+1)/2;set(mid);
+                if(EchoPayloadCost(Render())<=budget)low=mid;else high=mid-1;
+            }
+            set(low);return low;
+        }
+        keepGroups=LargestFit(groups.Length,n=>keepGroups=n);
+        keepEvents=LargestFit(optional.Length,n=>keepEvents=n);
+        return Render();
+    }
+
     private static JsonElement FormatDuring(BridgeEventPage page, long since, bool full, int budget, uint? completionTag)
     {
-        if (full) return JsonSerializer.SerializeToElement(page, Json);
+        if (full) return FormatDetailedDuring(page, since, budget, completionTag);
         var (ordinary, sightings) = Collapse(page.Events.ToArray());
         var (remaining, animations) = CollapseAnimations(ordinary);
         int keep = remaining.Length;
