@@ -59,8 +59,14 @@ and [Claude Code MCP reference](https://code.claude.com/docs/en/mcp).
 
 ## Tools and results
 
-There are 28 tools: the bridge's 24 commands, with their argument
-schemas, plus `get_state`, `get_camera_image`, `read_events` and `list_animations`.
+The default `--tool-profile full` exposes the complete existing tool catalogue.
+For a small model, add `"--tool-profile", "skills"` to your MCP arguments.
+The skills profile advertises only look-around, find-person, approach-person,
+go-to-place, label-place, list-places, go-home, say-text, animation (a short
+list of shipped Code Lab expressions), pickup, put-down, unstick,
+get_context (narration on by default), and get_image (still camera alias).
+Unlisted calls and hidden arguments are refused without dispatch. Use
+detail:true for evidence. Both stdio and HTTP use the chosen profile.
 Each description states success and failure meaning. The static `cozmo-guide`
 resource at `cozmo://guide` contains the [operating guide](CozmoGuide.md), including
 the complete `get_state` field reference. Discover it with `resources/list`, then
