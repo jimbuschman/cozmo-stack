@@ -19,6 +19,8 @@ public sealed record CozmoC2Settings
     public const string PersonFollowName = "C2:person-follow";
     public const string MapReanchorName = "C2:map-reanchor";
     public const string ObstacleMemoryName = "C2:map-obstacle-memory";
+    public const string MapPlacesName = "C2:map-places";
+    public bool MapPlaces { get; init; }
     public const string MapSaveName = "C2:map-save";
     public const string GoHomeName = "C2:go-home";
     public const string LinkReconnectName = "C2:link-reconnect";
@@ -46,7 +48,7 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true };
     public IReadOnlyList<string> ActiveExtensions
     {
         get
@@ -63,6 +65,7 @@ public sealed record CozmoC2Settings
             if (ObstacleMemory) active.Add(ObstacleMemoryName);
             if (VisitEdgeBackoff) active.Add(VisitEdgeBackoffName);
             if (MapSave) active.Add(MapSaveName);
+            if (MapPlaces) active.Add(MapPlacesName);
             if (GoHome) active.Add(GoHomeName);
             if (LinkReconnect) active.Add(LinkReconnectName);
             if (FaceRequests) active.Add(FaceRequestsName);

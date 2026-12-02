@@ -2,7 +2,7 @@ using Cozmo.Protocol;
 
 namespace Cozmo.Robot.Vision;
 
-internal sealed record SavedLayer(Guid Id, uint Origin, RoomLandmark[] Landmarks, RememberedHazard[] Hazards);
+internal sealed record SavedLayer(Guid Id, uint Origin, RoomLandmark[] Landmarks, RememberedHazard[] Hazards, RoomPlace[]? Places = null);
 internal sealed record SavedJoin(Guid From, Guid To, RoomPose Transform, DateTimeOffset At);
 internal sealed record SavedRoom(int Version, uint Serial, SavedLayer[] Layers, SavedJoin[] Joins, Guid Revision)
 {
@@ -14,7 +14,8 @@ internal sealed record SavedRoom(int Version, uint Serial, SavedLayer[] Layers, 
         foreach (var layer in Layers)
         {
             if (layer is null || layer.Id == Guid.Empty || !ids.Add(layer.Id) || layer.Landmarks is null ||
-                layer.Hazards is null || !layer.Landmarks.All(l => l is not null && Finite(l.Pose) &&
+                layer.Hazards is null || (layer.Places is { } places && (places.Any(p=>p is null || !p.Valid) ||
+                    places.Select(p=>p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=places.Length)) || !layer.Landmarks.All(l => l is not null && Finite(l.Pose) &&
                 (l.Type == ObjectType.Charger_Basic || CubeGeometry.IsCube(l.Type))) ||
                 !layer.Hazards.All(h => h is not null && Enum.IsDefined(h.Type) && MemoryMapTypes.BlocksTheRobot(h.Type) &&
                     h.Polygon is { Length: >= 2 } && h.Polygon.All(p => double.IsFinite(p.X) && double.IsFinite(p.Y)))) return false;
@@ -42,7 +43,7 @@ internal sealed partial class C2RoomMap
             foreach (var (origin, layer) in selected)
             {
                 layers.Add(new(layer.PersistentId, origin.Id, layer.Objects.Values.ToArray(),
-                    layer.Hazards.Where(h => DateTimeOffset.UtcNow - h.SeenAt <= HazardLifetime).ToArray()));
+                    layer.Hazards.Where(h => DateTimeOffset.UtcNow - h.SeenAt <= HazardLifetime).ToArray(),layer.Places.Values.ToArray()));
                 foreach (var edge in layer.Joins.Values)
                 {
                     var other = _layers[edge.To].PersistentId;
@@ -65,6 +66,8 @@ internal sealed partial class C2RoomMap
                 var layer = GetLayer(key);
                 layer.PersistentId = stored.Id;
                 foreach (var item in stored.Landmarks) layer.Objects[item.WorldObjectId] = item;
+                layer.Places.Clear();
+                foreach (var place in stored.Places ?? []) layer.Places.Add(place.Name,place);
                 layer.Hazards.Clear();
                 layer.Hazards.AddRange(stored.Hazards.Where(h => DateTimeOffset.UtcNow-h.SeenAt <= HazardLifetime));
             }

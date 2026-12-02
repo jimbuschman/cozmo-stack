@@ -59,12 +59,12 @@ public sealed partial class CozmoBridge : IDisposable
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiHeadAngleAsync(a.Number("radians"), ct))),
         new("lift", "Set lift height in millimetres. Success: completed with engineResult=0. Failure: isError, a nonzero engineResult, not-admitted or owner-retired; read detail, why and during.", [Number("heightMm", "Lift height in millimetres.")],
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiLiftHeightAsync(a.Number("heightMm"), ct))),
-        // DriveStraight.cs defaults the trailing bool to true. The factory at 0x00529EF6â€“0x00529F1A forwards it.
+        // DriveStraight.cs defaults the trailing bool to true. The factory at 0x00529EF6Ã¢â‚¬â€œ0x00529F1A forwards it.
         new("drive-straight", "Drive a signed relative distance in millimetres. Success: native engineResult=0. Failure: nonzero engineResult, not-admitted or owner-retired; read why and during before choosing another move.",
             [Number("distanceMm", "Signed distance in millimetres."), Number("speedMmps", "Speed in millimetres per second."),
              Boolean("shouldPlayAnimation", "Play the native driving animation. Set false for a quick drive without it.", true)],
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiDriveStraightAsync(a.Number("distanceMm"), a.Number("speedMmps"), a.Flag("shouldPlayAnimation"), ct))),
-        // TurnInPlace.cs packs four floats and isAbsolute. The factory at 0x0052AE74â€“0x0052AEBA consumes those five fields.
+        // TurnInPlace.cs packs four floats and isAbsolute. The factory at 0x0052AE74Ã¢â‚¬â€œ0x0052AEBA consumes those five fields.
         new("turn-in-place", "Turn the body using radians. Success: native engineResult=0; report.relocalizationCount records relocalizations. Failure: nonzero engineResult, not-admitted or owner-retired; inspect why and during.",
             [Angle, Number("speedRadPerSec", "Speed in radians per second."),
              Number("accelRadPerSec2", "Acceleration in radians per second squared."),
@@ -109,6 +109,16 @@ public sealed partial class CozmoBridge : IDisposable
         new("go-to-pose", "Drive to x/y millimetres and a heading in radians in the current world origin. Success: native engineResult=0. Failure: nonzero engineResult, not-admitted or owner-retired; inspect why and during. Supply an established world-origin target.",
             [Number("xMm", "World x in millimetres."), Number("yMm", "World y in millimetres."), Angle],
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiGotoPoseAsync(a.Number("xMm"), a.Number("yMm"), a.Number("angleRadians"), ct))),
+        new("label-place", "Remember a named place at the current world pose, or at a calibrated floor pixel (imageId, x, y together). Names are case-insensitive and unique; forget explicitly before replacing. Requires C2:map-places. Success: confirmed with the saved place. Failure: disabled, duplicate, invalid point or unavailable pose; inspect detail.",
+            [Text("name","Place name, up to 32 characters/64 UTF-8 bytes.",64),Text("note","Optional note, up to 240 UTF-8 bytes.",240,allowEmpty:true) with {Optional=true},
+             Integer("imageId","Returned image ID for a floor point.",0,uint.MaxValue) with {Optional=true},Integer("x","Horizontal floor pixel.",0,319) with {Optional=true},Integer("y","Vertical floor pixel.",0,239) with {Optional=true}],
+            (b,a,ct)=>b.LabelPlace(a,ct)),
+        new("list-places", "List saved named places in their own map origin and, when anchored, current world coordinates. Page using nextOffset. Requires C2:map-places. Success: confirmed with places and total. Failure: disabled or unavailable robot; inspect detail.",
+            [Integer("offset","First list index.",0,int.MaxValue,0),Integer("limit","Maximum places in this page.",1,16,16)],(b,a,ct)=>b.ListPlaces(a.Int("offset"),a.Int("limit"),ct)),
+        new("forget-place", "Remove all saved labels matching this name (case-insensitive), without altering the native map. Requires C2:map-places. Success: confirmed with removed count. Failure: unknown name, disabled or unavailable robot; inspect detail.",
+            [Text("name","Place name.",64)],(b,a,ct)=>b.ForgetPlace(a.Text("name"),ct)),
+        new("go-to-place", "Navigate to a named anchored place using native go-to-pose. Refuse unknown, ambiguous or unanchored names. On a planning failure only, try a fresh guarded look-around and one retry. Requires C2:map-places. Success: native engineResult=0. Failure: refused, nonzero native result, or changed origin; detail says where he stopped and why.",
+            [Text("name","Place name.",64)],(b,a,ct)=>b.GoToPlace(a.Text("name"),ct)),
         new("drive-off-charger", "Wake Cozmo on the charger and request one native DriveOffCharger run. Requires C2:charger-drive-off. Success: submitted confirms the request. Watch behavior and charger state for completion. Failure: not-admitted when disabled, off platform or blocked by another reaction.", [],
             (b, a, ct) => b.DriveOffCharger(ct)),
         new("explore", "Use when neither you nor Cozmo can see the target. Not for approaching a target already visible in the camera. Scan and drive short planned legs to map the nearby area. Success: report includes the stopping reason, completed legs and observed charger, cube, face and new hazard information. Failure: detail explains a blocked, interrupted or failed stage. Cancel the MCP request to stop.",

@@ -33,6 +33,7 @@ internal sealed partial class C2RoomMap
         internal Guid PersistentId { get; set; } = Guid.NewGuid();
         internal List<RememberedHazard> Hazards { get; } = new();
         internal Dictionary<uint, RoomLandmark> Objects { get; } = new();
+        internal Dictionary<string, RoomPlace> Places { get; } = new(StringComparer.OrdinalIgnoreCase);
         internal Dictionary<RoomOrigin, Join> Joins { get; } = new();
     }
 

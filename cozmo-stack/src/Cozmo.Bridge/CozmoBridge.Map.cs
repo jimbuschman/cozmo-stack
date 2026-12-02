@@ -83,7 +83,7 @@ public sealed partial class CozmoBridge
             var boundedImage=imageInfo?.DeepClone().AsObject();
             if(boundedImage is not null)
             {
-                foreach(string name in new[]{"faces","unanchoredLayers"})
+                foreach(string name in new[]{"faces","unanchoredLayers","places"})
                     if(imageInfo![name] is JsonArray all)
                     {
                         var shown=new JsonArray(all.Take(detail).Select(n=>n?.DeepClone()).ToArray());
@@ -128,11 +128,13 @@ public sealed partial class CozmoBridge
         // C2:map-image draws recent faces too; read them under the same gates as get_state.
         bool c2Image = render && Robot.Engine.Options.C2.MapImage;
         var faces = new List<MapFace>();
+        MappedPlace[]? places=null;
         using (Robot.Engine.EnterSynchronousOwner())
         {
             var world = Robot.LocalizationWorld;
             using var poseRead = world.EnterPoseMutation();
             pose = ReadWorldPose();
+            if(c2Image && Robot.Engine.Options.C2.MapPlaces)places=Robot.Engine.RoomMap.Places(Robot.Engine.Robot);
             rememberedHazards = Robot.Engine.Options.C2.ObstacleMemory ? Robot.Engine.RoomMap.Hazards(Robot.Engine.Robot) : null;
             roomMaps = Robot.Engine.Options.C2.MapReanchor ? Robot.Engine.RoomMap.Snapshot(pose is null ? null : Robot.Engine.Robot) : null;
             chargerMemory = Robot.Engine.Options.C2.ChargerMemory ? Robot.Engine.C2ChargerMemory.Get(pose is null ? null : Robot.Engine.Robot) : null;
@@ -197,7 +199,7 @@ public sealed partial class CozmoBridge
 
         byte[]? png = null;
         object? image = null;
-        if (c2Image) (png, image) = RenderC2Map(pose, radiusMm, cells, objects, faces, rememberedHazards, roomMaps, chargerMemory);
+        if (c2Image) (png, image) = RenderC2Map(pose, radiusMm, cells, objects, faces, rememberedHazards, roomMaps, chargerMemory,places);
         else if (render) png = RenderMap(pose, radiusMm, cells, objects);
         var metadata=BoundedMapMetadata(pose,radiusMm,limit,root,cells,rememberedHazards,roomMaps,chargerMemory,objects,image,true);
         return new(metadata, png);

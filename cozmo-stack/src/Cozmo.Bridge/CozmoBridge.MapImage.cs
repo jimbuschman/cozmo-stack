@@ -18,6 +18,7 @@ public sealed partial class CozmoBridge
     private const uint C2Background = 0x1D1D1D, C2StripBackground = 0x16191E;
     private const uint C2RobotColor = 0xFFFFFF, C2CubeColor = 0xF4E4FF, C2ChargerColor = 0x56E8FF, C2FaceColor = 0xFFA640;
     private const uint C2HazardFill = 0xB0302A, C2HazardEdge = 0xFF4D3D, C2XAxis = 0xFF5A5A, C2YAxis = 0x5AFF7A, C2Label = 0xC8CCD2;
+    private const uint C2PlaceColor=0x73FFB0;
     private const double C2FadedAlpha = 0.45;
 
     private static uint RegionColor(MemoryMapContentType type) => type switch
@@ -32,13 +33,13 @@ public sealed partial class CozmoBridge
     };
 
     private (byte[] Png, object Info) RenderC2Map(WorldPose pose, double radiusMm, MemoryMapCell[] cells, List<MapObject> objects,
-        List<MapFace> faces, MappedHazard[]? hazards, RoomLayer[]? rooms, C2ChargerEstimate? charger)
+        List<MapFace> faces, MappedHazard[]? hazards, RoomLayer[]? rooms, C2ChargerEstimate? charger,MappedPlace[]? places)
     {
         // Layers whose transform to the current map is unknown cannot be placed in it. Each is drawn faded
         // in its own panel, in its own coordinates, and reported with offsetUnknown.
-        var detached = new Dictionary<RoomOrigin, (List<RoomLandmark> Landmarks, List<MappedHazard> Hazards, C2ChargerEstimate? Charger)>();
-        (List<RoomLandmark>, List<MappedHazard>, C2ChargerEstimate?) Entry(RoomOrigin key) =>
-            detached.TryGetValue(key, out var entry) ? entry : detached[key] = (new List<RoomLandmark>(), new List<MappedHazard>(), null);
+        var detached = new Dictionary<RoomOrigin, (List<RoomLandmark> Landmarks, List<MappedHazard> Hazards, C2ChargerEstimate? Charger,List<RoomPlace> Places)>();
+        (List<RoomLandmark>, List<MappedHazard>, C2ChargerEstimate?,List<RoomPlace>) Entry(RoomOrigin key) =>
+            detached.TryGetValue(key, out var entry) ? entry : detached[key] = (new List<RoomLandmark>(), new List<MappedHazard>(), null,new List<RoomPlace>());
         foreach (var layer in rooms ?? [])
             if (!layer.Anchored && layer.Landmarks.Length > 0) Entry(layer.Origin).Item1.AddRange(layer.Landmarks);
         foreach (var hazard in hazards ?? [])
@@ -47,9 +48,10 @@ public sealed partial class CozmoBridge
         {
             var key = new RoomOrigin(charger.OwnerEpoch, charger.OriginId);
             var entry = Entry(key);
-            detached[key] = (entry.Item1, entry.Item2, charger);
+            detached[key] = (entry.Item1, entry.Item2, charger,entry.Item4);
         }
-        var panels = detached.OrderByDescending(p => p.Value.Landmarks.Count + p.Value.Hazards.Count + (p.Value.Charger is null ? 0 : 1))
+        foreach(var place in places??[])if(!place.Anchored)Entry(place.Origin).Item4.Add(place.Place);
+        var panels = detached.OrderByDescending(p => p.Value.Landmarks.Count + p.Value.Hazards.Count + p.Value.Places.Count + (p.Value.Charger is null ? 0 : 1))
             .ThenBy(p => p.Key.Id).ToArray();
         var shown = panels.Take(C2MaxPanels).ToArray();
 
@@ -100,6 +102,15 @@ public sealed partial class CozmoBridge
         canvas.Disc(cx, cy, 6, C2RobotColor, 1, C2MapSize);
         canvas.Line(cx, cy, cx + 20 * cos, cy - 20 * sin, C2RobotColor, 1, C2MapSize, width: 2);
 
+        var drawnPlaces=new List<object>();
+        foreach(var place in places??[])
+        {
+            if(place.CurrentPose is not { } p)continue;
+            double x=PX(p.XMm),y=PY(p.YMm);
+            if(x<0||y<0||x>=C2MapSize||y>=C2MapSize)continue;
+            DrawPlaceLabel(canvas,place.Place.Name,x,y,1,0,0,C2MapSize-1,C2MapSize-1);
+            drawnPlaces.Add(new {place.Place.Name,place.Origin,xMm=p.XMm,yMm=p.YMm});
+        }
         // World axes (+X right, +Y up), bottom left.
         const int axisX = 14, axisY = C2MapSize - 14, axisLength = 30;
         canvas.Line(axisX, axisY, axisX + axisLength, axisY, C2XAxis, 1, C2MapSize, width: 2);
@@ -154,9 +165,11 @@ public sealed partial class CozmoBridge
                 cube = "lavender square; outline only = remembered, not currently located",
                 face = "orange disc",
                 rememberedHazard = "red polygon (C2:map-obstacle-memory)",
+                place = "mint marker and uppercase label (C2:map-places); faded in detached maps",
                 regions = "cells use the get_map colours: grey clear, dark grey unknown, red cliff, blue charger, yellow edge, purple other obstacle",
                 unanchored = "faded panels below the map: layers whose offset from the current map is unknown, each in its own coordinates (+X right, +Y up)",
             },
+            places = drawnPlaces,
             faces = faces.Select(f => new { f.FaceId, f.Name, f.XMm, f.YMm, f.LastObservedTimestamp }),
             unanchoredLayers = panelInfo,
             unanchoredLayersNotDrawn = panels.Length - shown.Length,
@@ -165,10 +178,11 @@ public sealed partial class CozmoBridge
     }
 
     private static object DrawDetachedPanel(MapCanvas canvas, int left, int top, RoomOrigin origin,
-        (List<RoomLandmark> Landmarks, List<MappedHazard> Hazards, C2ChargerEstimate? Charger) layer)
+        (List<RoomLandmark> Landmarks, List<MappedHazard> Hazards, C2ChargerEstimate? Charger,List<RoomPlace> Places) layer)
     {
         var points = layer.Landmarks.Select(l => (l.Pose.XMm, l.Pose.YMm))
             .Concat(layer.Hazards.SelectMany(h => h.LocalPolygon.Select(p => (p.X, p.Y))))
+            .Concat(layer.Places.Select(p=>(p.Pose.XMm,p.Pose.YMm)))
             .Concat(layer.Charger is { } c ? [(c.XMm, c.YMm)] : Array.Empty<(double, double)>()).ToArray();
         double minX = points.Min(p => p.Item1), maxX = points.Max(p => p.Item1);
         double minY = points.Min(p => p.Item2), maxY = points.Max(p => p.Item2);
@@ -198,6 +212,8 @@ public sealed partial class CozmoBridge
             canvas.Outline([(x - half, y - half), (x + half, y - half), (x + half, y + half), (x - half, y + half)],
                 C2ChargerColor, C2FadedAlpha, canvas.Width, left, top, right, bottom, width: 2);
         }
+        foreach(var place in layer.Places)
+            DrawPlaceLabel(canvas,place.Name,PX(place.Pose.XMm),PY(place.Pose.YMm),C2FadedAlpha,left,top,right,bottom);
         for (int i = 0; i < C2PanelSize; i += 6)
         {
             canvas.FillRect(left + i, top, left + i + 2, top, C2Label, C2FadedAlpha, left, top, right, bottom);
@@ -216,7 +232,21 @@ public sealed partial class CozmoBridge
             landmarks = layer.Landmarks.Count,
             hazards = layer.Hazards.Count,
             chargerEstimate = layer.Charger is not null,
+            places=layer.Places.Count,
         };
+    }
+
+    private static void DrawPlaceLabel(MapCanvas canvas,string name,double x,double y,double alpha,int left,int top,int right,int bottom)
+    {
+        int ix=(int)Math.Round(x),iy=(int)Math.Round(y);
+        canvas.FillRect(ix-2,iy-2,ix+2,iy+2,C2PlaceColor,alpha,left,top,right,bottom);
+        int capacity=(right-left+1)/8;
+        string label=name.ToUpperInvariant();
+        if(label.Length>capacity)label=label[..Math.Max(1,capacity-1)]+"~";
+        int width=MapCanvas.TextWidth(label);
+        int lx=Math.Clamp(ix+5,left,Math.Max(left,right-width+1)),ly=Math.Clamp(iy-13,top,Math.Max(top,bottom-9));
+        canvas.FillRect(lx,ly,lx+width-1,ly+9,C2Background,alpha,left,top,right,bottom);
+        canvas.PlaceText(label,lx,ly,C2PlaceColor,alpha,left,top,right,bottom);
     }
 
     private static double ScaleBarLength(double mmPerPixel)
@@ -326,8 +356,25 @@ public sealed partial class CozmoBridge
             ['4'] = "101101111001001", ['5'] = "111100111001111", ['6'] = "111100111101111", ['7'] = "111001001001001",
             ['8'] = "111101111101111", ['9'] = "111101111001111", ['M'] = "101111111101101", ['X'] = "101101010101101",
             ['Y'] = "101101010010010", ['?'] = "111001011000010",
+            ['A']="010101111101101",['B']="110101110101110",['C']="111100100100111",['D']="110101101101110",
+            ['E']="111100110100111",['F']="111100110100100",['G']="111100101101111",['H']="101101111101101",
+            ['I']="111010010010111",['J']="001001001101111",['K']="101101110101101",['L']="100100100100111",
+            ['N']="101111111111101",['O']="111101101101111",['P']="110101110100100",['Q']="111101101111001",
+            ['R']="110101110101101",['S']="111100111001111",['T']="111010010010010",['U']="101101101101111",
+            ['V']="101101101101010",['W']="101101111111101",['Z']="111001010100111",['-']="000000111000000",
+            ['_']="000000000000111",['~']="000011110000000",[' ']="000000000000000",
         };
         internal static int TextWidth(string text) => text.Length * 8 - 2;
+
+        internal void PlaceText(string text,int left,int top,uint color,double alpha,int minX,int minY,int maxX,int maxY)
+        {
+            for(int c=0;c<text.Length;c++)
+            {
+                string glyph=Glyphs.GetValueOrDefault(text[c],Glyphs['?']);
+                for(int row=0;row<5;row++)for(int col=0;col<3;col++)
+                    if(glyph[row*3+col]=='1')FillRect(left+c*8+col*2,top+row*2,left+c*8+col*2+1,top+row*2+1,color,alpha,minX,minY,maxX,maxY);
+            }
+        }
 
         internal void Text(string text, int left, int top, uint color, int clipSize)
         {
