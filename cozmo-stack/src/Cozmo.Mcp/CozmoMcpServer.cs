@@ -232,6 +232,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                 """{"type":"object","properties":{"annotate":{"type":"boolean","default":false},"waitForStill":{"type":"boolean","default":true}},"additionalProperties":false}"""),
             Tool("look-around", "Turn in place through 4 to 8 evenly spaced headings (default 6) using native turn completion, including the start direction. Take one newly exposed image per heading with imageId, measured world/relative heading, head angle and robot pose; optionally return to start heading (default true). Optional headRadians (low to scan the floor). Use to find a person by eye beyond native face detection, then approach-image-point or turn-toward-image-point using these IDs within 60 seconds. Success: completed with one PNG per heading and measured pose metadata. Failure: cliff, pickup, unexpected movement, reaction, owner/origin change or cancellation ends the scan with a reason and images so far.",
                 """{"type":"object","properties":{"headings":{"type":"integer","minimum":4,"maximum":8,"default":6},"headRadians":{"type":"number"},"returnToStart":{"type":"boolean","default":true},"waitForStill":{"type":"boolean","default":true}},"additionalProperties":false}"""),
+            Tool("find-person", "Look around at neutral head angle using the native scan; if a fresh matching native face is reported, turn toward it. Optional name selects only that recognized face. Success: completed and turned to the face. Failure: not-found returns image IDs and PNGs so you can select a visible floor pixel at the person's feet for approach-person; an interruption reports its reason and partial images. detail:true adds the native scan/turn and during evidence.",
+                """{"type":"object","properties":{"name":{"type":"string","minLength":1,"maxLength":255},"detail":{"type":"boolean","default":false}},"additionalProperties":false}"""),
             Tool("read_events", "Read a page after since and reuse its cursor. types and excludeTypes filter event names; significantOnly waits for significant matches. limit counts matching events before compaction. Success: a page, with gap=true if older events were evicted. An empty page after waiting is a timeout. Failure: isError for invalid arguments or a cursor from another feed.",
                 """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0},"waitMs":{"type":"integer","minimum":0,"maximum":30000,"default":0},"significantOnly":{"type":"boolean","default":false},"types":{"type":"array","items":{"type":"string","minLength":1}},"excludeTypes":{"type":"array","items":{"type":"string","minLength":1}},"limit":{"type":"integer","minimum":1,"default":100},"detail":{"type":"string","enum":["compact","full"],"default":"compact"}},"additionalProperties":false}"""),
             Tool("list_animations", "Read loaded, triggers and clips without playing an animation. Success: the loaded catalogue; use case-sensitive trigger names with animation. Failure: loaded=false/empty lists mean the library is unavailable; invalid arguments or a read error set isError.", """{"type":"object","properties":{},"additionalProperties":false}"""),
@@ -336,6 +338,25 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                     var images=new List<object>{new { type="text",text=scan.Metadata.GetRawText() }};
                     images.AddRange(scan.Images.Select(i=>(object)new { type="image",mimeType="image/png",data=Convert.ToBase64String(i.Png) }));
                     return new { content=images,structuredContent=scan.Metadata,isError=false };
+                case "find-person":
+                    if(args.EnumerateObject().Any(key=>key.Name is not ("name" or "detail")))throw new ArgumentException("Unknown find-person argument.");
+                    string? personName=null;bool personDetail=normalVerbosity;
+                    if(args.TryGetProperty("name",out var personNameField))
+                    {
+                        if(personNameField.ValueKind!=JsonValueKind.String||string.IsNullOrWhiteSpace(personNameField.GetString())||
+                            System.Text.Encoding.UTF8.GetByteCount(personNameField.GetString()!)>255)
+                            throw new ArgumentException("name must be a nonempty string up to 255 UTF-8 bytes.");
+                        personName=personNameField.GetString();
+                    }
+                    if(args.TryGetProperty("detail",out var personDetailField))
+                    {
+                        if(personDetailField.ValueKind is not (JsonValueKind.True or JsonValueKind.False))throw new ArgumentException("detail must be a boolean.");
+                        personDetail=personDetailField.GetBoolean()||normalVerbosity;
+                    }
+                    var person=await bridge.FindPerson(personName,personDetail,token).ConfigureAwait(false);
+                    var personContent=new List<object>{new {type="text",text=personDetail?person.Metadata.GetRawText():person.Metadata.GetProperty("summary").GetString()}};
+                    personContent.AddRange(person.Images.Select(i=>(object)new {type="image",mimeType="image/png",data=Convert.ToBase64String(i.Png)}));
+                    return new {content=personContent,structuredContent=person.Metadata,isError=person.IsError};
                 case "get_map":
                     if (args.EnumerateObject().Any(key => key.Name is not ("radiusMm" or "limit" or "render")))
                         throw new ArgumentException("Unknown get_map argument.");
@@ -441,10 +462,19 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                 result.TryGetProperty("engineResult", out var code) && code.ValueKind == JsonValueKind.Number && code.GetUInt32() != 0 &&
                     !(tool is ("mount-charger" or "go-home") && status.GetString() == "confirmed" &&
                       result.GetProperty("outcome").GetProperty("physical").GetProperty("status").GetString() == "verified");
+            if(tool=="approach-person"&&result.TryGetProperty("report",out var personReport)&&personReport.ValueKind==JsonValueKind.Object&&
+                personReport.TryGetProperty("success",out var personSuccess)&&personSuccess.ValueKind==JsonValueKind.False)failed=true;
             receipt.Eligible = !failed && result.TryGetProperty("status", out var terminal) &&
                 terminal.GetString() is ("completed" or "confirmed") &&
                 result.TryGetProperty("engineResult", out var native) && native.ValueKind == JsonValueKind.Number && native.GetUInt32() == 0;
             if (compact) result = QuietReply(result, receipt, failed);
+            if(tool=="approach-person"&&result.TryGetProperty("report",out var skill)&&skill.ValueKind==JsonValueKind.Object&&skill.TryGetProperty("success",out var skillSuccess))
+            {
+                var shaped=JsonNode.Parse(result.GetRawText())!.AsObject();shaped["success"]=skillSuccess.GetBoolean();
+                shaped["reason"]=skill.GetProperty("reason").GetString();shaped["summary"]=result.GetProperty("detail").GetString();
+                result=JsonSerializer.SerializeToElement(shaped,Json);
+                if(compact)return new {content=new[]{new {type="text",text=shaped["summary"]!.GetValue<string>()}},structuredContent=result,isError=failed};
+            }
             return ToolResult(result, failed);
         }
         catch (ArgumentException error) { return ToolResult(JsonSerializer.SerializeToElement(new { error = error.Message }), true); }

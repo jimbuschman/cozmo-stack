@@ -91,7 +91,7 @@ public sealed partial class CozmoBridge
     internal const float ApproachMaximumDistanceMm = 200f;
     internal const float ApproachSpeedMmps = 50f;
 
-    private async Task<CommandResult> ApproachPixel(uint id, int x, int? y, float? requestedDistance, float? stopShortMm, bool waitForStill, CancellationToken token)
+    private async Task<CommandResult> ApproachPixel(uint id, int x, int? y, float? requestedDistance, float? stopShortMm, bool waitForStill, CancellationToken token,bool facePointWithinMargin=false)
     {
         var engine = Robot.Engine;
         EngineRobot? owner;
@@ -155,7 +155,7 @@ public sealed partial class CozmoBridge
             using (engine.EnterSynchronousOwner())
             {
                 blocked = Block();
-                if(blocked is null && ground is not null && distance==0)
+                if(blocked is null && ground is not null && distance==0 && (!facePointWithinMargin||ground.DistanceMm<=1))
                 {
                     withinMargin=true;return CommandResult.Confirmed(Report(null,null));
                 }
