@@ -51,11 +51,12 @@ public sealed partial class CozmoBridge
             sensors.CliffDetectedInternal+=Cliff;sensors.RobotStoppedInternal+=Stopped;
             sensors.UnexpectedMovementDetectedInternal+=Unexpected;sensors.OffTreadsStateChangedInternal+=Treads;
         }
+        internal bool Crossing {get;set;}
         internal void Begin()=>_activity=Runtime.BeginAiCommand();
         private void Halt(string reason){if(Interlocked.CompareExchange(ref _interruption,reason,null) is null)_stop.Cancel();}
         private void Cliff(CliffReport report){if(report.Sensors!=CliffSensors.None)Halt("cliff detected");}
         private void Stopped()=>Halt("cliff stop (RobotStopped)");
-        private void Unexpected(UnexpectedMovementReport _)=>Halt("unexpected movement");
+        private void Unexpected(UnexpectedMovementReport _){if(!Crossing)Halt("unexpected movement");}
         private void Treads(OffTreadsState _,OffTreadsState to){if(to!=OffTreadsState.OnTreads)Halt("robot off treads");}
         // Caller holds the engine owner; reactions stay enabled and keep native priority.
         internal string? Block()

@@ -616,8 +616,13 @@ public sealed partial class CozmoMotion
     /// Queues a straight drive after existing actions. Cancellation addresses this runner, but its native
     /// destructor aborts the robot's active shared path and driving animation, even if this drive was pending.
     /// </summary>
-    public async Task<AiDriveActionResult> QueueAiDriveStraightAsync(float distanceMm, float speedMmps,
-        bool shouldPlayAnimation = true, CancellationToken cancellationToken = default)
+    public Task<AiDriveActionResult> QueueAiDriveStraightAsync(float distanceMm, float speedMmps,
+        bool shouldPlayAnimation = true, CancellationToken cancellationToken = default) =>
+        QueueAiDriveStraightAsync(distanceMm,speedMmps,shouldPlayAnimation,cancellationToken,null);
+
+    // C2 host lifecycle hook; the baseline runner and wire path are unchanged.
+    internal async Task<AiDriveActionResult> QueueAiDriveStraightAsync(float distanceMm,float speedMmps,
+        bool shouldPlayAnimation,CancellationToken cancellationToken,Action? onEnded)
     {
         var engine=_robot.Engine;
         var owner=engine.Robot;
@@ -634,7 +639,7 @@ public sealed partial class CozmoMotion
                 return new(false,null,"MISSING: original robot drive and manipulation owners unavailable");
             uint tag=AllocateAiTag();
             if(tag==0)return new(false,null,"No external action tag is available");
-            var action=new Manipulation.DriveStraightAction(manipulation,owner,distanceMm,speedMmps,shouldPlayAnimation);
+            var action=new Manipulation.DriveStraightAction(manipulation,owner,distanceMm,speedMmps,shouldPlayAnimation){HostDriveEnded=onEnded};
             task=AdmitAiAction(action,owner,tag,cancellationToken,"Native straight-drive action ended",true,
                 ()=>AiOwnerReady(engine,owner) && !runtime.IsRetired && ReferenceEquals(owner.NativeBehaviorRuntime,runtime));
         }

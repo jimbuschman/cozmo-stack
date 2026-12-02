@@ -786,6 +786,7 @@ public class DriveStraightAction : ActionRunner, IDisposable
     internal void SetDecel(float decel)=>_nativeDecel=decel;
     internal float DecelMmps2=>_nativeDecel;
     internal TaskCompletionSource<(uint Result, bool OwnerRetired)>? AiNativeEnded;
+    internal Action? HostDriveEnded;
     private readonly object _cleanupGate=new();
     private readonly HashSet<string> _missingMessages=new();
     private TaskCompletionSource<ActionResult>? _done;
@@ -927,6 +928,7 @@ public class DriveStraightAction : ActionRunner, IDisposable
     public override void WatcherEnding()
     {
         Dispose();
+        Interlocked.Exchange(ref HostDriveEnded,null)?.Invoke();
         _done?.TrySetResult((ActionResult)State);
         if(AiNativeEnded is { } ended && _nativeOwner is { } owner)
             ended.TrySetResult((State,owner.Lifetime.Destroying || !ReferenceEquals(_m.Robot.Engine.Robot,owner)));
