@@ -703,8 +703,17 @@ public sealed partial class CameraSettings
     /// </summary>
     public void EnableColorImages(bool enable)
     {
+        using var execution=_robot.Engine.Options.C2.MarkerGray ? _robot.Engine.EnterSynchronousOwner() : null;
+        Interlocked.Increment(ref _colorRequestGeneration);
+        SendColorMode(enable);
+    }
+
+    // Native 0x006582CC..0x00658314 writes the color byte and sends 0x66.
+    // The C2 scope uses precisely this packet, without changing exposure or vision modes.
+    private bool SendColorMode(bool enable)
+    {
         ColorImagesEnabled = enable;
-        _send(new Protocol.EnableColorImages { Enable = enable });
+        return _send(new Protocol.EnableColorImages { Enable = enable });
     }
 
     // fidelity: M3-021
@@ -942,6 +951,7 @@ public sealed partial class CameraSettings
             GammaTable = Array.Empty<byte>();
             AutoExposureEnabled = true;
             ColorImagesEnabled = false;
+            ResetMarkerGrayScope();
             VisionEnabled = false;
             Calibration = null;
         }

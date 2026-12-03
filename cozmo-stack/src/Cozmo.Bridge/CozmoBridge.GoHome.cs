@@ -174,6 +174,10 @@ public sealed partial class CozmoBridge
         Stage("locating charger");
         if (!engine.Options.C2.ChargerDock || !engine.Options.C2.ChargerMemory) return Fail("charger dock and memory must be enabled");
         if (Robot.Sensors.OnChargerContacts) { Stage("already on charger"); return CommandResult.Confirmed(new { stages }); }
+        // The outer lease covers the low-head search and remembered approach;
+        // the nested native mount lease does not restore color between stages.
+        using var markerGray=Robot.CameraSettings.BeginC2MarkerGray(owner);
+        if(!Current())return Fail("robot owner retired before charger search");
         if (GoHomeGoal(owner) is null && await Scan(() => GoHomeGoal(owner) is not null).ConfigureAwait(false) is { } failure)
             return Fail(failure);
         Task<CommandResult>? drive = null;
