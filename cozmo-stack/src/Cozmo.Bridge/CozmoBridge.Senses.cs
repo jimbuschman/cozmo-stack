@@ -13,7 +13,8 @@ public sealed partial class CozmoBridge
 {
     private readonly object cameraGate = new();
     private TaskCompletionSource cameraChanged = NewEventSignal();
-    private sealed record ReceivedCameraFrame(EngineRobot? Owner, CameraFrame Frame, double? Head);
+    private sealed record ReceivedCameraFrame(EngineRobot? Owner, CameraFrame Frame, double? Head,
+        ProcessedCameraCapture? MatchingReports = null);
     private ReceivedCameraFrame? receivedCamera;
     private readonly Queue<ReceivedCameraFrame> recentCameraFrames = new();
     private EngineRobot? motionOwner;
@@ -71,7 +72,7 @@ public sealed partial class CozmoBridge
 
     // Wait on actual delivered camera and state observations, never a synthetic sleep.
     private async Task<ReceivedCameraFrame> WaitSettledCamera(EngineRobot owner, uint origin, uint? after,
-        CameraFrame? previous, CancellationToken token)
+        CameraFrame? previous, CancellationToken token, bool preferReports = false)
     {
         using var deadline = new CancellationTokenSource(SettledCameraTimeoutMs);
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
@@ -86,14 +87,27 @@ public sealed partial class CozmoBridge
                 changed = cameraChanged.Task;
                 if (ReferenceEquals(motionOwner, owner) && motionMoving == false && motionEndStamp is { } end)
                 {
-                    foreach (var frame in recentCameraFrames)
+                    // Host still-image selection: prefer the newest verifiably still exposure,
+                    // not the oldest entry of the 24-frame retention queue. Keep the native
+                    // exposure-state query (WasCameraMoving 0x00642802).
+                    ReceivedCameraFrame? newest = null;
+                    foreach (var frame in recentCameraFrames.Reverse())
                     {
                         uint stamp = frame.Frame.Timestamp;
                         if (!ReferenceEquals(frame.Owner, owner) || ReferenceEquals(frame.Frame, previous) ||
                             unchecked((int)(stamp-end)) <= 0 || after is { } floor && unchecked((int)(stamp-floor)) <= 0 ||
                             unchecked((int)(motionStateStamp-stamp)) < 0) continue;
-                        if (MovingAtCapture(owner, stamp) == false) return frame;
+                        if (MovingAtCapture(owner, stamp) != false) continue;
+                        // An annotated read may use the immediately preceding eligible
+                        // image if it has an actual vision commit (0x00654A14). Pair the
+                        // report under this lock; don't chase an older frame for boxes.
+                        if (processedCamera is { } reports && ReferenceEquals(reports.Frame, frame.Frame))
+                            return frame with { MatchingReports = reports };
+                        if (!preferReports) return frame;
+                        if (newest is not null) break;
+                        newest = frame;
                     }
+                    if (newest is not null) return newest;
                 }
             }
             try { await changed.WaitAsync(wait.Token).ConfigureAwait(false); }
@@ -114,7 +128,7 @@ public sealed partial class CozmoBridge
             owner = Robot.Engine.Robot ?? throw new InvalidOperationException("Robot is not connected.");
             origin = owner.CurrentOriginId;
         }
-        var frame = await WaitSettledCamera(owner, origin, null, null, token).ConfigureAwait(false);
+        var frame = await WaitSettledCamera(owner, origin, null, null, token, preferReports: annotate).ConfigureAwait(false);
         return GetCameraImageCore(annotate, true, out _, frame);
     }
     // Host-side delivery cache, not an extension to RobotStateHistory (native
@@ -124,7 +138,7 @@ public sealed partial class CozmoBridge
     private sealed record ImageCameraPose(Vec3 Position,Rotation3d Rotation);
     private sealed record ReturnedImagePose(EngineRobot Owner, uint Timestamp, uint Origin,
         DateTimeOffset DeliveredAt, double Body, double Head, Vec3? Position, ImageCameraPose? CameraPose,
-        CameraCalibration? Calibration, string? Failure);
+        CameraCalibration? Calibration, string? Failure, double? DriftEstimateMm=null);
     private readonly Dictionary<uint, ReturnedImagePose> returnedImages = new();
 
     // Caller owns cameraGate. Retain each delivered ID for the full host interval.
@@ -169,7 +183,7 @@ public sealed partial class CozmoBridge
         var scaled=cal.Scaled(EncodedImageDecoder.Columns,EncodedImageDecoder.Rows) with
             { DistortionCoefficients=cal.DistortionCoefficients.ToArray() };
         return new(owner,frame.Timestamp,origin,now,history.Pose.AngleAroundZ,history.State.HeadAngle,history.Pose.Translation,
-            cameraPose,scaled,null);
+            cameraPose,scaled,null,owner.Engine.Options.C2.MapReanchor?owner.C2Drift.EstimateAt(origin,frame.Timestamp):null);
     }
     private ProcessedCameraCapture? processedCamera;
     private double? processedCameraHead;
@@ -371,7 +385,8 @@ public sealed partial class CozmoBridge
                     if (!ReferenceEquals(motionOwner,owner) || motionMoving != false || motionEndStamp is not { } end ||
                         unchecked((int)(selected.Frame.Timestamp-end)) <= 0 || MovingAtCapture(owner,selected.Frame.Timestamp) != false)
                         throw new InvalidOperationException("Motion resumed before the still frame could be returned.");
-                    if (!ReferenceEquals(reports?.Frame, selected.Frame)) reports = null;
+                    reports = ReferenceEquals(selected.MatchingReports?.Frame, selected.Frame) ? selected.MatchingReports
+                        : ReferenceEquals(reports?.Frame, selected.Frame) ? reports : null;
                     frame = selected.Frame;
                     head = selected.Head;
                 }

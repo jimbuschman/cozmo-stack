@@ -88,6 +88,23 @@ public sealed partial class CozmoBridge
         }));
     }
 
+    private Task<CommandResult> RequestActivity(string name,double? duration,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var engine=Robot.Engine;
+        var owner=engine.Robot;
+        return Task.FromResult(engine.InvokeEngineRequest(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            if(owner is null || !engine.IsReadyDelivered || !ReferenceEquals(engine.Robot,owner) ||
+                owner.Lifetime.Destroying || owner.NativeBehaviorRuntime is not { IsRetired:false } runtime)
+                return CommandResult.NotReady();
+            return runtime.RequestHostActivity(name,duration,out var reason)
+                ? CommandResult.Posted() with { Report=new { name,durationS=duration } }
+                : new CommandResult("not-admitted",false,null,null,reason);
+        }));
+    }
+
     private Task<CommandResult> RequestSpark(string name, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

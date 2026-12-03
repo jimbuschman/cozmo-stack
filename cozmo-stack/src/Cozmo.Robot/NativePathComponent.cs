@@ -24,6 +24,41 @@ internal sealed partial class PathComponent
     internal ushort LastDoledIndex=0xFFFF;
     internal uint DoleSegmentCount;
     private PathPlannerModelResult? _plan;
+    private Vision.MemoryMap? _c2PlanningMap;
+    private Vision.C2PlanningFootprint[] _c2PlanningFootprints=[];
+    private void PrimeC2PlanningHazards()
+    {
+        _c2PlanningMap=_robot.Engine.Options.C2.ObstacleMemory?_robot.LocalizationWorld.Maps.Current:null;
+        _c2PlanningFootprints=_c2PlanningMap?.ReadC2Hazards is not null?Vision.C2PlanningFootprint.Capture(_c2PlanningMap):[];
+    }
+    private bool C2HazardsChangedAlong(EngineRobot owner,IReadOnlyList<PathSegment> path,int first)
+    {
+        if(!_robot.Engine.Options.C2.ObstacleMemory||_robot.LocalizationWorld.Maps.Current is not {ReadC2Hazards:not null} map)return false;
+        if(!ReferenceEquals(map,_c2PlanningMap)){PrimeC2PlanningHazards();return false;}
+        var current=Vision.C2PlanningFootprint.Capture(map);
+        var pose=owner.GetCheckedForwardPose().Translation;
+        bool changed=Vision.C2PlanningFootprint.ChangedAlong(_c2PlanningFootprints,current,path,first,new(pose.X,pose.Y));
+        _c2PlanningFootprints=current;
+        return changed;
+    }
+    // C2 extends native DidObjectsChange replan 0x006498D6..EE. A changed
+    // overlapping overlay invalidates the remaining path, so use native
+    // ClearPath (0x0064924A..80) and fresh StartPlanner (0x0064B090).
+    // The old event ID is swallowed by the existing Field4A cancellation guard.
+    private bool C2RestartForChangedHazards(EngineRobot owner,IReadOnlyList<PathSegment> path,int first)
+    {
+        var current=_scopedCurrent;var send=_scopedSend;
+        bool IsCurrent()=>current?.Invoke()??true;
+        if(!IsCurrent()||!C2HazardsChangedAlong(owner,path,first))return false;
+        _robot.Engine.EmitStackLog(CozmoC2Settings.ObstacleMemoryName+": changed hazard along remaining path; replanning");
+        if(!IsCurrent())return true;
+        if(DriveToPoseStatus is 2 or 3 && ClearPath(send??SendNative,current)!=0)
+        {if(IsCurrent())SetStatus(6,current);return true;}
+        if(!IsCurrent())return true;
+        if(StartPlanner(owner.GetCheckedForwardPose())){if(IsCurrent())SetStatus(1,current);}
+        else if(IsCurrent())SetStatus(6,current);
+        return true;
+    }
     private NativePlannerSet? _nativePlanners;
     internal NativeShortPlanner NativeFace=null!,NativeMinimal=null!;
     private void InitNativeShortPlanners()
@@ -155,7 +190,7 @@ internal sealed partial class PathComponent
     private bool SendNative(RobotMessage message)=>!ScopeCurrent()?false:_scopedSend?.Invoke(message)??SendPathMessage?.Invoke(message)??(message is AppendPathSegmentLine or AppendPathSegmentArc or AppendPathSegmentPointTurn?_robot.SendToHandler(message):_robot.SendMessage(message));
     // fidelity: M13-029 - ErasePath builds a local Viz tag21 and sends nothing.
     private void ErasePath() => ErasePathHook?.Invoke(CozmoEngine.RobotId);
-    private void RetireMachine(){_scopeGeneration++;_scopedCurrent=null;_scopedSend=null;_pathSubscription?.Dispose();_pathSubscription=null;_nativePlanners?.Dispose();_nativePlanners=null;PlannerSlot10=null;_plan=null;_goalIndex=null;ParamsOrigin=0;ClearDoler();}
+    private void RetireMachine(){_scopeGeneration++;_scopedCurrent=null;_scopedSend=null;_pathSubscription?.Dispose();_pathSubscription=null;_nativePlanners?.Dispose();_nativePlanners=null;PlannerSlot10=null;_plan=null;_goalIndex=null;ParamsOrigin=0;_c2PlanningMap=null;_c2PlanningFootprints=[];ClearDoler();}
     private void ResetMachine(){RetireMachine();InitNativeShortPlanners();}
     internal void ClearDoler(){_dolerPath=Array.Empty<PathSegment>();LastDoledIndex=0xFFFF;DoleSegmentCount=0;}
     internal void SetDolerPath(IReadOnlyList<PathSegment> path,Func<bool>? current=null,Func<RobotMessage,bool>? send=null)
@@ -239,14 +274,14 @@ internal sealed partial class PathComponent
     internal bool StartPlanner()
     {
         if(_nativePlanners?.Current is null){Error("PathComponent.StartPlanner.NoSelectedPlanner","Must select planner before starting");return false;}
-        if(_nativePlanners.StartPlanning()==0)return ReplanWithFallbackPlanner();Field47=true;PlannerSlot10=_nativePlanners.Stop;return true;
+        PrimeC2PlanningHazards();if(_nativePlanners.StartPlanning()==0)return ReplanWithFallbackPlanner();Field47=true;PlannerSlot10=_nativePlanners.Stop;return true;
     }
     // fidelity: M12-032 — StartPlanner(const Pose3d&) 0x0064B090..0x0064B108 (census R6): [pc+0x20] vt+8 ComputePath(start, params.goals);
     // non-zero -> +0x47 = 1, true; zero -> tail ReplanWithFallbackPlanner. Only the Rejigger calls it with a pose here (native planners only).
     internal bool StartPlanner(Vision.Pose3d start)
     {
         if(_nativePlanners?.Current is null){Error("PathComponent.StartPlanner.NoSelectedPlanner","Must select planner before starting");return false;}
-        if(_nativePlanners.StartPlanning(start)==0)return ReplanWithFallbackPlanner();
+        PrimeC2PlanningHazards();if(_nativePlanners.StartPlanning(start)==0)return ReplanWithFallbackPlanner();
         Field47=true;PlannerSlot10=_nativePlanners.Stop;return true;
     }
     internal bool ReplanWithFallbackPlanner()
@@ -287,6 +322,7 @@ internal sealed partial class PathComponent
         }
         if(!IsCurrent())return;
         if(_plan is not {} plan)return;
+        if((byte)plan.Path.Count!=0 && _robot.Engine.Robot is {} hazardOwner && C2RestartForChangedHazards(hazardOwner,plan.Path,0))return;
         if((byte)plan.Path.Count!=0)
         {
             bool? skipped = PlannerSkipSafetyCheck?.Invoke() ?? _nativePlanners?.Current?.SkipsSafetyCheck;
@@ -405,6 +441,7 @@ internal sealed partial class PathComponent
             RejiggerTargetsAndReplan(owner); // H6 0x006498C0..0x006498D2
             return;
         }
+        if(!Field47 && C2RestartForChangedHazards(owner,_dolerPath,Math.Max(0,(int)(sbyte)Field40)))return;
         if(ObjectsChangedInput?.Invoke()==true&&IsCurrent())RestartPlannerIfNeeded(owner); // H7 0x006498D6..0x006498EE: DidObjectsChange() == 1
     }
     // fidelity: M12-032 — RejiggerTargetsAndReplan 0x006499D0..0x00649B44 (census R1..R8). Sends nothing to the robot: the old segments keep

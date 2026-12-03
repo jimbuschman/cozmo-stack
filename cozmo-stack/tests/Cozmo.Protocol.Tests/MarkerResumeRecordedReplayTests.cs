@@ -13,6 +13,151 @@ namespace Cozmo.Protocol.Tests;
 public sealed class MarkerResumeRecordedReplayTests(ITestOutputHelper output)
 {
     [Fact]
+    public void SessionTwelveStillPixelsAndImu()
+    {
+        if (Environment.GetEnvironmentVariable("COZMO_SESSION12_VISION_BUNDLE") is not { Length: > 0 } bundle) return;
+        // Original ARM ApplyCLAHE/Detect (0x006B44E0, 0x006B47A8, 0x008753B6)
+        // on exact decoded pixels: no quads for 6595/18430 or 6878/37545; code 2
+        // for 7065/50180 and 7080/51190. Do not turn the former into fake sightings.
+        var checkpoints = new Dictionary<uint, (uint Timestamp, double DeliveryAt, bool Charger)>
+        {
+            [6595] = (18430, 19515.9, false), [6878] = (37545, 38595.5, false),
+            [7063] = (50045, 50991.2, true), [7064] = (50110, 51076.2, true),
+            [7065] = (50180, 51170.8, true), [7066] = (50245, 51256.1, true),
+            [7068] = (50380, 51354.4, true), [7069] = (50450, 51436.1, true),
+            [7080] = (51190, 52156.6, true),
+        };
+        var chunks = checkpoints.ToDictionary(x => x.Key, _ => new List<ImageChunk>());
+        var imus = new List<(double At, ImageImuData Sample)>();
+        var states = new SortedDictionary<uint, RobotState>();
+        var camera = new CozmoCamera();
+        var history = new NativeImageImuHistory();
+        var detector = new MarkerDetector();
+        var decoded = new HashSet<uint>();
+        var delivered = new HashSet<uint>();
+        byte[]? calibration = null;
+        uint? body = null;
+        camera.FrameReceived += frame =>
+        {
+            history.Associate(frame.ImageId, frame.Timestamp, frame.Height);
+            if (!checkpoints.TryGetValue(frame.ImageId, out var expected)) return;
+            Assert.Equal(expected.Timestamp, frame.Timestamp);
+            Assert.True(frame.TryDecodeGray(out var gray, out var error), error);
+            var found = detector.Detect(VisionSystem.SelectMarkerImage(gray!), frame.Timestamp);
+            Assert.Equal(expected.Charger, found.Any(marker => marker.Code == MarkerType.Charger));
+            decoded.Add(frame.ImageId);
+        };
+        var timeline = RecordedRobotInput.ReadInbound(bundle, at => at <= 52500, 52500,
+            [0xCD,0xED,0xF0,0xF2,0xF4]).ToArray();
+        int index = 0;
+        foreach (var (id, expected) in checkpoints.OrderBy(pair => pair.Value.DeliveryAt))
+        {
+            for (; index < timeline.Length && timeline[index].At <= expected.DeliveryAt; ++index)
+            {
+                var (at, message) = timeline[index];
+                switch (message)
+                {
+                    case NVOpResult { Tag: CameraCalibration.NvEntryTag, Result: 0 } nv: calibration = nv.Data; break;
+                    case ManufacturingID info: body = info.BodyHwVersion; break;
+                    case RobotState state: states[state.Timestamp] = state; break;
+                    case ImageImuData imu: imus.Add((at, imu)); history.Add(imu); break;
+                    case ImageChunk chunk:
+                        if (chunks.TryGetValue(chunk.ImageId, out var selected)) selected.Add(chunk);
+                        camera.Handle(chunk); break;
+                }
+            }
+            // At the recorded engine result delivery (not at the final F2 chunk), the
+            // live 20-slot source history brackets the frame and the rates are below
+            // the marker thresholds. The stationary no-marker images were not IMU drops.
+            NativeImageImu before = default, after = default;
+            Assert.True(NativeImageImuHistory.TryBracket(history.Snapshot(), expected.Timestamp, ref before, ref after));
+            Assert.All(new[] { before, after }, sample =>
+            {
+                Assert.InRange(Math.Abs(sample.RateY), 0, BitConverter.UInt32BitsToSingle(0x3E32B8C2));
+                Assert.InRange(Math.Abs(sample.RateZ), 0, BitConverter.UInt32BitsToSingle(0x3F060A92));
+            });
+            delivered.Add(id);
+        }
+        Assert.Equal(checkpoints.Count, decoded.Count);
+        Assert.Equal(checkpoints.Count, delivered.Count);
+        Assert.NotNull(calibration); Assert.NotNull(body);
+        // F4 continues while the robot is stationary, about 39.6 samples/s.
+        Assert.InRange(imus.Count(sample => sample.At is >= 32000 and < 42000), 380, 410);
+
+        using var fixture = new Fixture(sourceNvEmpty: true, bodyHwVersion: body.Value,
+            sourceNvRaw: tag => tag == CameraCalibration.NvEntryTag ? calibration : null);
+        var rig = fixture.Rig; var robot = fixture.Robot; var vision = fixture.M.Vision;
+        rig.Robot.SetEnableFreeplayActivity(false);
+        vision.ModeEnableMask = 1 << (int)VisionMode.DetectingMarkers;
+        vision.Schedules = AllVisionModesSchedule.InitDefaultSchedules();
+        var seen = new ConcurrentQueue<NativeObservedObject>();
+        using var reports = rig.Engine.AnimationMessages.SubscribeMessage(0x44, true,
+            message => seen.Enqueue(Assert.IsType<NativeObservedObject>(message)));
+        foreach (var (id, expected) in checkpoints.OrderBy(pair => pair.Value.Timestamp))
+        {
+            uint time = expected.Timestamp;
+            robot.PoseHistory.Clear();
+            var around = states.Values.Where(state => state.Timestamp >= time - 120 && state.Timestamp <= time + 35).ToArray();
+            Assert.NotEmpty(around);
+            foreach (var state in around)
+            {
+                state.PoseOriginId = robot.CurrentOriginId;
+                using var pose = new Pose3d(Rotation3d.FromAngleAxis(state.Pose.Angle, new Vec3(0, 0, 1)),
+                    new Vec3(state.Pose.X, state.Pose.Y, state.Pose.Z), parent: robot.GetNativeOrigin(robot.CurrentOriginId));
+                Assert.Equal(0u, robot.PoseHistory.AddRawOdomState(state.Timestamp, pose, state));
+            }
+            using var context = new HistRobotState(); uint resolved = 0;
+            Assert.Equal(0u, robot.PoseHistory.GetRawStateAt(time, ref resolved, context, true));
+            robot.SetPose(context.Pose);
+            // Deliver the recorded source samples available at the result gate, including
+            // the next frame's unassociated samples; do not fabricate a zero-rate bracket.
+            foreach (var (_, sample) in imus.Where(sample => sample.At > expected.DeliveryAt - 400 && sample.At <= expected.DeliveryAt)) rig.Data(sample);
+            foreach (var chunk in chunks[id]) rig.Data(chunk);
+            rig.Tick(); vision.WaitForProcessorIdle();
+            using (rig.Engine.EnterSynchronousOwner()) Assert.False(rig.Engine.VisionUpdateAllResultsFailed!());
+            Assert.Equal(time, vision.LastResult?.Timestamp);
+            Assert.Equal(expected.Charger, vision.LastResult!.Markers.Any(marker => marker.Code == MarkerType.Charger));
+            if (!expected.Charger) Assert.DoesNotContain(seen, report => report.Timestamp == time);
+        }
+        Assert.Contains(seen, report => report.Type == (uint)ObjectType.Charger_Basic && report.Timestamp >= 50045);
+    }
+
+    [Fact]
+    public void StillMarkerAndFaceGatesDoNotDropAndRealRotationStillDrops()
+    {
+        using var fixture = new Fixture();
+        fixture.Rig.Robot.SetEnableFreeplayActivity(false);
+        var vision = fixture.M.Vision;
+        var observed = new List<NativeObservedObject>();
+        using var reports = fixture.Rig.Engine.AnimationMessages.SubscribeMessage(0x44, true,
+            message => observed.Add(Assert.IsType<NativeObservedObject>(message)));
+        fixture.Motors();
+        for (uint id = 7900; id < 7910; ++id)
+        {
+            fixture.Motors();
+            fixture.Image(id, cube: true, cubeX: 150, markerObjectType: ObjectType.Charger_Basic);
+            Assert.False(vision.NativeFaceRotatingTooFast(fixture.Robot, fixture.Robot.StoredState!.Timestamp, changedTrack: false));
+            if (id >= 7904) Assert.Contains(observed, report => report.Timestamp == vision.LastResult!.Timestamp && report.Type == (uint)ObjectType.Charger_Basic);
+        }
+        // Let the previous synthetic zero-timestamp successor age beyond the
+        // engine's 64 ms fallback (0x00538ED0), then supply a rotating bracket.
+        for (int i = 0; i < 4; ++i) fixture.Motors();
+        fixture.Image(7910, cube: true, cubeX: 150, markerObjectType: ObjectType.Charger_Basic, imuHead: 1f);
+        uint stamp = vision.LastResult!.Timestamp;
+        Assert.DoesNotContain(observed, report => report.Timestamp == stamp);
+        Assert.True(vision.NativeFaceRotatingTooFast(fixture.Robot, stamp, changedTrack: false));
+        Assert.True(vision.NativeFaceRotatingTooFast(fixture.Robot, stamp + 1000, changedTrack: false)); // no next IMU sample
+        var logs = new List<EngineLogEntry>();
+        fixture.Rig.Engine.LogEntry += logs.Add;
+        vision.FlushRotationDiagnostics(fixture.Robot, stamp + 60000);
+        var diagnostic = Assert.Single(logs, log => log.Name == "VisionComponent.RotationGateDropsPerMinute");
+        Assert.Equal(EngineLogLevel.Warning, diagnostic.Level);
+        Assert.Contains("marker rotating=1", diagnostic.Text);
+        Assert.Contains("face rotating=1", diagnostic.Text);
+        Assert.Contains("face no bracket=1", diagnostic.Text);
+    }
+
+    [Fact]
     public void SessionNineChargerImagesDecode()
     {
         if (Environment.GetEnvironmentVariable("COZMO_SESSION9_CLIFF_BUNDLE") is not { Length: > 0 } bundle) return;

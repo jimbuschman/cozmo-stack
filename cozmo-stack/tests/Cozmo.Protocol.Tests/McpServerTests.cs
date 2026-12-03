@@ -191,7 +191,7 @@ public sealed class McpServerTests
         await using var client = new Client(bridge);
         await client.Initialize();
         var tools = (await client.Request("tools/list", new { })).GetProperty("result").GetProperty("tools");
-        Assert.Equal(68, tools.GetArrayLength());
+        Assert.Equal(69, tools.GetArrayLength());
         var speech=Assert.Single(tools.EnumerateArray(),t=>t.GetProperty("name").GetString()=="say-text").GetProperty("inputSchema");
         var speechProperties=speech.GetProperty("properties");
         Assert.Equal("string",speechProperties.GetProperty("text").GetProperty("type").GetString());
@@ -788,6 +788,27 @@ public sealed class McpServerTests
         Assert.Equal(stamp, settled.GetProperty("captureRobotTimestamp").GetUInt32());
         Assert.False(settled.GetProperty("movingAtCapture").GetBoolean());
         Assert.True(settled.GetProperty("ageMs").GetDouble() >= 0);
+        // A long still interval leaves many eligible frames in the retention queue.
+        // An already-still request must use the newest capture, not the 24-frame-old one.
+        for (uint image = 6000; image < 6026; ++image)
+        {
+            f.Motors();
+            f.Image(image);
+        }
+        var latest = Data(await client.Request("tools/call", new { name = "get_camera_image", arguments = new { } }));
+        Assert.Equal(6025u, latest.GetProperty("imageId").GetUInt32());
+        Assert.Equal(6025u, latest.GetProperty("latestReceivedImageId").GetUInt32());
+        Assert.False(latest.GetProperty("movingAtCapture").GetBoolean());
+        // The immediately previous still frame has a matching vision commit;
+        // a later unprocessed raw image must not lose its annotation or use a moving frame.
+        f.M.Vision.Enabled = false;
+        f.Motors();
+        f.Rig.CameraGrayFrame(6026, f.Robot.StoredState!.Timestamp, Enumerable.Repeat((byte)150, 320*240).ToArray());
+        var annotatedStill = Data(await client.Request("tools/call", new { name = "get_camera_image", arguments = new { annotate = true } }));
+        Assert.Equal(6025u, annotatedStill.GetProperty("imageId").GetUInt32());
+        Assert.Equal(6026u, annotatedStill.GetProperty("latestReceivedImageId").GetUInt32());
+        Assert.True(annotatedStill.GetProperty("visionProcessed").GetBoolean());
+        Assert.False(annotatedStill.GetProperty("movingAtCapture").GetBoolean());
         f.Motors(RobotStatusFlag.IsMoving | RobotStatusFlag.AreWheelsMoving);
         f.Image(5004);
         var timeout = (await client.Request("tools/call", new { name = "get_camera_image", arguments = new { } })).GetProperty("result");

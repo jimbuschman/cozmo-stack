@@ -48,6 +48,7 @@ public sealed class PersonSkillsTests
         if(expected)
         {
             Assert.Equal("completed",data.GetProperty("status").GetString());Assert.NotNull(faceTurn);
+            Assert.Equal($"Cozmo found {(string.IsNullOrWhiteSpace(actualName)?"a face":actualName)} and turned toward the face.",data.GetProperty("summary").GetString());
             Assert.Equal(actualName is null?-7:7,data.GetProperty("faceId").GetInt32());
             Assert.Equal(0u,data.GetProperty("engineResult").GetUInt32());
             Assert.True(faceTurn.FacePoseAvailable);

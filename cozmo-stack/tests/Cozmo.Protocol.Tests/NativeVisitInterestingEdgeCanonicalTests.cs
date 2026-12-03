@@ -254,4 +254,41 @@ public sealed class NativeVisitInterestingEdgeCanonicalTests(ITestOutputHelper o
         Assert.True(run.Completions>=1,"VisitInterestingEdge never completed");
         Assert.True(run.Content.GetValueOrDefault(MemoryMapContentType.NotInterestingEdge)>0);
     }
+
+    [Fact]
+    public async Task Session12FloorRingStillPlansAndReachesNativeEdgeVantage()
+    {
+        using var f=new Fixture(preloadAnimations:true,pumpAnimations:true,sourceNvEmpty:true,engineOptions:new CozmoEngineOptions
+        {
+            ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",
+            C2=CozmoC2Settings.Baseline with { ObstacleMemory=true }
+        });
+        var engine=f.Rig.Engine;var manager=f.Robot.BehaviorManagerOwner!;manager.Activity=null;
+        var edge=Assert.IsType<VisitInterestingEdgeBehavior>(f.Runtime.Bound["Hiking_VisitInterestingEdge"]);
+        var map=f.M.World.Maps.Current!;
+        // A known live border feeds the native goal selector; the reconstructed
+        // Session 12 ring is an independent C2 planner overlay, not a native wall.
+        map.InsertObject([new(180,-180),new(210,-180),new(210,180),new(180,180)],
+            new SourceMapData(MemoryMapContentType.InterestingEdge,engine.Timer.TimeStampMs,engine.Timer.TimeStampMs));
+        map.ReadC2Hazards=()=>SessionEightPlanningTests.FloorRing();
+        f.Runtime.AI.Analyzer.AddEnableRequest(1,"edge-test");f.Runtime.AI.Analyzer.Update();
+        Assert.True(edge.EvaluateHostReadiness(f.Runtime.Context).Runnable);
+        var firmware=new Firmware(f);int mark=f.Rig.Mark();byte anim=0;
+        var completed=new List<RobotCompletedAction>();f.Robot.ActionList.RegisterActionEndedCallback(completed.Add);
+        Assert.True(await manager.SwitchToBehaviorBase(edge,engine.Timer.Seconds));
+        for(int tick=0;tick<1000&&edge.EngineRunning&&edge.NativeState!=2;tick++)
+        {
+            var before=engine.Timer.Seconds;f.Motors();firmware.Step((float)(engine.Timer.Seconds-before));
+            foreach(var message in f.Rig.SentSince(mark))
+            {
+                if(message is StartOfAnimation begin){anim=begin.AnimId;f.Rig.Data(new AnimationStarted{AnimId=anim});}
+                else if(message is EndOfAnimation)f.Rig.Data(new AnimationEnded{AnimId=anim});
+            }
+            mark=f.Rig.Mark();
+        }
+        Assert.True(firmware.Paths>0,"no native ExecutePath for edge vantage");
+        Assert.Contains(completed,a=>a.ActionType==12&&a.Result==0);
+        Assert.True(edge.NativeState==2,$"native state={edge.NativeState}; completed={string.Join(",",completed.Select(a=>$"{a.ActionType}:{a.Result:X}"))}"); // S2: 0x005E7BFC after DriveToPose succeeded
+        manager.Stop(BehaviorStopReason.Interrupted,engine.Timer.Seconds);
+    }
 }

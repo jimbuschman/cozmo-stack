@@ -10,6 +10,10 @@ public sealed record CozmoC2Settings
     public const string CliffHoldStillName = "C2:cliff-hold-still";
     public const string ChargerMemoryName = "C2:charger-memory";
     public const string ChargerDockName = "C2:charger-dock";
+    public const string ChargerAwakeName = "C2:charger-awake";
+    public bool ChargerAwake { get; init; }
+    public const string ActivityRequestName = "C2:activity-request";
+    public bool ActivityRequest { get; init; }
     public bool CliffHoldStill { get; init; }
     public const string CliffTipoverName = "C2:cliff-tipover";
     public bool CliffTipover { get; init; }
@@ -52,7 +56,7 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CrossObstacle = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true };
     public IReadOnlyList<string> ActiveExtensions
     {
         get
@@ -62,6 +66,8 @@ public sealed record CozmoC2Settings
             if (CliffTipover) active.Add(CliffTipoverName);
             if (ChargerMemory) active.Add(ChargerMemoryName);
             if (ChargerDock) active.Add(ChargerDockName);
+            if (ChargerAwake) active.Add(ChargerAwakeName);
+            if (ActivityRequest) active.Add(ActivityRequestName);
             if (ChargerDriveOff) active.Add(ChargerDriveOffName);
             if (SlopePutdown) active.Add(SlopePutdownName);
             if (PersonFollow) active.Add(PersonFollowName);
@@ -97,6 +103,16 @@ public sealed partial class EngineRobot
     // prevents presenting a stale remembered pose as current just because its ID matches.
     private static long s_nextC2MapOwnerEpoch;
     internal long C2MapOwnerEpoch { get; } = Interlocked.Increment(ref s_nextC2MapOwnerEpoch);
+    // C2 host surface continuity: a native InAir pickup (0x0060DDCE) may
+    // transport the robot to another surface. A reconnect starts unknown too.
+    private sealed record RoomSurface(Guid Id);
+    private RoomSurface _roomSurface = new(Guid.NewGuid());
+    internal Guid C2RoomSurfaceId => Volatile.Read(ref _roomSurface).Id;
+    internal void C2RoomPickup()
+    {
+        if (Engine.Options.C2.MapReanchor || Engine.Options.C2.ObstacleMemory)
+            Volatile.Write(ref _roomSurface,new RoomSurface(Guid.NewGuid()));
+    }
     // A multi-stage docking command owns the original robot until all its attempts retire.
     internal bool C2DockInFlight;
 

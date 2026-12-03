@@ -13,7 +13,7 @@ public sealed partial class CozmoBridge
     internal sealed record GroundPixelProjection(Vec3 Point,double ExposureDistanceMm,double ExposureBearingRad,
         double? OnePixelUncertaintyMm);
     private sealed record GroundEstimate(uint ImageId,uint OriginId,uint RobotTimestamp,GroundPixelProjection Projection,
-        double DistanceMm,double BearingRad,double WorldHeadingRad);
+        double DistanceMm,double BearingRad,double WorldHeadingRad,double? DriftEstimateMm);
 
     // Native calibration is read at 0x006583EE / 0x0065AB68, installed at
     // 0x0065ADE0. Camera geometry is Robot::GetCameraPose 0x00510FFC and
@@ -77,7 +77,7 @@ public sealed partial class CozmoBridge
         if(projection is null)return (null,failure);
         var (distance,bearing,heading)=GroundFromCurrent(owner,projection.Point);
         if(!double.IsFinite(distance)||distance>GroundDistanceMaximumMm)return (null,$"floor estimate exceeds {GroundDistanceMaximumMm} mm from current robot");
-        return (new(id,image.Origin,image.Timestamp,projection,distance,bearing,heading),null);
+        return (new(id,image.Origin,image.Timestamp,projection,distance,bearing,heading,image.DriftEstimateMm),null);
     }
 
     private static (double Distance,double Bearing,double Heading) GroundFromCurrent(EngineRobot owner,Vec3 point)

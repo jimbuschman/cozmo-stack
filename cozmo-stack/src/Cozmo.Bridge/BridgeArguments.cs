@@ -167,4 +167,5 @@ internal sealed class BridgeArguments(Dictionary<string, JsonElement> values)
     internal string Text(string name) => values[name].GetString()!;
     internal string? OptionalText(string name) => values.TryGetValue(name, out var value) ? value.GetString() : null;
     internal bool Flag(string name) => values[name].GetBoolean();
+    internal bool? OptionalFlag(string name) => values.ContainsKey(name) ? Flag(name) : null;
 }

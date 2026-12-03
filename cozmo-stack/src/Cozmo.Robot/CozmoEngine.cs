@@ -770,28 +770,79 @@ internal sealed class IdleTimeoutComponent
 
     public IdleTimeoutComponent(EngineRobot robot) => _robot = robot;
 
+    // C2-only host policy. Keep independent ownership of the native +0x10
+    // and +0x14 deadlines so unrelated or explicit sleep requests stay native.
+    internal const double ChargerAwakeWindowSeconds=120;
+    private double? _lastMcpCall,_lastAccounted;
+    private bool _previousContacts,_faceChargerAutomatic,_disconnectChargerAutomatic,_reportedHolding;
+    private double _faceExact,_disconnectExact;
+    private bool C2Enabled=>_robot.Engine.Options.C2.ChargerAwake;
+    private bool Contacts=>_robot.StoredState?.Has(RobotStatusFlag.IsOnCharger)==true;
+    private bool Active(double now)=>C2Enabled&&Contacts&&_lastMcpCall is double call&&now<call+ChargerAwakeWindowSeconds;
+    private void AccountHold(double now)
+    {
+        if(!C2Enabled)return;
+        // Integrate only the overlap of the previous contact interval and
+        // the last call's lease; no retroactive pause across an expired lease.
+        if(_lastAccounted is double last&&_previousContacts&&_lastMcpCall is double call)
+        {
+            double held=Math.Max(0,Math.Min(now,call+ChargerAwakeWindowSeconds)-Math.Max(last,call));
+            if(_faceChargerAutomatic&&FaceOffDeadline>0){_faceExact+=held;FaceOffDeadline=(float)_faceExact;}
+            if(_disconnectChargerAutomatic&&DisconnectDeadline>0){_disconnectExact+=held;DisconnectDeadline=(float)_disconnectExact;}
+        }
+        _lastAccounted=now;_previousContacts=Contacts;
+    }
+    private void ReportHold(double now)
+    {
+        bool holding=Active(now)&&((_faceChargerAutomatic&&FaceOffDeadline>0)||(_disconnectChargerAutomatic&&DisconnectDeadline>0));
+        if(holding==_reportedHolding)return;
+        _reportedHolding=holding;
+        _robot.Engine.EmitStackLog(CozmoC2Settings.ChargerAwakeName+(holding?": automatic charger idle countdown held (recent MCP call)":": automatic charger idle countdown resumed"));
+    }
+    internal void NoteMcpCall()
+    {
+        if(!C2Enabled||_robot.Lifetime.Destroying||!ReferenceEquals(_robot.Engine.Robot,_robot))return;
+        double now=_robot.Engine.Timer.Seconds;AccountHold(now);_lastMcpCall=now;ReportHold(now);
+    }
+
+
     /// <summary>
     /// StartIdleTimeout {f32 faceOffTime_s, f32 disconnectTime_s} (CC2, CC3): now = BaseStationTimer seconds;
     /// faceOff is taken only if the first full state has been handled (+0x34E) and it is ≥ 0; disconnect if ≥ 0;
     /// each candidate now + t is stored if its deadline is −1, else only if it is earlier. 0 is accepted.
     /// </summary>
-    public void Start(float faceOffTimeS, float disconnectTimeS)
+    public void Start(float faceOffTimeS, float disconnectTimeS,bool chargerAutomatic=false)
     {
-        float now = _robot.Engine.Timer.SecondsF;
+        double preciseNow=_robot.Engine.Timer.Seconds;
+        AccountHold(preciseNow);
+        float now = (float)preciseNow;
         if (_robot.FirstFullStateHandled && faceOffTimeS >= 0)
         {
             float c = now + faceOffTimeS;
-            if (FaceOffDeadline == -1.0f || c < FaceOffDeadline) FaceOffDeadline = c;
+            if (FaceOffDeadline == -1.0f || c < FaceOffDeadline)
+            {FaceOffDeadline=c;_faceChargerAutomatic=C2Enabled&&chargerAutomatic;_faceExact=c;}
+            // A separate non-charger request (including explicit voice sleep)
+            // takes precedence over a host pause even if native min keeps the
+            // already-earlier deadline.
+            if(!chargerAutomatic)_faceChargerAutomatic=false;
         }
         if (disconnectTimeS >= 0)
         {
             float c = now + disconnectTimeS;
-            if (DisconnectDeadline == -1.0f || c < DisconnectDeadline) DisconnectDeadline = c;
+            if (DisconnectDeadline == -1.0f || c < DisconnectDeadline)
+            {DisconnectDeadline=c;_disconnectChargerAutomatic=C2Enabled&&chargerAutomatic;_disconnectExact=c;}
+            if(!chargerAutomatic)_disconnectChargerAutomatic=false;
         }
+        if(C2Enabled)ReportHold(preciseNow);
     }
 
     /// <summary>CancelIdleTimeout (CC5): both deadlines −1.0f.</summary>
-    public void Cancel() { FaceOffDeadline = -1.0f; DisconnectDeadline = -1.0f; }
+    public void Cancel()
+    {
+        FaceOffDeadline=-1.0f;DisconnectDeadline=-1.0f;
+        _faceChargerAutomatic=_disconnectChargerAutomatic=false;
+        if(C2Enabled)ReportHold(_robot.Engine.Timer.Seconds);
+    }
 
     /// <summary>
     /// CC6/CC7: sleep first: if 0 &lt; faceOff ≤ now, it becomes 0.0 and the go-to-sleep sequence is queued; then if
@@ -800,13 +851,15 @@ internal sealed class IdleTimeoutComponent
     /// </summary>
     public void Update()
     {
-        float now = _robot.Engine.Timer.SecondsF;
-        if (FaceOffDeadline > 0 && FaceOffDeadline <= now)
+        double preciseNow=_robot.Engine.Timer.Seconds;
+        AccountHold(preciseNow);ReportHold(preciseNow);
+        bool held=Active(preciseNow);float now=(float)preciseNow;
+        if (FaceOffDeadline > 0 && FaceOffDeadline <= now && !(_faceChargerAutomatic&&held))
         {
             FaceOffDeadline = 0.0f;
             _robot.Engine.QueueGoToSleep(_robot);
         }
-        if (DisconnectDeadline > 0 && DisconnectDeadline <= now)
+        if (DisconnectDeadline > 0 && DisconnectDeadline <= now && !(_disconnectChargerAutomatic&&held))
         {
             DisconnectDeadline = 0.0f;
             _robot.Engine.Handler.Disconnect();
