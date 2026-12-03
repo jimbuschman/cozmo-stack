@@ -58,7 +58,10 @@ public sealed record MotionOutcome(MotionResult Result, string Detail)
 
 /// <summary>Result of an outside-AI head request. EngineResult is present only for an admitted action;
 /// OwnerRetired records whether its original robot was being destroyed or replaced before admission or at action destruction.</summary>
-public sealed record AiHeadActionResult(bool Admitted, uint? EngineResult, string Detail, bool OwnerRetired = false);
+public sealed record AiHeadActionResult(bool Admitted, uint? EngineResult, string Detail, bool OwnerRetired = false)
+{
+    public C2CarryViewReport? CarryView { get; init; }
+}
 
 /// <summary>Result of an outside-AI lift request; OwnerRetired is captured when its original action ends.</summary>
 public sealed record AiLiftActionResult(bool Admitted, uint? EngineResult, string Detail, bool OwnerRetired = false);
@@ -724,6 +727,23 @@ public sealed partial class CozmoMotion
             return Task.FromResult(new AiHeadActionResult(false, null, "Request cancelled before admission"));
         if (owner is null || !AiOwnerReady(engine, owner))
             return Task.FromResult(new AiHeadActionResult(false, null, "Robot is not ready for an action"));
+        C2CarryViewReport? carryView=null;
+        if(head && engine.Options.C2.CarryGuard &&
+            (owner.C2CarryGuardActive || owner.CarryingOwner?.IsCarryingObject==true))
+        {
+            var state=owner.StoredState;
+            if(state is not { } live)return Task.FromResult(new AiHeadActionResult(false,null,"Carry-view: no lift state"));
+            var vision=_robot.VisionModeRecipient;
+            float height=live.LiftHeightMm;
+            float? limit=vision?.NativeOuterCalibrationFor(owner) is { } cal
+                ? C2CarryView.HighestClearHead(cal,vision.World.LiftOccluderPoints,height):null;
+            if(limit is null && value>live.HeadAngle)
+                return Task.FromResult(new AiHeadActionResult(false,null,"Carry-view: no clear calibrated head angle; set the load down to look up")
+                {CarryView=new(value,live.HeadAngle,height,null,true,"clearance unavailable")});
+            float applied=limit is { } cap?Math.Min(value,cap):value;
+            carryView=new(value,applied,height,limit,applied!=value,applied!=value?"lift view clearance":"requested angle retained");
+            value=applied;
+        }
         Manipulation.ManipulationSystem? placement = null;
         if (!head && value == LowDockHeightMm)
         {
@@ -742,7 +762,14 @@ public sealed partial class CozmoMotion
         ActionRunner action = placement is not null ? new Manipulation.NativePlaceGroundRunner(placement, owner) : head
             ? BuildHeadAction(value, DefaultHeadSpeedRadPerSec, DefaultHeadAccelRadPerSec2, 0, null)
             : BuildLiftAction(value, DefaultLiftSpeedRadPerSec, DefaultLiftAccelRadPerSec2, 0, null, false);
-        return AdmitAiAction(action,owner,tag,cancellationToken,placement is not null ? "Native placement action ended" : head ? "Native head action ended" : "Native lift action ended",false);
+        var pending=AdmitAiAction(action,owner,tag,cancellationToken,placement is not null ? "Native placement action ended" : head ? "Native head action ended" : "Native lift action ended",false);
+        return carryView is null?pending:WithCarryView(pending,carryView);
+    }
+
+    private static async Task<AiHeadActionResult> WithCarryView(Task<AiHeadActionResult> pending,C2CarryViewReport report)
+    {
+        var result=await pending.ConfigureAwait(false);
+        return result with {CarryView=report,Detail=report.Clamped?result.Detail+"; C2:carry-guard head request clamped":result.Detail};
     }
 
     private Task<AiHeadActionResult> AdmitAiAction(ActionRunner action,EngineRobot owner,uint tag,CancellationToken cancellationToken,string detail,bool retireFailedTag,Func<bool>? admissionValid=null,Manipulation.PathMotionProfile? motionProfile=null,Action<uint>? admitted=null)
