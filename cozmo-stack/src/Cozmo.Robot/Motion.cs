@@ -429,9 +429,35 @@ public sealed partial class CozmoMotion
         QueueAiMountChargerAsync(chargerId, null, cancellationToken);
 
     public Task<AiPickupActionResult> QueueAiMountChargerAsync(uint chargerId,
-        Manipulation.PathMotionProfile? motionProfile, CancellationToken cancellationToken) =>
-        _robot.Engine.Options.C2.ChargerDock ? QueueC2MountChargerAsync(chargerId,motionProfile,cancellationToken)
+        Manipulation.PathMotionProfile? motionProfile, CancellationToken cancellationToken)
+    {
+        Task<AiPickupActionResult> Mount() => _robot.Engine.Options.C2.ChargerDock
+            ? QueueC2MountChargerAsync(chargerId,motionProfile,cancellationToken)
             : QueueAiMountChargerNativeAsync(chargerId,motionProfile,cancellationToken);
+        if(!_robot.Engine.Options.C2.MarkerGray)return Mount();
+        return WithMarkerGray();
+        async Task<AiPickupActionResult> WithMarkerGray()
+        {
+            var engine=_robot.Engine;
+            IDisposable? scope=null;
+            try
+            {
+                Task<AiPickupActionResult> action;
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(chargerId<=int.MaxValue && !cancellationToken.IsCancellationRequested &&
+                        engine.Robot is { } owner && AiOwnerReady(engine,owner) && !owner.ActionList.ExternalActionsDisabled)
+                    {
+                        scope=_robot.CameraSettings.BeginC2MarkerGray(owner);
+                        if(!AiOwnerReady(engine,owner))return new(false,null,"Robot owner retired before mounting",true);
+                    }
+                    action=Mount();
+                }
+                return await action.ConfigureAwait(false);
+            }
+            finally {scope?.Dispose();}
+        }
+    }
 
     private async Task<AiPickupActionResult> QueueAiMountChargerNativeAsync(uint chargerId,
         Manipulation.PathMotionProfile? motionProfile, CancellationToken cancellationToken,
