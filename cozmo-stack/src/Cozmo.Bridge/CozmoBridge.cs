@@ -55,6 +55,7 @@ public sealed partial class CozmoBridge
         engine.BehaviorRequestBlocked += OnBehaviorRequestBlocked;
         engine.ReactionTransition += OnReaction;
         engine.NeedsStateReported += OnNeedsState;
+        if(engine.Options.C2.EnergyBattery)engine.C2BatteryGoHomeRequested+=OnBatteryGoHome;
         engine.Needs.FreeplaySparksAwarded += OnFreeplaySparksAwarded;
         engine.GoingToSleep += OnGoingToSleep;
         engine.ChargerSleepCancelled += OnChargerSleepCancelled;
@@ -593,6 +594,8 @@ public sealed partial class CozmoBridge
         engine.BehaviorRequestBlocked -= OnBehaviorRequestBlocked;
         engine.ReactionTransition -= OnReaction;
         engine.NeedsStateReported -= OnNeedsState;
+        engine.C2BatteryGoHomeRequested-=OnBatteryGoHome;
+        batteryHomeStop.Cancel();
         engine.Needs.FreeplaySparksAwarded -= OnFreeplaySparksAwarded;
         engine.GoingToSleep -= OnGoingToSleep;
         engine.ChargerSleepCancelled -= OnChargerSleepCancelled;

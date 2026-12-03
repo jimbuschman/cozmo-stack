@@ -1120,7 +1120,12 @@ public sealed partial class NeedsManager
         lock (_gate)
         {
             _nowSec = now;                                              // +0x3AC (0x00695CA8)
-            if (_paused) return;                                        // +0x1d5 (0x00695CAC)
+            if (_paused)                                                // +0x1d5 (0x00695CAC)
+            {
+                if(HostEngine?.Options.C2.EnergyBattery==true)HostEngine.Robot?.ResetC2BatteryEnergyInput();
+                return;
+            }
+            UpdateC2BatteryEnergy(now);
             LocalNotificationsUpdate?.Invoke();
             if (!(_nextDecaySec <= now)) return;                            // 0x00695CBE
             _nextDecaySec += (float)Config.DecayPeriodSeconds;          // +0x130 (0x00695CD6)
@@ -1164,6 +1169,10 @@ public sealed partial class NeedsManager
             foreach (var n in new[] { NeedId.Repair, NeedId.Energy, NeedId.Play })
             {
                 if (_needPaused[(int)n]) continue;                                 // 0x00695D36
+                // C2 substitutes real battery Energy for native elapsed decay at
+                // 0x00695DA4 / 0x0069C3C0. No fabricated off-line discharge.
+                if(n==NeedId.Energy && HostEngine?.Options.C2.EnergyBattery==true)
+                { _lastDecaySec[n]=now; continue; }
                 if (_fullnessDeadlineSec.TryGetValue(n, out var deadline) && deadline != 0f)
                 {
                     if (!(now > deadline)) continue;                                // BLE includes unordered

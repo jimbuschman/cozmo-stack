@@ -20,6 +20,7 @@ internal sealed class NativeDriveInDesperationBehavior : SteppedBehavior
     private float _cooldown = -1f;
     private uint _target = uint.MaxValue;
     private bool _offTreads;
+    private bool _batteryHomingWait;
 
     internal NativeDriveInDesperationBehavior(BehaviorFactoryContext source, JsonElement json)
         : base(BehaviorConfigLoader.ExtractIdFromConfig(json).ToString(), "DriveInDesperation")
@@ -37,12 +38,13 @@ internal sealed class NativeDriveInDesperationBehavior : SteppedBehavior
     protected override bool RunnableGate24(BehaviorContext context) => false;
     protected override bool RunnableGate28(BehaviorContext context) => false;
     protected override bool IsRunnableInternal(BehaviorContext context) => true;
-    protected override bool KeepsRunningWithoutAction => _offTreads || HasCurrentAction;
+    protected override bool KeepsRunningWithoutAction => _offTreads || HasCurrentAction || _batteryHomingWait;
     protected override void OnStart()
     {
         var path = _m.Robot.Motion.Path;
         Scope.SmartSetMotionProfile(() => path.SetNativeCustomMotionProfile(_profile), path.ClearNativeCustomMotionProfile);
         _target = uint.MaxValue;
+        _batteryHomingWait=false;
         Idle();
     }
     private void Idle()
@@ -53,6 +55,17 @@ internal sealed class NativeDriveInDesperationBehavior : SteppedBehavior
     }
     private void FromIdle()
     {
+        // Native Idle callback 0x005D9140..0x005D914E chooses WithCubes
+        // (0x005D9D4C) or NoCubes (0x005D9F14). Only C2 critical Energy
+        // replaces this movement fork; the shipped GetIn expression and
+        // initial native wait complete first. Repair and baseline stay native.
+        if(Id=="Needs_SevereLowEnergyState" && _robot.C2BatteryEnergyCritical)
+        {
+            _batteryHomingWait=true;
+            SetStateName("BatteryGoHome");
+            RequestBatteryHomeWhenSafe();
+            return;
+        }
         if (!_useCubes) { NoCubes(); return; }
         float now = _robot.Engine.Timer.SecondsF;
         if (!(_cooldown < 0f || now >= _cooldown)) { NoCubes(); return; }
@@ -161,8 +174,23 @@ internal sealed class NativeDriveInDesperationBehavior : SteppedBehavior
             _target = uint.MaxValue;
         });
     }
+    private void RequestBatteryHomeWhenSafe()
+    {
+        var sensors=_m.Robot.Sensors;
+        if(sensors.OffTreadsState==OffTreadsState.OnTreads && !sensors.CliffDetectedByEvent &&
+            !sensors.CliffDetectedNow && !_robot.C2CliffHoldActive)
+            _robot.RequestC2BatteryGoHome();
+    }
+    protected override void OnStop(BehaviorStopReason reason)=>_batteryHomingWait=false;
+
     protected override void OnUpdate()
     {
+        if(_batteryHomingWait)
+        {
+            if(!_robot.C2BatteryEnergyCritical)_batteryHomingWait=false;
+            else RequestBatteryHomeWhenSafe();
+            return;
+        }
         if (_m.Robot.Sensors.OffTreadsState != OffTreadsState.OnTreads)
         {
             if (!_offTreads) { StopActing(false, false); _offTreads = true; }

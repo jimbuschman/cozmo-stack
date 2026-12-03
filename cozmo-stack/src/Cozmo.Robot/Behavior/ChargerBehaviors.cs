@@ -75,7 +75,15 @@ public sealed class DriveOffChargerBehavior : ManipulationBehavior
 
     // fidelity: M13-017
     public override bool IsRunnable(BehaviorContext context)=>IsRunnableBase(context)&&IsRunnableInternal(context);
-    protected override bool IsRunnableInternal(BehaviorContext context) => context.Robot.Sensors.OnChargerPlatform;      // ldrb robot+0x34A, 0x005C0B10
+    protected override bool IsRunnableInternal(BehaviorContext context)
+    {
+        // 0x005C0B10 returns platform byte. C2 only: let a genuine charger
+        // restore battery-backed Energy through the warning bracket before
+        // spontaneous Freeplay drive-off. Explicit Selection drive-off stays native.
+        if(context.Robot.Engine.Robot is { C2BatteryChargeHold:true } owner &&
+            owner.NativeBehaviorRuntime?.SelectedActivityId=="Freeplay")return false;
+        return context.Robot.Sensors.OnChargerPlatform;
+    }
     protected override bool RunnableGate20(BehaviorContext context)=>true; // 0x005C0E4A
     protected override bool RunnableGate24(BehaviorContext context)=>true; // 0x005C0E4E
     protected override bool RunnableGate28(BehaviorContext context)=>false; // 0x005C0E52
