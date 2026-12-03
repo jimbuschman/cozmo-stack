@@ -212,6 +212,9 @@ public sealed partial class CozmoBridge
             reaction = activity?.Reaction,
             reactionLocks = connected ? Robot.Engine.Robot?.BehaviorManagerOwner?.GetReactionLocks() ?? [] : [],
             needs = ReadNeedsState(),
+            mood = connected && Robot.Engine.Robot?.MoodOwner is { } mood
+                ? new { values=mood.Snapshot(), simple=mood.GetSimpleMood().ToString(), temperament=mood.TemperamentSnapshot() }
+                : null,
             knownFaces = faces.Values.OrderBy(f => f.FaceId),
             knownCubes = cubes,
             customObjects = CustomObjectViews(connected?Robot.Engine.Robot:null,ReadWorldPose()).Take(16).ToArray(),

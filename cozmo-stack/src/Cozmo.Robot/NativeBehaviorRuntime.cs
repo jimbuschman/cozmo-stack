@@ -95,6 +95,10 @@ public sealed partial class CozmoRobot
                 mood.HandleActionEnded(type,category,completed.Tag.ToString(System.Globalization.CultureInfo.InvariantCulture),Engine.Timer.SecondsF);
         });
         mood.BindNativeLifetime(owner,handle);
+        // Offline replay fixtures must never load or overwrite the user's actual temperament.
+        // An explicitly supplied FilesPath permits an isolated persistence test.
+        mood.BindC2Temperament(owner,!_offlineHost ||
+            !string.Equals(Engine.Options.FilesPath,new CozmoEngineOptions().FilesPath,StringComparison.OrdinalIgnoreCase));
     }
 }
 
