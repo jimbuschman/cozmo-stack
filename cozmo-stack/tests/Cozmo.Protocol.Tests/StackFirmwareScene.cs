@@ -12,7 +12,7 @@ namespace Cozmo.Protocol.Tests;
 // it never assigns a native planner goal, yaw override, helper result or terminal action state.
 internal sealed class StackFirmwareScene:IDisposable
 {
-    internal readonly Fixture F=new();
+    internal readonly Fixture F;
     internal readonly uint Top,Bottom;
     private readonly string _behaviorId;
     internal bool Placed,Grounded,GroundProcessedFramesOnly,HideGroundCube;
@@ -26,8 +26,9 @@ internal sealed class StackFirmwareScene:IDisposable
     private readonly HashSet<byte> _animations=new();
     private uint _image;
     internal readonly List<string> Trace=new();
-    internal StackFirmwareScene(bool carrying,string behaviorId="SparksStackBlock",bool rollUnlocked=true)
+    internal StackFirmwareScene(bool carrying,string behaviorId="SparksStackBlock",bool rollUnlocked=true,CozmoEngineOptions? options=null)
     {
+        F=new Fixture(engineOptions:options);
         _behaviorId=behaviorId;
         M4ControlTests.ConnectCube(F.Rig,0,ObjectType.Block_LIGHTCUBE1);M4ControlTests.ConnectCube(F.Rig,1,ObjectType.Block_LIGHTCUBE2);
         _physicalCarry=carrying;

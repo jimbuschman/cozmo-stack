@@ -55,7 +55,7 @@ public sealed partial class CozmoBridge : IDisposable
              Number("stopShortMm", "Optional nonnegative margin before the estimated flat-floor point.") with { Minimum=0,Optional=true },
              Boolean("waitForStill", "Wait for a verified still capture after motion.", false)],
             (b, a, ct) => b.ApproachPixel(a.UInt("imageId"), a.Int("x"), a.OptionalInt("y"), a.OptionalNumber("distanceMm"),a.OptionalNumber("stopShortMm"), a.Flag("waitForStill"), ct)),
-        new("head", "Set the head angle in radians. Success: completed with engineResult=0. Failure: isError, a nonzero engineResult, not-admitted or owner-retired; read detail, why and during.", [Number("radians", "Head angle in radians.")],
+        new("head", "Set the head angle in radians. C2:carry-guard may clamp the angle while carrying; report includes requested/applied angles. Success: completed with engineResult=0. Failure: isError, a nonzero engineResult, not-admitted or owner-retired; read detail, why and during.", [Number("radians", "Head angle in radians.")],
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiHeadAngleAsync(a.Number("radians"), ct))),
         new("lift", "Set lift height in millimetres. Success: completed with engineResult=0. Failure: isError, a nonzero engineResult, not-admitted or owner-retired; read detail, why and during.", [Number("heightMm", "Lift height in millimetres.")],
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiLiftHeightAsync(a.Number("heightMm"), ct))),
@@ -97,9 +97,9 @@ public sealed partial class CozmoBridge : IDisposable
             [Text("text", "English text to say."), Text("trigger", "Optional case-sensitive shipped AnimationTrigger name; omit for automatic expression or plain speech.") with { Optional = true },
              Integer("tracksToLock", "Optional integer 0 through 7, default 0: native track mask (head 1, lift 2, body 4) for the requested animation.", 0, 7, 0)],
             (b, a, ct) => b.SayText(a.Text("text"), a.OptionalText("trigger"), a.Int("tracksToLock"), ct), PlainSchema: true),
-        new("pickup", "Use when a cube is registered and reachable. Not for distant or unregistered cubes; steer closer first. Pick up a cube by world object ID, optionally driving to it. Success: native engineResult=0; check fresh isCarrying/carriedObjectId. Failure: nonzero engineResult, not-admitted or owner-retired; inspect why and during, including reaction interruptions.", [WorldObjectId, Boolean("driveToObject", "Drive to the cube before pickup.", true)],
-            (b, a, ct) => FromAction(b.Robot.Motion.QueueAiPickupCubeAsync(a.UInt("objectId"), a.Flag("driveToObject"), ct))),
-        new("set-carrying", "Declare an unmarked object on Cozmo's lift (C2:carry-guard). While on, animation lift tracks are held but direct lift commands and reactions remain available. It clears on robot pickup, put-down or an explicit off command. Success: submitted means the declaration and firmware animation mask were applied; check carryGuard in get_state/get_context. Failure: not-admitted if disabled, unavailable, or mask send failed.",
+        new("pickup", "Use when a cube is registered and reachable. Not for distant or unregistered cubes; steer closer first. Pick up a cube by world object ID, optionally driving to it. C2:carry-guard lowers toward the 45 mm carry height when safe. Success: native engineResult=0; check fresh isCarrying/carriedObjectId. Failure: nonzero engineResult, not-admitted or owner-retired; inspect why and during, including reaction interruptions.", [WorldObjectId, Boolean("driveToObject", "Drive to the cube before pickup.", true)],
+            (b, a, ct) => b.PickupWithCarryView(a.UInt("objectId"), a.Flag("driveToObject"), ct)),
+        new("set-carrying", "Declare an unmarked object on Cozmo's lift (C2:carry-guard). While on, animation lift tracks are held; the stack lowers toward 45 mm when safe, clamps upward AI head requests to the calibrated lift view, and leaves direct lift commands and reactions available. It clears on robot pickup, put-down or an explicit off command. Success: submitted means the declaration and firmware animation mask were applied; check carryGuard in get_state/get_context. Failure: not-admitted if disabled, unavailable, or mask send failed.",
             [Boolean("enabled", "True declares an unmarked load; false releases the guard."), Text("note", "Optional description of the load.") with { Optional = true }],
             (b, a, ct) => b.SetCarrying(a.Flag("enabled"), a.OptionalText("note"), ct)),
         new("put-down", "Place the carried object on the ground. Success: native engineResult=0; check fresh carrying state. Failure: nonzero engineResult or an error result; inspect why and during for the actual outcome.", NoArguments,
@@ -356,7 +356,7 @@ public sealed partial class CozmoBridge : IDisposable
     {
         return (await task.ConfigureAwait(false)) switch
         {
-            AiHeadActionResult r => CommandResult.Action(r.Admitted, r.EngineResult, r.Detail, r.OwnerRetired),
+            AiHeadActionResult r => CommandResult.Action(r.Admitted, r.EngineResult, r.Detail, r.OwnerRetired, r.CarryView),
             AiLiftActionResult r => CommandResult.Action(r.Admitted, r.EngineResult, r.Detail, r.OwnerRetired),
             AiDriveActionResult r => CommandResult.Action(r.Admitted, r.EngineResult, r.Detail, r.OwnerRetired),
             AiTurnActionResult r => CommandResult.Action(r.Admitted, r.EngineResult, r.Detail, r.OwnerRetired,

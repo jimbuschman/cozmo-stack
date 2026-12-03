@@ -12,7 +12,7 @@ namespace Cozmo.Protocol.Tests;
 [Collection("SteppedBehavior missing-report statics")]
 public sealed class McpToolProfileTests
 {
-    private static readonly string[] Skills=["look-around","find-person","approach-person","go-to-place","label-place",
+    private static readonly string[] Skills=["look-around","look-while-carrying","find-person","approach-person","go-to-place","label-place",
         "list-places","go-home","say-text","animation","pickup","put-down","unstick","emotion-event","request-activity","get_context","get_image"];
     private static JsonElement Data(JsonElement response)=>response.GetProperty("result").GetProperty("structuredContent");
     private static async Task<JsonElement> Catalogue(Client c)=>
@@ -26,7 +26,7 @@ public sealed class McpToolProfileTests
         await using var explicitFull=new Client(bridge,profile:McpToolProfile.Full);await explicitFull.Initialize(false);
         await using var skills=new Client(bridge,profile:McpToolProfile.Skills);await skills.Initialize(false);
         var full=await Catalogue(baseline);
-        Assert.Equal(70,full.GetArrayLength());
+        Assert.Equal(71,full.GetArrayLength());
         Assert.Equal(full.GetRawText(),(await Catalogue(explicitFull)).GetRawText());
         var listed=await Catalogue(skills);Assert.Equal(Skills,listed.EnumerateArray().Select(t=>t.GetProperty("name").GetString()));
         Assert.All(listed.EnumerateArray(),tool=>

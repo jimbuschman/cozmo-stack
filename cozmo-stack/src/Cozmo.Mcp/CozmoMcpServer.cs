@@ -235,6 +235,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                 """{"type":"object","properties":{"annotate":{"type":"boolean","default":false},"waitForStill":{"type":"boolean","default":true}},"additionalProperties":false}"""),
             Tool("look-around", "Turn in place through 4 to 8 evenly spaced headings (default 6) using native turn completion, including the start direction. Take one newly exposed image per heading with imageId, measured world/relative heading, head angle and robot pose; optionally return to start heading (default true). Optional headRadians (low to scan the floor). Use to find a person by eye beyond native face detection, then approach-image-point or turn-toward-image-point using these IDs within 60 seconds. Success: completed with one PNG per heading and measured pose metadata. Failure: cliff, pickup, unexpected movement, reaction, owner/origin change or cancellation ends the scan with a reason and images so far.",
                 """{"type":"object","properties":{"headings":{"type":"integer","minimum":4,"maximum":8,"default":6},"headRadians":{"type":"number"},"returnToStart":{"type":"boolean","default":true},"waitForStill":{"type":"boolean","default":true}},"additionalProperties":false}"""),
+            Tool("look-while-carrying", "Set down a known or declared load, look up and capture fresh still images, then restore the load. Success: fresh still images and restore completed; unmarked retention cannot be verified. Failure: safety interruption or native failure; inspect stages and reason.",
+                """{"type":"object","properties":{"headRadians":{"type":"number","default":0.523599},"imageCount":{"type":"integer","minimum":1,"maximum":4,"default":1}},"additionalProperties":false}"""),
             Tool("find-person", "Look around at neutral head angle using the native scan; if a fresh matching native face is reported, turn toward it. Optional name selects only that recognized face. Success: completed and turned to the face. Failure: not-found returns image IDs and PNGs so you can select a visible floor pixel at the person's feet for approach-person; an interruption reports its reason and partial images. detail:true adds the native scan/turn and during evidence.",
                 """{"type":"object","properties":{"name":{"type":"string","minLength":1,"maxLength":255},"detail":{"type":"boolean","default":false}},"additionalProperties":false}"""),
             Tool("unstick", "Recover only after a recent same-session drive stalled, twisted or had UnexpectedMovement. Backs up 40 mm slowly, lowers head and returns a fresh still PNG. Optionally retry crossing square-on with absolute headingRadians or imageId and x; distanceMm defaults to 60 and caps at 80. At most two attempts; cliff and pickup stay protected. Success: retreat and inspection, or requested crossing completed. Failure: no eligible drive failure, safety interruption, unavailable still frame, or retry limit; inspect reason and attempt results.",
@@ -293,7 +295,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                     skillsDetail=detailField.GetBoolean();
                 }
                 var shaped=JsonNode.Parse(args.GetRawText())!.AsObject();
-                if(tool=="get_image"||tool=="look-around")shaped.Remove("detail");
+                if(tool=="get_image"||tool=="look-around"||tool=="look-while-carrying")shaped.Remove("detail");
                 if(tool=="get_image")tool="get_camera_image";
                 if(tool=="get_context"&&!shaped.ContainsKey("narrate"))shaped["narrate"]=true;
                 args=JsonSerializer.SerializeToElement(shaped,Json);
@@ -394,6 +396,22 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                     var images=new List<object>{new { type="text",text=SkillsProfile&&!skillsDetail?scanMetadata.GetProperty("summary").GetString():scanMetadata.GetRawText() }};
                     images.AddRange(scan.Images.Select(i=>(object)new { type="image",mimeType="image/png",data=Convert.ToBase64String(i.Png) }));
                     return new { content=images,structuredContent=scanMetadata,isError=scanFailed };
+                case "look-while-carrying":
+                    if(args.EnumerateObject().Any(key=>key.Name is not ("headRadians" or "imageCount")))
+                        throw new ArgumentException("Unknown look-while-carrying argument.");
+                    float carryHead=MathF.PI/6;int carryCount=1;
+                    if(args.TryGetProperty("headRadians",out var carryTilt)&&
+                        (carryTilt.ValueKind!=JsonValueKind.Number||!carryTilt.TryGetSingle(out carryHead)||!float.IsFinite(carryHead)))
+                        throw new ArgumentException("headRadians must be finite.");
+                    if(args.TryGetProperty("imageCount",out var countCarry)&&
+                        (countCarry.ValueKind!=JsonValueKind.Number||!countCarry.TryGetInt32(out carryCount)||carryCount is <1 or >4))
+                        throw new ArgumentException("imageCount must be 1 through 4.");
+                    var carryScope=bridge.BeginNarratedSkill();
+                    var carryLook=await bridge.LookWhileCarrying(carryHead,carryCount,token).ConfigureAwait(false);
+                    bridge.RecordNarratedSkill(carryScope,"look-while-carrying",carryLook.Metadata);
+                    var carryContent=new List<object>{new {type="text",text=SkillsProfile&&!skillsDetail?carryLook.Metadata.GetProperty("summary").GetString():carryLook.Metadata.GetRawText()}};
+                    carryContent.AddRange(carryLook.Images.Select(i=>(object)new {type="image",mimeType="image/png",data=Convert.ToBase64String(i.Png)}));
+                    return new {content=carryContent,structuredContent=carryLook.Metadata,isError=carryLook.IsError};
                 case "find-person":
                     if(args.EnumerateObject().Any(key=>key.Name is not ("name" or "detail")))throw new ArgumentException("Unknown find-person argument.");
                     string? personName=null;bool personDetail=normalVerbosity;

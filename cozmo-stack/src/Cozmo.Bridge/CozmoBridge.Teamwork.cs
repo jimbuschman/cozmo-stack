@@ -16,6 +16,7 @@ public sealed partial class CozmoBridge
         float body;
         float? head;
         CameraCalibration scaled;
+        C2CarryViewReport? carryView=null;
         Task<CommandResult> turn;
         using (engine.EnterSynchronousOwner())
         {
@@ -48,14 +49,15 @@ public sealed partial class CozmoBridge
         var result = await turn.ConfigureAwait(false);
         if (result.EngineResult == 0 && head is { } tilt)
         {
-            Task<CommandResult> move;
+            Task<AiHeadActionResult> move;
             using (engine.EnterSynchronousOwner())
             {
                 if (Volatile.Read(ref disposed) || !ReferenceEquals(owner, engine.Robot) || owner.Lifetime.Destroying || owner.CurrentOriginId != origin || owner.C2HintTimestamp!=hintAtAdmission)
                     return Refused("Bridge, owner or origin changed during turn.") with { Report = new { imageId = id, bodyRadians = body } };
-                move = FromAction(Robot.Motion.QueueAiHeadAngleAsync(tilt, token));
+                move = Robot.Motion.QueueAiHeadAngleAsync(tilt, token);
             }
-            result = await move.ConfigureAwait(false);
+            var headResult=await move.ConfigureAwait(false);carryView=headResult.CarryView;
+            result=await FromAction(Task.FromResult(headResult)).ConfigureAwait(false);
         }
         PixelPrediction? expectedPixel = null;
         using (engine.EnterSynchronousOwner())
@@ -69,7 +71,8 @@ public sealed partial class CozmoBridge
                 expectedPixel = ExpectedPixel(scaled, body, head, owner.GetCheckedMainPose().AngleAroundZ, state.HeadAngle);
             }
         }
-        return result with { Report = new { imageId = id, bodyRadians = body, headRadians = head, expectedPixel } };
+        return result with { Report = carryView is null ? new { imageId = id, bodyRadians = body, headRadians = head, expectedPixel } :
+            (object)new { imageId=id,bodyRadians=body,headRadians=head,expectedPixel,carryView.Clamped,carryView.AppliedRadians,carryView.MaximumRadians,carryView.LiftHeightMm,carryView.Reason } };
     }
 
     internal sealed record PixelPrediction(double X, double? Y, bool WithinFrame);

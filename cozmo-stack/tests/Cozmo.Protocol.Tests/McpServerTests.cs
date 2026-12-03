@@ -191,7 +191,7 @@ public sealed class McpServerTests
         await using var client = new Client(bridge);
         await client.Initialize();
         var tools = (await client.Request("tools/list", new { })).GetProperty("result").GetProperty("tools");
-        Assert.Equal(70, tools.GetArrayLength());
+        Assert.Equal(71, tools.GetArrayLength());
         var speech=Assert.Single(tools.EnumerateArray(),t=>t.GetProperty("name").GetString()=="say-text").GetProperty("inputSchema");
         var speechProperties=speech.GetProperty("properties");
         Assert.Equal("string",speechProperties.GetProperty("text").GetProperty("type").GetString());

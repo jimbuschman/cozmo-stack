@@ -31,6 +31,7 @@ public sealed partial class CozmoBridge
         IDisposable? activity=null;
         var images=new List<ScanImage>(headings);
         uint? lastResult=null;
+        C2CarryViewReport? carryView=null;
         bool returned=false,admitted=false,goalReached=false;
         string? interruption=null;
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -85,6 +86,12 @@ public sealed partial class CozmoBridge
                         zMm=item.Pose.Position.Value.Z,headingRad=item.Pose.Body,originId=item.Pose.Origin },
                     contentIndex=index+1,width=EncodedImageDecoder.Columns,height=EncodedImageDecoder.Rows,
                     isColor=item.Image.Metadata.GetProperty("isColor").GetBoolean() }) },Json);
+            if(carryView is not null)
+            {
+                var node=System.Text.Json.Nodes.JsonNode.Parse(metadata.GetRawText())!.AsObject();
+                node["carryView"]=JsonSerializer.SerializeToNode(carryView,Json);
+                metadata=JsonSerializer.SerializeToElement(node,Json);
+            }
             return new(metadata,images.Select(i=>i.Image).ToArray());
         }
         if(Interlocked.CompareExchange(ref lookAroundInFlight,1,0)!=0)return Finish("another look-around is in progress");
@@ -109,7 +116,7 @@ public sealed partial class CozmoBridge
             }
             if(head is not null)
             {
-                var result=await head.ConfigureAwait(false);lastResult=result.EngineResult;admitted|=result.Admitted;
+                var result=await head.ConfigureAwait(false);lastResult=result.EngineResult;admitted|=result.Admitted;carryView=result.CarryView;
                 using(engine.EnterSynchronousOwner())
                     if(Block() is not null || result.EngineResult!=0 || result.OwnerRetired)
                         return Finish(Block()??result.Detail??"head move failed");
