@@ -6,7 +6,7 @@ namespace Cozmo.Robot.Vision;
 // coordinates belong to one origin; relabelling is explicit host evidence.
 internal sealed record RoomPlace(string Name,string? Note,RoomPose Pose,DateTimeOffset LabelledAt,
     Guid PlaceId=default,string Source="llm",double Confidence=0.5,DateTimeOffset CreatedAt=default,
-    DateTimeOffset LastConfirmedAt=default,int ConfirmCount=1,int MissingCount=0,double? UncertaintyMm=null)
+    DateTimeOffset LastConfirmedAt=default,int ConfirmCount=1,int MissingCount=0,double? UncertaintyMm=null,bool KeepOut=false,double? KeepOutRadiusMm=null,Guid SurfaceId=default)
 {
     internal const int NameBytes=64,NoteBytes=240;
     internal RoomPlace NormalizeLegacy() => this with
@@ -20,9 +20,10 @@ internal sealed record RoomPlace(string Name,string? Note,RoomPose Pose,DateTime
         (Note is null || Encoding.UTF8.GetByteCount(Note)<=NoteBytes) &&
         double.IsFinite(Pose.XMm) && double.IsFinite(Pose.YMm) && double.IsFinite(Pose.HeadingRad) &&
         !string.IsNullOrWhiteSpace(Source) && double.IsFinite(Confidence) && Confidence is >=0 and <=1 &&
+        (KeepOut ? KeepOutRadiusMm is >=10 and <=1000 : KeepOutRadiusMm is null) &&
         ConfirmCount>=0 && MissingCount>=0 && (UncertaintyMm is null || double.IsFinite(UncertaintyMm.Value)&&UncertaintyMm>=0);
 }
-internal sealed record MappedPlace(RoomOrigin Origin,RoomPlace Place,RoomPose? CurrentPose,bool HintAnchored=false)
+internal sealed record MappedPlace(RoomOrigin Origin,RoomPlace Place,RoomPose? CurrentPose,bool HintAnchored=false,bool KeepOutActive=false)
 {
     public bool Anchored => CurrentPose.HasValue;
 }
@@ -31,7 +32,7 @@ internal sealed partial class C2RoomMap
 {
     // Host policy: <=100 mm confirms, >150 mm moves; the ambiguous band and
     // detached frames require explicit confirmation rather than guessing.
-    internal (MappedPlace? Place,string? Change,string? Failure) LabelPlace(EngineRobot owner,RoomPlace candidate)
+    internal (MappedPlace? Place,string? Change,string? Failure) LabelPlace(EngineRobot owner,RoomPlace candidate,bool updateKeepOut=false)
     {
         if(!candidate.Valid || owner.Lifetime.Destroying || !ReferenceEquals(owner.Engine.Robot,owner))
             return (null,null,"Invalid place or retired owner");
@@ -49,12 +50,13 @@ internal sealed partial class C2RoomMap
                 if(distance>100&&distance<=150)return (null,null,"Relabel is between 100 and 150 mm; confirm or explicitly forget before replacing");
                 change=distance>150?"moved":"confirmed";
                 candidate=candidate with {PlaceId=old.Place.PlaceId,Name=old.Place.Name,Note=candidate.Note??old.Place.Note,
-                    CreatedAt=old.Place.CreatedAt,ConfirmCount=old.Place.ConfirmCount+1,MissingCount=old.Place.MissingCount};
+                    CreatedAt=old.Place.CreatedAt,ConfirmCount=old.Place.ConfirmCount+1,MissingCount=old.Place.MissingCount,
+                    KeepOut=updateKeepOut?candidate.KeepOut:old.Place.KeepOut,KeepOutRadiusMm=updateKeepOut?candidate.KeepOutRadiusMm:old.Place.KeepOutRadiusMm};
                 _layers[old.Origin].Places.Remove(old.Place.Name);
             }
-            candidate=candidate.NormalizeLegacy();
+            candidate=candidate.NormalizeLegacy() with {SurfaceId=owner.C2RoomSurfaceId};
             GetLayer(current).Places[candidate.Name]=candidate;
-            return (new MappedPlace(current,candidate,candidate.Pose),change,null);
+            return (new MappedPlace(current,candidate,candidate.Pose,KeepOutActive:candidate.KeepOut&&owner.Engine.Options.C2.ObstacleMemory),change,null);
         }
     }
 
@@ -78,6 +80,12 @@ internal sealed partial class C2RoomMap
             return _layers.Where(p=>p.Key.Epoch==owner.C2MapOwnerEpoch).Count(p=>p.Value.Places.Remove(name));
     }
 
+    // Explicit host geometry; not a new native memory-map content enum.
+    internal C2KeepOutZone[] KeepOutZones(EngineRobot? owner) => owner is null || !owner.Engine.Options.C2.MapPlaces || !owner.Engine.Options.C2.ObstacleMemory
+        ? [] : Places(owner).Where(place=>place.KeepOutActive&&place.CurrentPose.HasValue)
+            .Select(place=>new C2KeepOutZone(place.Place.PlaceId,place.Place.Name,
+                new Vec2(place.CurrentPose!.Value.XMm,place.CurrentPose.Value.YMm),place.Place.KeepOutRadiusMm!.Value)).ToArray();
+
     internal MappedPlace[] Places(EngineRobot? owner)
     {
         if(owner is null || owner.Lifetime.Destroying || !ReferenceEquals(owner.Engine.Robot,owner))return [];
@@ -86,8 +94,21 @@ internal sealed partial class C2RoomMap
             var current=new RoomOrigin(owner.C2MapOwnerEpoch,owner.CurrentOriginId);
             var paths=PathsTo(current);
             return _layers.Where(p=>p.Key.Epoch==current.Epoch).SelectMany(pair=>pair.Value.Places.Values.Select(place=>
-                new MappedPlace(pair.Key,place,paths.TryGetValue(pair.Key,out var path)?path.Pose.Apply(place.Pose):null,path.Hint)))
+                new MappedPlace(pair.Key,place,paths.TryGetValue(pair.Key,out var path)?path.Pose.Apply(place.Pose):null,path.Hint,
+                    place.KeepOut&&owner.Engine.Options.C2.ObstacleMemory&&path.Verified&&SameSurface(owner,place.SurfaceId,path))))
                 .OrderBy(p=>p.Place.Name,StringComparer.OrdinalIgnoreCase).ThenBy(p=>p.Origin.Id).ThenBy(p=>p.Origin.ArchiveId).ToArray();
         }
+    }
+}
+
+// The 24-gon circumscribes the requested circle; the native C-space footprint
+// expansion then protects the body, not merely the robot's centre.
+internal sealed record C2KeepOutZone(Guid PlaceId,string Name,Vec2 Center,double RadiusMm)
+{
+    internal Vec2[] Polygon()
+    {
+        const int sides=24;
+        double outer=RadiusMm/Math.Cos(Math.PI/sides);
+        return Enumerable.Range(0,sides).Select(i=>Center+new Vec2(Math.Cos(i*Math.Tau/sides)*outer,Math.Sin(i*Math.Tau/sides)*outer)).ToArray();
     }
 }

@@ -68,7 +68,7 @@ public sealed partial class CozmoBridge
             // Check the center and both sides of the intended corridor. The
             // native planner independently checks footprint and obstacle padding.
             if (new[] { 0, -30, 30 }.Any(side =>
-                map.HasCollisionRayWithTypes(start + left * side, end + left * side))) continue;
+                map.HasPlanningCollisionRay(start + left * side, end + left * side))) continue;
             var goal = new RoomPose(end.X, end.Y, Math.Atan2(forward.Y, forward.X));
             if (!cells.Any(c => c.Type != MemoryMapContentType.Unknown && c.Bounds.MinX <= end.X &&
                 c.Bounds.MaxX >= end.X && c.Bounds.MinY <= end.Y && c.Bounds.MaxY >= end.Y)) return goal;

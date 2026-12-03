@@ -124,6 +124,7 @@ public sealed partial class MemoryMap
     // fidelity: M13-030 — native insertion; legacy region queries remain M11-046.
     internal Action<Vec2[],SourceMapData>? RememberC2Hazard;
     internal Func<MappedHazard[]>? ReadC2Hazards;
+    internal Func<C2KeepOutZone[]>? ReadC2KeepOutZones;
     internal Action<string>? C2HazardDecision;
     internal Action<Vec2[],CliffMapData>? CliffInsertForTest;
     internal void InsertCliff(Vec2[] polygon, CliffMapData data)
@@ -230,6 +231,15 @@ public sealed partial class MemoryMap
             return true;
         }
         return false;
+    }
+
+    // Host navigation rays: native perception/behavior ray masks stay intact.
+    // The visual edge preference is handled by lattice costs, not a hard ray.
+    internal bool HasPlanningCollisionRay(Vec2 from,Vec2 to)
+    {
+        if(ReadC2Hazards is null)return HasCollisionRayWithTypes(from,to);
+        if(HasCollisionRayWithTypes(from,to,type=>MemoryMapTypes.BlocksTheRobot(type)&&!C2RoomMap.IsVisualEdge(type)))return true;
+        return ReadC2KeepOutZones?.Invoke().Any(zone=>SegmentTouchesPolygon(from,to,zone.Polygon()))==true;
     }
 
     // ------------------------------------------------------------------ the overhead edges

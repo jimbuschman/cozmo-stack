@@ -147,7 +147,7 @@ public sealed partial class CozmoBridge
                 foreach(var key in offeredFrontiers.Where(k=>now-k.Value>TimeSpan.FromMinutes(5)).Select(k=>k.Key).ToArray())offeredFrontiers.Remove(key);
                 candidates=UnlookedDirections(pose,looked,1000).Where(d=>
                     !offeredFrontiers.ContainsKey((origin,LookedCell.At(d.WorldX,d.WorldY)))&&
-                    !map.HasCollisionRayWithTypes(new(pose.XMm,pose.YMm),new(d.WorldX,d.WorldY))).Take(4).ToArray();
+                    !map.HasPlanningCollisionRay(new(pose.XMm,pose.YMm),new(d.WorldX,d.WorldY))).Take(4).ToArray();
             }
             if(candidates.Length==0)return;
             // Native obstacle import 0x004FDF18..0x004FDF8C with current
@@ -177,7 +177,7 @@ public sealed partial class CozmoBridge
                 ReadWorldPose() is not {} current||Math.Pow(current.XMm-pose.XMm,2)+Math.Pow(current.YMm-pose.YMm,2)>100||
                 Math.Abs(Math.IEEERemainder(current.HeadingRad-pose.HeadingRad,Math.Tau))>.1||
                 CurrentLooked(engine.RoomMap.LookedLayers(owner)).Contains(LookedCell.At(candidate.WorldX,candidate.WorldY))||
-                map.HasCollisionRayWithTypes(new(current.XMm,current.YMm),new(candidate.WorldX,candidate.WorldY)))return;
+                map.HasPlanningCollisionRay(new(current.XMm,current.YMm),new(candidate.WorldX,candidate.WorldY)))return;
             lock(frontierGate)
             {
                 if(offeredFrontiers.Count>=128)offeredFrontiers.Remove(offeredFrontiers.MinBy(k=>k.Value).Key);

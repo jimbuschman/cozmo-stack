@@ -406,6 +406,7 @@ public sealed partial class CozmoRobot : IDisposable
                             Engine.RoomMap.RememberHazard(owner, origin, polygon, data);
                     };
                     map.ReadC2Hazards = () => Current() ? Engine.RoomMap.Hazards(Engine.Robot,forPlanning:true) : [];
+                    map.ReadC2KeepOutZones = () => Current() ? Engine.RoomMap.KeepOutZones(Engine.Robot) : [];
                     map.C2HazardDecision = message => Engine.EmitStackLog(CozmoC2Settings.ObstacleMemoryName + ": " + message);
                 };
             }

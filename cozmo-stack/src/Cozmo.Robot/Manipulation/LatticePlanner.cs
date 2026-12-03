@@ -688,6 +688,57 @@ public sealed class LatticeEnvironment
     public static readonly float HardPenalty = EngineF.Bits(0x447A0000);
 
     private readonly List<(FastPolygonF Poly, float Penalty)>[] _buckets;
+    // C2 only: visual edges retain their own footprint identity at every heading,
+    // so overlapping segments are not summed as a fictitious hard wall.
+    private Dictionary<FastPolygonF,int> _c2EdgePolygons = new();
+    internal bool IsC2VisualEdge(FastPolygonF polygon)=>_c2EdgePolygons.ContainsKey(polygon);
+    // Separate host visual polygons from the native collision loop. A small
+    // exact point cache reuses overlapping edge computations among primitives.
+    private List<(FastPolygonF Poly,float Penalty)>[]? _c2OrdinaryBuckets;
+    private List<(FastPolygonF Poly,float Penalty,int Id)>[]? _c2VisualBuckets;
+    private Dictionary<(int X,int Y),List<(FastPolygonF Poly,float Penalty,int Id)>>[]? _c2VisualGrid;
+    private const float C2GridMm=20f;
+    private static int C2Cell(float coordinate)=>(int)MathF.Floor(coordinate/C2GridMm);
+    private Dictionary<(int Theta,float X,float Y),(int Id,float Cost)[]> _c2PointEdges=new();
+    private IReadOnlyList<(FastPolygonF Poly,float Penalty)> OrdinaryBucket(int theta)=>_c2OrdinaryBuckets?[theta]??_buckets[theta];
+    private (int Id,float Cost)[] VisualEdgesAt(int theta,float x,float y)
+    {
+        if(_c2VisualGrid is null || !_c2VisualGrid[theta].TryGetValue((C2Cell(x),C2Cell(y)),out var candidates))return [];
+        var key=(theta,x,y);
+        if(_c2PointEdges.TryGetValue(key,out var found))return found;
+        found=candidates.Where(p=>p.Poly.Contains(x,y)).Select(p=>(p.Id,p.Penalty)).ToArray();
+        // Bound cache storage without changing any computed costs.
+        if(_c2PointEdges.Count>=65536)_c2PointEdges.Clear();
+        _c2PointEdges.Add(key,found);return found;
+    }
+    private HashSet<int>? StartingVisualEdges(int theta,float x,float y)
+        => _c2VisualBuckets is null?null:VisualEdgesAt(theta,x,y).Select(p=>p.Id).ToHashSet();
+    private float VisualEdgeCost(int theta,float x,float y,HashSet<int> escape)
+    {
+        foreach(var (id,cost) in VisualEdgesAt(theta,x,y))
+            if(!escape.Contains(id))return cost; // descending cost order: exact max
+        return 0;
+    }
+    private void RebuildC2VisualBuckets()
+    {
+        _c2PointEdges.Clear();
+        _c2OrdinaryBuckets=_c2EdgePolygons.Count==0?null:_buckets.Select(b=>b.Where(p=>!IsC2VisualEdge(p.Poly)).ToList()).ToArray();
+        _c2VisualBuckets=_c2EdgePolygons.Count==0?null:_buckets.Select(b=>b.Where(p=>IsC2VisualEdge(p.Poly))
+            .Select(p=>(p.Poly,p.Penalty,_c2EdgePolygons[p.Poly])).OrderByDescending(p=>p.Penalty).ToList()).ToArray();
+        _c2VisualGrid=_c2VisualBuckets?.Select(b=>
+        {
+            var grid=new Dictionary<(int,int),List<(FastPolygonF,float,int)>>();
+            foreach(var edge in b)
+                for(int x=C2Cell(edge.Poly.MinX);x<=C2Cell(edge.Poly.MaxX);x++)
+                    for(int y=C2Cell(edge.Poly.MinY);y<=C2Cell(edge.Poly.MaxY);y++)
+                    {
+                        if(!grid.TryGetValue((x,y),out var items))grid[(x,y)]=items=new();
+                        items.Add(edge);
+                    }
+            return grid;
+        }).ToArray();
+
+    }
     private int _obstacleCount;
     private PlannerBounds[] _obstacleBounds = Array.Empty<PlannerBounds>();
     // Direct tool calls may replace buckets without native StartPlanning; use the full walk until prepared.
@@ -739,14 +790,19 @@ public sealed class LatticeEnvironment
         if(check)
         {
             float x=Primitives.ResolutionMm*state.X,y=Primitives.ResolutionMm*state.Y;
+            var escape=StartingVisualEdges(state.Theta,x,y);
             foreach(var sample in primitive.Intermediate)
-                foreach(var obstacle in _buckets[sample.ThetaIndex])
+            {
+                float edgeCost=escape is null?0:VisualEdgeCost(sample.ThetaIndex,x+sample.X,y+sample.Y,escape);
+                foreach(var obstacle in OrdinaryBucket(sample.ThetaIndex))
                     if(obstacle.Poly.Contains(x+sample.X,y+sample.Y))
                     {
                         float contribution=obstacle.Penalty*sample.Reciprocal;
                         penalty+=contribution;
                         if(penalty>=EngineF.Bits(0x447A0000))return(state,penalty);
                     }
+                if(escape is not null)penalty+=edgeCost*sample.Reciprocal;
+            }
         }
         return(NativePlanDependencies.Advance(state,primitive),penalty);
     }
@@ -763,6 +819,8 @@ public sealed class LatticeEnvironment
     public void ClearObstacles()
     {
         foreach (var b in _buckets) b.Clear();
+        _c2EdgePolygons.Clear();
+        RebuildC2VisualBuckets();
         _obstacleCount = 0;
         _boundsMatchBuckets = false;
     }
@@ -918,11 +976,12 @@ public sealed class LatticeEnvironment
         return true;
     }
 
-    private bool BuildObstacleBuckets(IReadOnlyList<P2f[]> obstacles, bool tightPadding, Func<LatticeCarryingState>? carrying, float penalty, bool append, IReadOnlyList<P2f[]>? hard = null)
+    private bool BuildObstacleBuckets(IReadOnlyList<P2f[]> obstacles, bool tightPadding, Func<LatticeCarryingState>? carrying, float penalty, bool append, IReadOnlyList<P2f[]>? hard = null, IReadOnlyList<(P2f[] Shape,float Penalty)>? visualEdges=null)
     {
         // Missing context is not no-carry. Stage all buckets so a missing owner even mid-loop retains the whole prior snapshot.
         var staged = new List<(FastPolygonF Poly, float Penalty)>[_buckets.Length];
         float robotPadding = tightPadding ? TightRobotPaddingMm : RobotPaddingMm;
+        var stagedEdges=append?new Dictionary<FastPolygonF,int>(_c2EdgePolygons):new Dictionary<FastPolygonF,int>();
         for (int t = 0; t < Primitives.NumAngles; t++)
         {
             if (!TryImportRobotQuad(Primitives.Angles[t], robotPadding, carrying, out var quad)) return false;
@@ -931,10 +990,18 @@ public sealed class LatticeEnvironment
             foreach (var obstacle in obstacles) staged[t].Add((new FastPolygonF(ExpandCSpace(obstacle, robot)), penalty));
             if (hard is not null)
                 foreach (var obstacle in hard) staged[t].Add((new FastPolygonF(ExpandCSpace(obstacle, robot)), HardPenalty));
+            if(visualEdges is not null)
+                for(int i=0;i<visualEdges.Count;i++)
+                {
+                    var edge=visualEdges[i];var poly=new FastPolygonF(ExpandCSpace(edge.Shape,robot));
+                    staged[t].Add((poly,edge.Penalty));stagedEdges.Add(poly,i);
+                }
         }
         for (int t = 0; t < _buckets.Length; t++) _buckets[t] = staged[t];
+        _c2EdgePolygons=stagedEdges;
+        RebuildC2VisualBuckets();
         TightPadding = tightPadding;
-        _obstacleCount = (append ? _obstacleCount : 0) + obstacles.Count + (hard?.Count ?? 0);
+        _obstacleCount = (append ? _obstacleCount : 0) + obstacles.Count + (hard?.Count ?? 0) + (visualEdges?.Count ?? 0);
         _boundsMatchBuckets = false;
         return true;
     }
@@ -1000,6 +1067,7 @@ public sealed class LatticeEnvironment
         // import. The planner expands each footprint by the same robot profile.
         float padding = tightPadding ? TightObstaclePaddingMm : ObstaclePaddingMm;
         var hard = new List<P2f[]>();
+        var visualEdges=new List<(P2f[] Shape,float Penalty)>();
         var soft = polygons.Select(p => PolygonF.RadialExpand(PolygonF.ConvexPolygon(p), padding)).ToList();
         var liveIds = matches.OfType<ObservableMapData>().Select(item => item.ObjectId).ToHashSet();
         foreach (var hazard in map.ReadC2Hazards())
@@ -1016,13 +1084,20 @@ public sealed class LatticeEnvironment
                 var a = outline[0]; var b = outline[1];
                 outline = [new(a.X+nx,a.Y+ny),new(b.X+nx,b.Y+ny),new(b.X-nx,b.Y-ny),new(a.X-nx,a.Y-ny)];
             }
-            var obstacles = hazard.Type is MemoryMapContentType.Cliff or MemoryMapContentType.InterestingEdge
-                or MemoryMapContentType.NotInterestingEdge ? hard : soft;
-            obstacles.Add(PolygonF.RadialExpand(PolygonF.ConvexPolygon(outline), padding));
+            var expanded=PolygonF.RadialExpand(PolygonF.ConvexPolygon(outline),padding);
+            if(C2RoomMap.IsVisualEdge(hazard.Type))
+            {
+                float cost=C2RoomMap.VisualEdgePenalty(hazard.AgeMs);
+                if(cost>0)visualEdges.Add((expanded,cost));
+            }
+            else if(hazard.Type==MemoryMapContentType.Cliff)hard.Add(expanded);
+            else soft.Add(expanded);
         }
-        if (!BuildObstacleBuckets(soft,tightPadding,carrying,ObstaclePenalty,append:false,hard:hard)) return false;
-        if (hard.Count + soft.Count > polygons.Count)
-            map.C2HazardDecision?.Invoke($"planner imported {hard.Count} cliff/edge and {soft.Count-polygons.Count} remembered obstacle footprints");
+        foreach(var zone in map.ReadC2KeepOutZones?.Invoke()??[])
+            hard.Add(PolygonF.RadialExpand(PolygonF.ConvexPolygon(zone.Polygon().Select(p=>new P2f((float)p.X,(float)p.Y)).ToArray()),padding));
+        if (!BuildObstacleBuckets(soft,tightPadding,carrying,ObstaclePenalty,append:false,hard:hard,visualEdges:visualEdges)) return false;
+        if (hard.Count + soft.Count + visualEdges.Count > polygons.Count)
+            map.C2HazardDecision?.Invoke($"planner imported {hard.Count} hard cliff/keep-out, {visualEdges.Count} soft visual edge and {soft.Count-polygons.Count} remembered obstacle footprints");
         return true;
     }
 
@@ -1034,7 +1109,7 @@ public sealed class LatticeEnvironment
     public bool IsInCollision(float xMm, float yMm, float thetaRad)
     {
         int idx = EngineF.ThetaIndex(thetaRad, Primitives.InverseAngleStep, Primitives.NumAngles);
-        foreach (var (poly, penalty) in _buckets[idx])
+        foreach (var (poly, penalty) in OrdinaryBucket(idx))
             if (poly.Contains(xMm, yMm) && penalty >= HardPenalty) return true;
         return false;
     }
@@ -1051,7 +1126,7 @@ public sealed class LatticeEnvironment
     public bool IsInSoftCollision(LatticeState s)
     {
         float x = Primitives.ResolutionMm * (float)s.X, y = Primitives.ResolutionMm * (float)s.Y;
-        foreach (var (poly, _) in _buckets[s.Theta]) if (poly.Contains(x, y)) return true;
+        foreach (var (poly, _) in OrdinaryBucket(s.Theta)) if (poly.Contains(x, y)) return true;
         return false;
     }
 
@@ -1089,11 +1164,12 @@ public sealed class LatticeEnvironment
             float soft = 0f; bool hard = false;
             bool nonTurning = prim.EndTheta == prim.StartTheta;
             var inter = prim.Intermediate;
+            var escape=StartingVisualEdges(prim.StartTheta,ox,oy);
             // 0x00851286 -> 0x008514DC yields the primitive with no soft penalty when the bounds miss.
             bool checkObstacles = !_boundsMatchBuckets || HasOverlappingObstacleBounds(prim.Bounds, ox, oy);
             if (checkObstacles && nonTurning)
             {
-                foreach (var (poly, penalty) in _buckets[prim.EndTheta])
+                foreach (var (poly, penalty) in OrdinaryBucket(prim.EndTheta))
                     for (int i = 0; i < inter.Count; i++)
                     {
                         if (!poly.Contains(ox + inter[i].X, oy + inter[i].Y)) continue;
@@ -1106,7 +1182,7 @@ public sealed class LatticeEnvironment
                 for (int i = inter.Count - 1; i >= 0; i--)
                 {
                     float px = ox + inter[i].X, py = oy + inter[i].Y;
-                    foreach (var (poly, penalty) in _buckets[inter[i].ThetaIndex])
+                    foreach (var (poly, penalty) in OrdinaryBucket(inter[i].ThetaIndex))
                     {
                         if (!poly.Contains(px, py)) continue;
                         if (penalty >= HardPenalty) { hard = true; continue; }          // the hit flag is set and the walk goes on (0x0085149A, then 0x0085149E)
@@ -1116,6 +1192,10 @@ public sealed class LatticeEnvironment
             }
             done:
             if (hard) continue;
+            // C2 visual marks are a bounded preference, including on reverse
+            // steps; waive only marks covering the primitive's start to escape.
+            if(escape is not null && checkObstacles)for(int i=0;i<inter.Count;i++)
+                soft+=VisualEdgeCost(inter[i].ThetaIndex,ox+inter[i].X,oy+inter[i].Y,escape)*inter[i].Reciprocal;
             float total = soft + (startCost + prim.Cost);                                // vadd.f32 s2 = start + cost; vadd.f32 s0 = soft + s2 (0x0085150A..0x0085151E)
             var next = new LatticeState(nx, ny, (byte)prim.EndTheta);
             yield return new LatticeSuccessor(next.Id, prim.ActionIndex, total, soft, prim);

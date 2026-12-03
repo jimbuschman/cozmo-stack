@@ -16,6 +16,12 @@ internal sealed partial class C2RoomMap
     // and only with verified same-surface provenance. Current-surface native
     // hazards and their C2 local memory are not relaxed by this policy.
     internal static readonly TimeSpan RejoinedPlanningLifetime = TimeSpan.FromSeconds(120);
+    // Host planner policy: the native type-3 obstacle penalty is 0.1 at
+    // 0x004FE0CE. A visual edge is a preference, never a measured cliff;
+    // decay that small cost over the native 120 s edge age (0x006808F4).
+    internal static bool IsVisualEdge(MemoryMapContentType type) =>
+        type is MemoryMapContentType.InterestingEdge or MemoryMapContentType.NotInterestingEdge;
+    internal static float VisualEdgePenalty(long ageMs) => 0.1f*Math.Clamp(1f-ageMs/120000f,0f,1f);
 
     // C2 docking policy. Session 8's four rejected starts were 87–194 mm
     // from the charger. Only omit an archived visual edge if its entire
@@ -99,12 +105,13 @@ internal sealed partial class C2RoomMap
                     bool currentSurface = h.SurfaceId!=Guid.Empty && h.SurfaceId==owner.C2RoomSurfaceId;
                     bool eligible = anchored && path.Verified && (source==current ? currentSurface :
                         now-h.SeenAt<=RejoinedPlanningLifetime && SameSurface(owner,h.SurfaceId,path));
-                    eligible &= KeepDockAreaHazard(h.Type, polygon, dock) &&
+                    long ageMs=Math.Max(0,(long)(now-h.SeenAt).TotalMilliseconds);
+                    eligible &= (!IsVisualEdge(h.Type)||VisualEdgePenalty(ageMs)>0) && KeepDockAreaHazard(h.Type, polygon, dock) &&
                         !(supersedeArchivedCharger && h.Type==MemoryMapContentType.ObstacleCharger &&
                             (source!=current || h.Timestamp!=live!.LastObservedTimestamp));
                     if (forPlanning && !eligible) continue;
                     result.Add(new(source, h.Type, h.ObjectId, h.Polygon.ToArray(), polygon,
-                        Math.Max(0, (long)(now - h.SeenAt).TotalMilliseconds),h.LowConfidence||!eligible||(anchored&&path.Hint),eligible));
+                        ageMs,h.LowConfidence||!eligible||(anchored&&path.Hint),eligible));
                 }
             }
         }

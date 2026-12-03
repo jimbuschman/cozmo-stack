@@ -34,7 +34,8 @@ public sealed class VisitEdgeBackoffTests
         // Live border drives the real analyzer and selector. Archived geometry blocks the actual path, not the selector.
         map.InsertObject([new(180,-180),new(210,-180),new(210,180),new(180,180)],new SourceMapData(MemoryMapContentType.InterestingEdge,engine.Timer.TimeStampMs,engine.Timer.TimeStampMs));
         Vec2[] hazard=[new(-100,-100),new(100,-100),new(100,100),new(-100,100)];
-        map.ReadC2Hazards=()=>[new(default,MemoryMapContentType.InterestingEdge,null,hazard,hazard,0)];
+        // A genuine cliff remains a hard planner refusal under C2 hazard policy.
+        map.ReadC2Hazards=()=>[new(default,MemoryMapContentType.Cliff,null,hazard,hazard,0)];
         f.Runtime.AI.Analyzer.AddEnableRequest(1,"edge-test");f.Runtime.AI.Analyzer.Update();
         Assert.False(f.Runtime.AI.Analyzer.ActualBorderResultEmpty());
         Assert.True(edge.EvaluateHostReadiness(f.Runtime.Context).Runnable);

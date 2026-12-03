@@ -9,7 +9,7 @@ namespace Cozmo.Protocol.Tests;
 public sealed class SessionEightPlanningTests
 {
     [Fact]
-    public void DockAreaExemptionLeavesCliffsAndExteriorVisualEdgesHard()
+    public void DockAreaExemptionLeavesCliffsHardAndExteriorVisualEdgesSoft()
     {
         using var fixture = new Fixture();
         var world = fixture.M.World;
@@ -26,9 +26,46 @@ public sealed class SessionEightPlanningTests
             return environment.IsInCollision(0, 0, 0);
         }
 
-        Assert.True(Blocked(MemoryMapContentType.InterestingEdge, null));
+        Assert.False(Blocked(MemoryMapContentType.InterestingEdge, null));
         Assert.False(Blocked(MemoryMapContentType.InterestingEdge, new Vec2(0, 0)));
         Assert.True(Blocked(MemoryMapContentType.Cliff, new Vec2(0, 0)));
-        Assert.True(Blocked(MemoryMapContentType.InterestingEdge, new Vec2(240, 0)));
+        Assert.False(Blocked(MemoryMapContentType.InterestingEdge, new Vec2(240, 0)));
+    }
+
+    // Reconstructed from the Session 12 report, not a raw hardware replay.
+    internal static MappedHazard[] FloorRing(double x=0) => Enumerable.Range(0,175).Select(i=>
+    {
+        double a=i*Math.PI*2/175,r=50+i%26;
+        Vec2[] polygon=[new(x+r*Math.Cos(a),r*Math.Sin(a)),new(x+r*Math.Cos(a+.08),r*Math.Sin(a+.08))];
+        return new MappedHazard(default,MemoryMapContentType.InterestingEdge,null,polygon,polygon,0);
+    }).ToArray();
+
+    [Fact]
+    public void RingIsSoftDecaysAndDoesNotRelaxCliffs()
+    {
+        using var fixture=new Fixture();var world=fixture.M.World;
+        var obb=Path.GetFullPath(Path.Combine(PickupPyramidNativeExecutionTests.Resources(),"..",".."));
+        var environment=new LatticeEnvironment(MotionPrimitiveSet.FromObb(obb)!);
+        var map=world.Maps.Current!;map.ReadC2Hazards=()=>FloorRing();
+        Assert.True(environment.ImportBlockWorldObstaclesWithCarrying(world,()=>LatticeCarryingState.FromRaw(null),false));
+        Assert.False(environment.IsInCollision(0,0,0));
+        Assert.Equal(.1f,C2RoomMap.VisualEdgePenalty(0),5);Assert.Equal(.05f,C2RoomMap.VisualEdgePenalty(60000),5);Assert.Equal(0f,C2RoomMap.VisualEdgePenalty(120000));
+        Vec2[] cliff=[new(60,-20),new(80,-20),new(80,20),new(60,20)];
+        map.ReadC2Hazards=()=>FloorRing().Append(new MappedHazard(default,MemoryMapContentType.Cliff,null,cliff,cliff,0)).ToArray();
+        Assert.True(environment.ImportBlockWorldObstaclesWithCarrying(world,()=>LatticeCarryingState.FromRaw(null),false));
+        Assert.True(environment.IsInCollision(70,0,0));
+    }
+
+    [Fact]
+    public void ChangedFootprintInvalidatesOnlyRemainingRelevantPath()
+    {
+        PathSegment[] path=[NativePlanDependencies.DefineLine(0,0,200,0,50,100,100),NativePlanDependencies.DefineLine(200,0,400,0,50,100,100)];
+        C2PlanningFootprint Footprint(string key,double x,double y,bool edge=false)=>new(key,[new(x-5,y-5),new(x+5,y-5),new(x+5,y+5),new(x-5,y+5)],edge,!edge);
+        var near=Footprint("near",10,0,true);var distant=Footprint("off",150,500);var later=Footprint("later",300,0);
+        Assert.False(C2PlanningFootprint.ChangedAlong([], [near,distant],path,0,new(0,0)));
+        Assert.True(C2PlanningFootprint.ChangedAlong([], [later],path,1,new(200,0)));
+        Assert.True(C2PlanningFootprint.ChangedAlong([later], [],path,1,new(200,0)));
+        Assert.False(C2PlanningFootprint.ChangedAlong([later], [later],path,1,new(200,0)));
+        Assert.False(C2PlanningFootprint.ChangedAlong([], [Footprint("behind",20,0)],path,1,new(200,0)));
     }
 }

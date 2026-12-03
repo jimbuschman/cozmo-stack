@@ -127,8 +127,15 @@ public sealed partial class CozmoBridge
             if(place.CurrentPose is not { } p)continue;
             double x=PX(p.XMm),y=PY(p.YMm);
             if(x<0||y<0||x>=C2MapSize||y>=C2MapSize)continue;
+            if(place.Place.KeepOut && place.Place.KeepOutRadiusMm is double radius)
+            {
+                var points=new C2KeepOutZone(place.Place.PlaceId,place.Place.Name,new Vec2(p.XMm,p.YMm),radius).Polygon()
+                    .Select(q=>(PX(q.X),PY(q.Y))).ToArray();
+                canvas.FillPolygon(points,C2HazardFill,place.KeepOutActive ? .35 : .12,C2MapSize);
+                canvas.Outline(points,C2HazardEdge,place.KeepOutActive?1:.25,C2MapSize);
+            }
             DrawPlaceLabel(canvas,place.Place.Name,x,y,1,0,0,C2MapSize-1,C2MapSize-1);
-            drawnPlaces.Add(new {place.Place.Name,place.Origin,xMm=p.XMm,yMm=p.YMm});
+            drawnPlaces.Add(new {place.Place.Name,place.Origin,xMm=p.XMm,yMm=p.YMm,place.Place.KeepOut,place.Place.KeepOutRadiusMm,place.KeepOutActive});
         }
         // World axes (+X right, +Y up), bottom left.
         const int axisX = 14, axisY = C2MapSize - 14, axisLength = 30;

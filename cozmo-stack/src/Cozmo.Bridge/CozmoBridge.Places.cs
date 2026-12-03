@@ -25,6 +25,9 @@ public sealed partial class CozmoBridge
         using var engine=Robot.Engine.EnterSynchronousOwner();using var world=Robot.LocalizationWorld.EnterPoseMutation();
         if(PlaceOwner(out var owner,out var pose) is { } refused)return Task.FromResult(refused);
         string name=args.Text("name").Trim();string? note=args.OptionalText("note");
+        bool? keepOut=args.OptionalFlag("keepOut");float? radius=args.OptionalNumber("radiusMm");
+        if((keepOut==true)!=radius.HasValue)return Task.FromResult(Refused("Supply keepOut:true and radiusMm (10–1000) together; keepOut:false clears the zone"));
+        if(keepOut==true&&!Robot.Engine.Options.C2.ObstacleMemory)return Task.FromResult(Refused("C2:map-obstacle-memory disabled"));
         var point=new RoomPose(pose!.XMm,pose.YMm,pose.HeadingRad);
         double? pixelError=0;
         int? x=args.OptionalInt("x"),y=args.OptionalInt("y");
@@ -41,9 +44,9 @@ public sealed partial class CozmoBridge
         var now=timeProvider.GetUtcNow();
         var uncertainty=pixelError+owner!.C2Drift.Snapshot().EstimateMm;
         var place=new RoomPlace(name,note,point,now,Source:"llm",Confidence:0.5,
-            CreatedAt:now,LastConfirmedAt:now,UncertaintyMm:uncertainty);
+            CreatedAt:now,LastConfirmedAt:now,UncertaintyMm:uncertainty,KeepOut:keepOut==true,KeepOutRadiusMm:radius);
         if(!place.Valid)return Task.FromResult(Refused("Place name must be nonempty, at most 32 characters/64 UTF-8 bytes and contain no control characters"));
-        var (saved,change,labelFailure)=Robot.Engine.RoomMap.LabelPlace(owner,place);
+        var (saved,change,labelFailure)=Robot.Engine.RoomMap.LabelPlace(owner,place,updateKeepOut:keepOut.HasValue);
         if(saved is null)return Task.FromResult(Refused(labelFailure??"Place could not be labelled"));
         if(change=="moved")Add("place-moved",new { saved.Place.PlaceId,saved.Place.Name,saved.Place.Source,place=saved });
         Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapPlacesName}: {change} {name} in origin {owner.CurrentOriginId}");

@@ -173,6 +173,16 @@ internal sealed class NativeLatticePlannerRuntime : INativePathPlanner,IDisposab
             return NativePlanDependencies.PathIsSafe(path, new List<PathSegment>(), heading, NativePlanDependencies.Describe,
                 (segment, geometry, state) =>
                 {
+                    // Native turns can hit the M1-034 undefined turn-weight
+                    // branch. C2 hard cliffs/keep-outs must still reject a
+                    // turn whose swept padded footprint intersects them.
+                    if(_world.Maps.Current?.ReadC2Hazards is not null && geometry.Kind==3)
+                    {
+                        float delta=EngineF.RadiansMinus(geometry.End.Theta,state.Theta);
+                        int samples=Math.Max(1,(int)Math.Ceiling(Math.Abs(delta)*primitives.InverseAngleStep*2));
+                        for(int i=0;i<=samples;i++)if(environment.IsInCollision(state.X,state.Y,state.Theta+delta*i/samples))
+                            return (state,LatticeEnvironment.HardPenalty);
+                    }
                     float penalty = NativePlanDependencies.ApplyPathSegment(segment, geometry, ref state, true,
                         EngineF.Bits(0x3727C5AC), primitives.NumAngles, primitives.InverseAngleStep,
                         ContainedPenalties, _source, _missing);
@@ -182,7 +192,7 @@ internal sealed class NativeLatticePlannerRuntime : INativePathPlanner,IDisposab
             IEnumerable<float> ContainedPenalties(int bucket, float x, float y)
             {
                 foreach (var (polygon, penalty) in environment.Bucket(bucket))
-                    if (polygon.Contains(x, y)) yield return penalty;
+                    if (!environment.IsC2VisualEdge(polygon) && polygon.Contains(x, y)) yield return penalty;
             }
         }
     }

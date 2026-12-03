@@ -202,8 +202,10 @@ public sealed class C2MapPlacesTests
         Assert.Empty(near.GetProperty("report").GetProperty("places").EnumerateArray());
     }
 
-    [Fact]
-    public async Task NativeReplayReturnsFromOneMetreAndFacesPlaceAtRequestedStopShort()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NativeReplayReturnsFromOneMetreAndFacesPlaceAtRequestedStopShort(bool floorRing)
     {
         using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(),preloadAnimations:true);
         var noAnimation=(AnimationTrigger)0x23F;
@@ -211,7 +213,8 @@ public sealed class C2MapPlacesTests
         f.Rig.Robot.SetEnableFreeplayActivity(false);f.X=300;f.Motors();
         using var bridge=new CozmoBridge(f.Rig.Robot);
         Assert.Equal("confirmed",(await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk"}""")).GetProperty("status").GetString());
-        f.X=-700;f.Y=150;f.Yaw=MathF.PI/2;f.Motors();f.Y=0;f.Yaw=0;f.Motors();
+        f.X=floorRing?170:-700;f.Y=150;f.Yaw=MathF.PI/2;f.Motors();f.Y=0;f.Yaw=0;f.Motors();
+        if(floorRing) f.M.World.Maps.Current!.ReadC2Hazards=()=>SessionEightPlanningTests.FloorRing(170);
         var mark=f.Rig.Mark();
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var pending=BridgeCommandTests.Invoke(bridge,"go-to-place","""{"name":"Desk"}""",timeout.Token);
@@ -288,5 +291,50 @@ public sealed class C2MapPlacesTests
     {
         internal string Path{get;}=Directory.CreateTempSubdirectory("cozmo-places-").FullName;
         public void Dispose()=>Directory.Delete(Path,true);
+    }
+
+    [Fact]
+    public async Task KeepOutPlaceIsHardAndExplicitlyCleared()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options());
+        f.Rig.Robot.SetEnableFreeplayActivity(false);f.X=200;f.Motors();
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        Assert.Equal("not-admitted",(await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk","keepOut":true}""")).GetProperty("status").GetString());
+        Assert.Equal("confirmed",(await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk","keepOut":true,"radiusMm":30}""")).GetProperty("status").GetString());
+        Assert.Equal("confirmed",(await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk"}""")).GetProperty("status").GetString());
+        var world=f.M.World;var map=world.Maps.Current!;
+        var zone=Assert.Single(map.ReadC2KeepOutZones!());Assert.Equal(30,zone.RadiusMm);
+        var obb=Path.GetFullPath(Path.Combine(PickupPyramidNativeExecutionTests.Resources(),"..",".."));
+        var environment=new LatticeEnvironment(MotionPrimitiveSet.FromObb(obb)!);
+        Assert.True(environment.ImportBlockWorldObstaclesWithCarrying(world,()=>LatticeCarryingState.FromRaw(null),false));
+        Assert.True(environment.IsInCollision(200,0,0));Assert.True(map.HasPlanningCollisionRay(new(0,0),new(300,0)));
+        Assert.Equal("confirmed",(await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk","keepOut":false}""")).GetProperty("status").GetString());
+        Assert.Empty(map.ReadC2KeepOutZones!());
+        Assert.True(environment.ImportBlockWorldObstaclesWithCarrying(world,()=>LatticeCarryingState.FromRaw(null),false));
+        Assert.False(environment.IsInCollision(200,0,0));Assert.False(map.HasPlanningCollisionRay(new(0,0),new(300,0)));
+    }
+
+    [Fact]
+    public async Task NewKeepOutAlongFollowingPathClearsAndReplans()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(),preloadAnimations:true);
+        var noAnimation=(AnimationTrigger)0x23F;
+        f.Rig.Robot.Animations.DrivingAnimations.Push(new(noAnimation,noAnimation,noAnimation),"PlaceHazardReplay");
+        f.Rig.Robot.SetEnableFreeplayActivity(false);f.X=300;f.Motors();
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        Assert.Equal("confirmed",(await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk"}""")).GetProperty("status").GetString());
+        f.X=0;f.Motors();int mark=f.Rig.Mark();
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var pending=BridgeCommandTests.Invoke(bridge,"go-to-place","""{"name":"Desk"}""",timeout.Token);
+        for(int tick=0;tick<150&&!pending.IsCompleted&&!f.Rig.SentSince(mark).OfType<ExecutePath>().Any();tick++)
+        {f.Motors();await Task.Delay(10);}
+        var original=Assert.Single(f.Rig.SentSince(mark).OfType<ExecutePath>());
+        f.Rig.Data(new PathFollowingEvent{EventId=original.EventId,EventType=(byte)PathEventType.Started});f.Motors();
+        var map=f.M.World.Maps.Current!;
+        map.ReadC2KeepOutZones=()=>[new(Guid.Empty,"new exclusion",new(260,0),30)];
+        int changed=f.Rig.Mark();
+        for(int tick=0;tick<20&&!f.Rig.SentSince(changed).OfType<ClearPath>().Any();tick++){f.Motors();await Task.Delay(10);}
+        Assert.NotEmpty(f.Rig.SentSince(changed).OfType<ClearPath>());
+        timeout.Cancel();f.Motors();await pending.WaitAsync(TimeSpan.FromSeconds(5));
     }
 }
