@@ -186,6 +186,8 @@ public sealed class C2MapPlacesTests
         f.Rig.Robot.SetEnableFreeplayActivity(false);f.X=300;f.Motors();
         var clock=new PlaceClock();using var bridge=new CozmoBridge(f.Rig.Robot,timeProvider:clock);
         await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk"}""");
+        f.Motors();f.Motors();
+        Assert.DoesNotContain(bridge.ReadEvents().GetProperty("events").EnumerateArray(),e=>e.GetProperty("type").GetString()=="place-nearby");
         f.X=-200;f.Yaw=0;f.Motors();f.Motors();
         int Count()=>bridge.ReadEvents().GetProperty("events").EnumerateArray().Count(e=>e.GetProperty("type").GetString()=="place-nearby");
         Assert.Equal(0,Count());
@@ -336,5 +338,27 @@ public sealed class C2MapPlacesTests
         for(int tick=0;tick<20&&!f.Rig.SentSince(changed).OfType<ClearPath>().Any();tick++){f.Motors();await Task.Delay(10);}
         Assert.NotEmpty(f.Rig.SentSince(changed).OfType<ClearPath>());
         timeout.Cancel();f.Motors();await pending.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task FloorLabelUsesExposureUncertaintyAndDoesNotInheritLaterDrift()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options());
+        f.Rig.Robot.SetEnableFreeplayActivity(false);f.Head=-.15f;f.Motors();
+        f.M.Vision.SetNativeOuterCalibration(f.M.Vision.Calibration!);
+        using var bridge=new CozmoBridge(f.Rig.Robot);f.Image(700);bridge.GetCameraImage();
+        var ground=(await BridgeCommandTests.Invoke(bridge,"ground-distance","""{"imageId":700,"x":160,"y":120}""")).GetProperty("report");
+        double pixel=ground.GetProperty("onePixelUncertaintyMm").GetDouble();
+        var owner=f.Robot;uint stamp=owner.StoredState!.Timestamp;
+        var before=owner.C2Drift.Snapshot().EstimateMm;
+        owner.C2Drift.Observe(owner.CurrentOriginId,new(0,0,0),new RobotState{Timestamp=stamp+100,LwheelSpeedMmps=42,RwheelSpeedMmps=134,Gyro=new GyroData{Z=0}});
+        Assert.True(owner.C2Drift.Snapshot().EstimateMm>before);
+        var floor=await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Floor","imageId":700,"x":160,"y":120}""");
+        Assert.Equal("confirmed",floor.GetProperty("status").GetString());
+        var pose=await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Here"}""");
+        Assert.Equal("confirmed",pose.GetProperty("status").GetString());
+        var places=owner.Engine.RoomMap.Places(owner);
+        Assert.Equal(pixel+before,places.Single(p=>p.Place.Name=="Floor").Place.UncertaintyMm!.Value,5);
+        Assert.Equal(owner.C2Drift.Snapshot().EstimateMm,places.Single(p=>p.Place.Name=="Here").Place.UncertaintyMm!.Value,5);
     }
 }

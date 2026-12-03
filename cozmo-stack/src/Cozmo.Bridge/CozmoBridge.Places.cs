@@ -30,6 +30,7 @@ public sealed partial class CozmoBridge
         if(keepOut==true&&!Robot.Engine.Options.C2.ObstacleMemory)return Task.FromResult(Refused("C2:map-obstacle-memory disabled"));
         var point=new RoomPose(pose!.XMm,pose.YMm,pose.HeadingRad);
         double? pixelError=0;
+        double? drift=owner!.Engine.Options.C2.MapReanchor?owner.C2Drift.Snapshot().EstimateMm:null;
         int? x=args.OptionalInt("x"),y=args.OptionalInt("y");
         bool hasImage=args.OptionalUInt("imageId") is uint;
         if(hasImage || x.HasValue || y.HasValue)
@@ -40,14 +41,19 @@ public sealed partial class CozmoBridge
             if(estimate is null)return Task.FromResult(Refused(failure??"floor projection failed"));
             point=new(estimate.Projection.Point.X,estimate.Projection.Point.Y,estimate.WorldHeadingRad);
             pixelError=estimate.Projection.OnePixelUncertaintyMm;
+            drift=estimate.DriftEstimateMm;
         }
         var now=timeProvider.GetUtcNow();
-        var uncertainty=pixelError+owner!.C2Drift.Snapshot().EstimateMm;
+        var uncertainty=pixelError+drift;
         var place=new RoomPlace(name,note,point,now,Source:"llm",Confidence:0.5,
             CreatedAt:now,LastConfirmedAt:now,UncertaintyMm:uncertainty,KeepOut:keepOut==true,KeepOutRadiusMm:radius);
         if(!place.Valid)return Task.FromResult(Refused("Place name must be nonempty, at most 32 characters/64 UTF-8 bytes and contain no control characters"));
-        var (saved,change,labelFailure)=Robot.Engine.RoomMap.LabelPlace(owner,place,updateKeepOut:keepOut.HasValue);
+        var (saved,change,labelFailure)=Robot.Engine.RoomMap.LabelPlace(owner!,place,updateKeepOut:keepOut.HasValue);
         if(saved is null)return Task.FromResult(Refused(labelFailure??"Place could not be labelled"));
+        // Creation is not an encounter. Arm only if already outside the
+        // leave radius; otherwise require an actual leave and return.
+        if(!ReferenceEquals(nearbyPlaceOwner,owner)){nearbyPlaceState.Clear();nearbyPlaceOwner=owner;}
+        if(change=="created")nearbyPlaceState[saved.Place.PlaceId]=(RelativePlace(saved,pose!) is {DistanceMm:>400},null);
         if(change=="moved")Add("place-moved",new { saved.Place.PlaceId,saved.Place.Name,saved.Place.Source,place=saved });
         Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapPlacesName}: {change} {name} in origin {owner.CurrentOriginId}");
         return Task.FromResult(CommandResult.Confirmed(new {place=saved,change}));

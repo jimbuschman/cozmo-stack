@@ -152,4 +152,26 @@ public sealed class C2MapHintReanchorTests
         Assert.Equal(12,owner.GetCheckedMainPose().Translation.X,3);
         if(!enabled)Assert.Equal(JsonValueKind.Null,bridge.GetState().GetProperty("drift").ValueKind);
     }
+
+    [Fact]
+    public void TranslationWeightedDriftExcludesRotationAndUnlockedAnimation()
+    {
+        var drift=new C2PoseDrift();var pose=new RoomPose(0,0,0);
+        void Observe(uint t,float left,float right,float gyro,bool eligible=true)=>drift.Observe(1,pose,
+            new RobotState{Timestamp=t,LwheelSpeedMmps=left,RwheelSpeedMmps=right,Gyro=new GyroData{Z=gyro}},eligible);
+        Observe(100,0,0,0);
+        for(uint t=200;t<=1000;t+=100)Observe(t,-100,100,0);
+        Assert.Equal(0,drift.Snapshot().WheelMismatchMm);
+        Observe(1100,42,134,2); // turning in expected direction
+        Assert.Equal(0,drift.Snapshot().WheelMismatchMm);
+        Observe(1200,42,134,0,false); // unlocked native animation body
+        Assert.Equal(0,drift.Snapshot().WheelMismatchMm);
+        Observe(1300,42,134,0); // native low-gyro residual is 1 rad/s, minus .2 tolerance
+        Assert.Equal(1.84,drift.Snapshot().WheelMismatchMm,5);
+        Assert.Equal(0,drift.EstimateAt(1,1200));Assert.Equal(1.84,drift.EstimateAt(1,1300)!.Value,5);
+        drift.Unexpected();Assert.Equal(26.84,drift.Snapshot().EstimateMm,5);
+        drift.Reset(1,pose,"landmark",timestamp:1400);
+        Assert.Equal(0,drift.EstimateAt(1,1400));Assert.Equal(1.84,drift.EstimateAt(1,1300)!.Value,5);
+        Assert.Null(drift.EstimateAt(2,1400));Assert.Null(drift.EstimateAt(1,2000));
+    }
 }

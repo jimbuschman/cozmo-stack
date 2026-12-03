@@ -138,7 +138,7 @@ public sealed partial class CozmoBridge
     private sealed record ImageCameraPose(Vec3 Position,Rotation3d Rotation);
     private sealed record ReturnedImagePose(EngineRobot Owner, uint Timestamp, uint Origin,
         DateTimeOffset DeliveredAt, double Body, double Head, Vec3? Position, ImageCameraPose? CameraPose,
-        CameraCalibration? Calibration, string? Failure);
+        CameraCalibration? Calibration, string? Failure, double? DriftEstimateMm=null);
     private readonly Dictionary<uint, ReturnedImagePose> returnedImages = new();
 
     // Caller owns cameraGate. Retain each delivered ID for the full host interval.
@@ -183,7 +183,7 @@ public sealed partial class CozmoBridge
         var scaled=cal.Scaled(EncodedImageDecoder.Columns,EncodedImageDecoder.Rows) with
             { DistortionCoefficients=cal.DistortionCoefficients.ToArray() };
         return new(owner,frame.Timestamp,origin,now,history.Pose.AngleAroundZ,history.State.HeadAngle,history.Pose.Translation,
-            cameraPose,scaled,null);
+            cameraPose,scaled,null,owner.Engine.Options.C2.MapReanchor?owner.C2Drift.EstimateAt(origin,frame.Timestamp):null);
     }
     private ProcessedCameraCapture? processedCamera;
     private double? processedCameraHead;

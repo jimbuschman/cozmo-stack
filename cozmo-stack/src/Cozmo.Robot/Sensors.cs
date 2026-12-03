@@ -1216,7 +1216,11 @@ public sealed class CozmoSensors
                         if(admission==0)
                         {
                             bool updated=CliffThresholdSchedule(s); // before-pose, UpdateCurrPoseFromHistory, after-pose
-                            if(updated && FrameMatches(s) && OffTreads.Current==OffTreadsState.OnTreads)er.C2ObserveDrift(s);
+                            if(updated && FrameMatches(s) && OffTreads.Current==OffTreadsState.OnTreads)er.C2ObserveDrift(s,
+                                // Native unexpected-movement eligibility 0x0063E3BA..428:
+                                // skip unlocked animation body, picking/placing and reset flags.
+                                (UnexpectedMovement.AnimationStateTag==0||UnexpectedMovement.BodyTrackLocked)&&
+                                !s.Has(RobotStatusFlag.IsPickingOrPlacing)&&(s.Status&(uint)UnexpectedMovementDetector.ResetFlags)==0);
                             er.LastFullStateResult=updated?0u:1u;
                             if(FrameMatches(s)){_frameMismatchCount=0;runTail=true;}
                             else

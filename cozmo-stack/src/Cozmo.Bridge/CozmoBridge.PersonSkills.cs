@@ -106,7 +106,7 @@ public sealed partial class CozmoBridge
         long since=CurrentEventCursor();LookAroundReply? scan=null;AiTurnToFaceActionResult? turn=null;PersonFace? selected=null;
         PersonSkillReply Finish(string status,string reason,bool success,bool error)
         {
-            string summary=success?$"Cozmo found {(selected?.Name??"a person")} and turned toward the face.":
+            string summary=success?$"Cozmo found {(string.IsNullOrWhiteSpace(selected?.Name)?"a face":selected.Name)} and turned toward the face.":
                 status=="not-found"?"Cozmo has no fresh matching face pose; select a floor pixel at the person's feet in the scan images.":$"Cozmo stopped looking for a person: {reason}.";
             var returned=success?Array.Empty<BridgeCameraImage>():scan?.Images??[];
             foreach(var delivered in returned)RecordLookedImageId(delivered.Metadata.GetProperty("imageId").GetUInt32());
