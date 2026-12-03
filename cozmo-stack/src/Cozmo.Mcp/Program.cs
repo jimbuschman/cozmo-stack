@@ -20,7 +20,7 @@ public static class Program
         Console.SetOut(Console.Error);
         try
         {
-            var flags = new HashSet<string>(["--resources", "--banks", "--robot-ip", "--out", "--needs", "--animation-budget-bytes", "--event-stream-port", "--significant-events", "--http-port"], StringComparer.Ordinal);
+            var flags = new HashSet<string>(["--resources", "--banks", "--robot-ip", "--out", "--needs", "--animation-budget-bytes", "--event-stream-port", "--significant-events", "--http-port", "--tool-profile"], StringComparer.Ordinal);
             var values = new Dictionary<string, string>(StringComparer.Ordinal);
             bool validate = false;
             bool channel = false;
@@ -29,7 +29,7 @@ public static class Program
             {
                 if (args[i] is "--help" or "-h")
                 {
-                    Console.Error.WriteLine("cozmo-mcp --resources <cozmo_resources> [--banks <SoundBanks>] [--robot-ip <172.31.1.1>] [--out <session-directory>] [--needs full|real] [--animation-budget-bytes <1..30000>] [--event-stream-port <port>] [--significant-events <type,type,...>] [--http-port <loopback-port> | --channel] [--baseline] [--validate]");
+                    Console.Error.WriteLine("cozmo-mcp --resources <cozmo_resources> [--banks <SoundBanks>] [--robot-ip <172.31.1.1>] [--out <session-directory>] [--needs full|real] [--animation-budget-bytes <1..30000>] [--event-stream-port <port>] [--significant-events <type,type,...>] [--http-port <loopback-port> | --channel] [--tool-profile skills|full] [--baseline] [--validate]");
                     return 0;
                 }
                 if (args[i] == "--channel") { channel = true; continue; }
@@ -40,6 +40,7 @@ public static class Program
                     throw new ArgumentException($"Unknown option or missing value: {flag}. Use --help.");
                 if (!values.TryAdd(flag, args[++i])) throw new ArgumentException($"Duplicate option: {flag}.");
             }
+            var toolProfile=McpToolProfiles.Parse(values.GetValueOrDefault("--tool-profile")??"full");
             string resources = EngineStartupResources.OptionsForRoot(values.GetValueOrDefault("--resources")).ResourcesPath!;
             string? banks = values.GetValueOrDefault("--banks");
             if (banks is not null && !Directory.Exists(banks)) throw new ArgumentException("The --banks directory does not exist.");
@@ -71,7 +72,7 @@ public static class Program
             var c2 = baseline ? CozmoC2Settings.Baseline : CozmoC2Settings.McpDefaults;
             if (validate)
             {
-                Console.Error.WriteLine($"cozmo-mcp configuration valid. Resources: {resources}. Robot: {ip}. Needs: {needsMode}. Animation budget: {animationBudget} bytes. Evidence: {Path.GetFullPath(directory)}. C2: {string.Join(", ", c2.ActiveExtensions.DefaultIfEmpty("baseline"))}. No connection requested.");
+                Console.Error.WriteLine($"cozmo-mcp configuration valid. Resources: {resources}. Robot: {ip}. Needs: {needsMode}. Animation budget: {animationBudget} bytes. Tool profile: {toolProfile}. Evidence: {Path.GetFullPath(directory)}. C2: {string.Join(", ", c2.ActiveExtensions.DefaultIfEmpty("baseline"))}. No connection requested.");
                 return 0;
             }
 
@@ -106,6 +107,7 @@ public static class Program
                 using var resolution = new HighResolutionTimer();
                 void Log(string text) { Console.Error.WriteLine(text); evidence.Log(text); }
                 Log($"cozmo-mcp session evidence: {evidence.DirectoryPath}");
+                Log($"cozmo-mcp tool profile: {toolProfile}");
                 foreach (var extension in c2.ActiveExtensions) Log($"{extension}: enabled");
                 var narrationClock=System.Diagnostics.Stopwatch.StartNew();
                 using var narration=new LiveNarration(Console.Error.WriteLine,()=>narrationClock.Elapsed.TotalMilliseconds,
@@ -126,7 +128,7 @@ public static class Program
                     ? new BridgeEventStream(bridge, listenPort, cancel.Token) : null;
                 if (localEvents is not null) Log($"Local events at 127.0.0.1:{localEvents.Port}");
                 await using var http = httpPort.HasValue
-                    ? new McpHttpHost(httpPort.Value, () => new CozmoMcpServer(bridge, Log, evidence.Record))
+                    ? new McpHttpHost(httpPort.Value, () => new CozmoMcpServer(bridge, Log, evidence.Record, toolProfile:toolProfile))
                     : null;
                 if (http is not null) Log($"HTTP MCP listening at {await http.StartAsync(cancel.Token)}");
                 // Serve initialization immediately while the real engine loads its resources.
@@ -144,7 +146,7 @@ public static class Program
                 try
                 {
                     if (http is null)
-                        await new CozmoMcpServer(bridge, Log, evidence.Record, channel).RunAsync(Console.In, protocolOutput, cancel.Token);
+                        await new CozmoMcpServer(bridge, Log, evidence.Record, channel, toolProfile).RunAsync(Console.In, protocolOutput, cancel.Token);
                     else
                     {
                         // Only the supervisor owns this pipe. EOF closes the worker

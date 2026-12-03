@@ -804,7 +804,7 @@ public sealed class McpServerTests
         private readonly Task server;
         private readonly Dictionary<int, JsonElement> deferred = new();
         private int nextId;
-        internal Client(CozmoBridge bridge, bool channel = false) => server = new CozmoMcpServer(bridge, channel: channel).RunAsync(Input, output);
+        internal Client(CozmoBridge bridge, bool channel = false, McpToolProfile profile=McpToolProfile.Full) => server = new CozmoMcpServer(bridge, channel: channel,toolProfile:profile).RunAsync(Input, output);
         internal async Task Initialize(bool normal = true)
         {
             var reply = await Request("initialize", new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "offline-test", version = "1" } });

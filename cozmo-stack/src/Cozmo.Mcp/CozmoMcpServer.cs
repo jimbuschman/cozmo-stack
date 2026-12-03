@@ -7,7 +7,7 @@ namespace Cozmo.Mcp;
 
 /// <summary>The MCP stdio protocol over the transport-neutral Cozmo bridge.</summary>
 public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnostic = null,
-    Action<string, JsonElement>? record = null, bool channel = false)
+    Action<string, JsonElement>? record = null, bool channel = false, McpToolProfile toolProfile = McpToolProfile.Full)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string[] Versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -28,6 +28,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
     {
         lock (receiptGate) return normalVerbosity ? null : acknowledged.ToHashSet();
     }
+    private bool SkillsProfile => toolProfile==McpToolProfile.Skills;
     private bool initialized;
     private bool ready;
     private readonly TaskCompletionSource<long> channelReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -138,7 +139,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                             protocolVersion = Versions.Contains(version.GetString(), StringComparer.Ordinal) ? version.GetString() : Versions[0],
                             capabilities = Capabilities(),
                             serverInfo = new { name = "cozmo-mcp", version = "1.0.0" },
-                            instructions = "You are Cozmo's eyes and judgement: he registers the charger only within about 15 cm in the recorded session. If you see a target he has not reported, steer with short turns and drives, look after each step, and hand over to his native action when he registers it. Do not repeatedly fire goal tools or hand the job back to the operator. " +
+                            instructions = SkillsProfile ? "Use only the listed skills. Read get_context for Cozmo's recorded facts, get_image or look-around for fresh views, and inspect each result before acting. Do not retry a failed skill blindly. Read cozmo://guide for this profile." : "You are Cozmo's eyes and judgement: he registers the charger only within about 15 cm in the recorded session. If you see a target he has not reported, steer with short turns and drives, look after each step, and hand over to his native action when he registers it. Do not repeatedly fire goal tools or hand the job back to the operator. " +
                                 "Read the cozmo-guide resource at cozmo://guide. Check get_state readiness and get_camera_image before acting. " +
                                 "Use world object IDs, inspect during/why and animation truncatedByRobot, and wait with read_events since/waitMs. Tracking can remain pending until cancelled." +
                                 (channel ? " Cozmo channel notifications contain significant bridge events in cursor order." : ""),
@@ -173,7 +174,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                         if (!string.Equals(resourceUri.GetString(), CozmoOperatingGuide.ResourceUri, StringComparison.Ordinal))
                             throw new ProtocolException(-32002, "Resource not found.");
                         result = new { contents = new[] { new { uri = CozmoOperatingGuide.ResourceUri,
-                            mimeType = "text/markdown", text = CozmoOperatingGuide.Markdown } } };
+                            mimeType = "text/markdown", text = SkillsProfile ? McpToolProfiles.SkillsGuide : CozmoOperatingGuide.Markdown } } };
                         break;
                     case "tools/list" or "tools/call" or "resources/list" or "resources/read" or "resources/templates/list":
                         throw new ProtocolException(-32600, "Complete MCP initialization before requesting tools or resources.");
@@ -213,6 +214,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
 
     private object[] Tools()
     {
+        if(SkillsProfile)return McpToolProfiles.Skills.Select(skill=>(object)new
+        {name=skill.Name,description=skill.Description,inputSchema=skill.InputSchema}).ToArray();
         var catalogue = bridge.GetCommandCatalogue().EnumerateArray().Select(entry => (object)new
         {
             name = entry.GetProperty("name").GetString(),
@@ -277,6 +280,23 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         if (args.ValueKind != JsonValueKind.Object) throw new ProtocolException(-32602, "Tool arguments must be an object.");
         try
         {
+            bool skillsDetail=false;
+            if(SkillsProfile)
+            {
+                if(McpToolProfiles.Refusal(tool,args) is {} refusal)
+                    return ToolResult(JsonSerializer.SerializeToElement(new {status="not-admitted",success=false,reason=refusal,
+                        summary=refusal,detail=refusal}),true);
+                if(args.TryGetProperty("detail",out var detailField))
+                {
+                    if(detailField.ValueKind is not (JsonValueKind.True or JsonValueKind.False))throw new ArgumentException("detail must be a boolean.");
+                    skillsDetail=detailField.GetBoolean();
+                }
+                var shaped=JsonNode.Parse(args.GetRawText())!.AsObject();
+                if(tool=="get_image"||tool=="look-around")shaped.Remove("detail");
+                if(tool=="get_image")tool="get_camera_image";
+                if(tool=="get_context"&&!shaped.ContainsKey("narrate"))shaped["narrate"]=true;
+                args=JsonSerializer.SerializeToElement(shaped,Json);
+            }
             JsonElement result;
             bool compact = false;
             switch (tool)
@@ -325,11 +345,19 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                         annotate = flag.GetBoolean();
                     }
                     var image = await bridge.GetCameraImageAsync(annotate, ReadStill(args), token).ConfigureAwait(false);
+                    var cameraMetadata=image.Metadata;
+                    if(SkillsProfile)
+                    {
+                        var view=JsonNode.Parse(cameraMetadata.GetRawText())!.AsObject();
+                        view["success"]=true;view["reason"]="fresh still camera view";view["summary"]="Here is Cozmo's fresh still view.";
+                        cameraMetadata=JsonSerializer.SerializeToElement(view,Json);
+                    }
                     return new
                     {
-                        content = new object[] { new { type = "text", text = image.Metadata.GetRawText() },
+                        content = new object[] { new { type = "text", text = SkillsProfile&&!skillsDetail?
+                                cameraMetadata.GetProperty("summary").GetString():cameraMetadata.GetRawText() },
                             new { type = "image", mimeType = "image/png", data = Convert.ToBase64String(image.Png) } },
-                        structuredContent = image.Metadata,
+                        structuredContent = cameraMetadata,
                         isError = false,
                     };
                 case "look-around":
@@ -352,9 +380,18 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                     var scanScope=bridge.BeginNarratedSkill();
                     var scan=await bridge.LookAround(headings,headRadians,returnToStart,token,ReadStill(args)).ConfigureAwait(false);
                     bridge.RecordNarratedSkill(scanScope,"look-around",scan.Metadata);
-                    var images=new List<object>{new { type="text",text=scan.Metadata.GetRawText() }};
+                    var scanMetadata=scan.Metadata;bool scanFailed=false;
+                    if(SkillsProfile)
+                    {
+                        var view=JsonNode.Parse(scanMetadata.GetRawText())!.AsObject();
+                        scanFailed=view["status"]?.GetValue<string>()!="completed";
+                        view["success"]=!scanFailed;view["reason"]=scanFailed?(view["stopReason"]?.ToString()??"scan interrupted"):"scan completed";
+                        view["summary"]=scanFailed?"Cozmo stopped scanning: "+view["reason"]+".":"Cozmo scanned the room and captured fresh views.";
+                        scanMetadata=JsonSerializer.SerializeToElement(view,Json);
+                    }
+                    var images=new List<object>{new { type="text",text=SkillsProfile&&!skillsDetail?scanMetadata.GetProperty("summary").GetString():scanMetadata.GetRawText() }};
                     images.AddRange(scan.Images.Select(i=>(object)new { type="image",mimeType="image/png",data=Convert.ToBase64String(i.Png) }));
-                    return new { content=images,structuredContent=scan.Metadata,isError=false };
+                    return new { content=images,structuredContent=scanMetadata,isError=scanFailed };
                 case "find-person":
                     if(args.EnumerateObject().Any(key=>key.Name is not ("name" or "detail")))throw new ArgumentException("Unknown find-person argument.");
                     string? personName=null;bool personDetail=normalVerbosity;
@@ -520,6 +557,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                       result.GetProperty("outcome").GetProperty("physical").GetProperty("status").GetString() == "verified");
             if(tool is ("approach-person" or "cross-obstacle")&&result.TryGetProperty("report",out var personReport)&&personReport.ValueKind==JsonValueKind.Object&&
                 personReport.TryGetProperty("success",out var personSuccess)&&personSuccess.ValueKind==JsonValueKind.False)failed=true;
+            if(SkillsProfile&&result.TryGetProperty("status",out var skillStatus)&&skillStatus.GetString()=="interrupted")failed=true;
             receipt.Eligible = !failed && result.TryGetProperty("status", out var terminal) &&
                 terminal.GetString() is ("completed" or "confirmed") &&
                 result.TryGetProperty("engineResult", out var native) && native.ValueKind == JsonValueKind.Number && native.GetUInt32() == 0;
@@ -530,6 +568,24 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                 shaped["reason"]=skill.GetProperty("reason").GetString();shaped["summary"]=result.GetProperty("detail").GetString();
                 result=JsonSerializer.SerializeToElement(shaped,Json);
                 if(compact)return new {content=new[]{new {type="text",text=shaped["summary"]!.GetValue<string>()}},structuredContent=result,isError=failed};
+            }
+            if(SkillsProfile&&tool!="get_context"&&McpToolProfiles.Find(tool) is not null)
+            {
+                var shaped=JsonNode.Parse(result.GetRawText())!.AsObject();
+                string reason=(shaped["report"] as JsonObject)?["reason"]?.ToString()??shaped["detail"]?.ToString()??
+                    shaped["error"]?.ToString()??(failed?"action failed":"completed");
+                string summary=failed?$"Cozmo could not complete {tool}: {reason.TrimEnd('.')}.":$"Cozmo completed {tool}.";
+                shaped["success"]=!failed;shaped["reason"]=reason;shaped["summary"]=summary;
+                result=JsonSerializer.SerializeToElement(shaped,Json);
+                if(!skillsDetail)
+                {
+                    // Keep the data required to choose the next coarse skill.
+                    // The detailed bridge receipt remains available on request.
+                    foreach(string key in new[]{"during","why","help","admissionWait"})shaped.Remove(key);
+                    if(tool is not ("list-places" or "label-place" or "go-to-place"))shaped.Remove("report");
+                    result=JsonSerializer.SerializeToElement(shaped,Json);
+                    return new {content=new[]{new {type="text",text=summary}},structuredContent=result,isError=failed};
+                }
             }
             return ToolResult(result, failed);
         }
