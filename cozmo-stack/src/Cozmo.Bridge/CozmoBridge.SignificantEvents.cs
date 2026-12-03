@@ -17,7 +17,7 @@ public sealed partial class CozmoBridge
         "face-recognised", "face-seen", "cube-seen", "charger-seen", "object-seen", "object-pose-lost",
         "cube-tapped", "cube-moved", "off-treads-changed", "cliff-detected", "unexpected-movement",
         "reaction-changed", "behavior-request-not-runnable", "hiccups-started", "action-completed", "going-to-sleep", "sleep-cancelled", "robot-disconnected",
-        "low-battery", "on-charger", "off-charger", "link-lost", "link-still-lost", "reconnected", "go-home-stage", "explore-leg", "place-nearby", "place-moved", "place-missing", "custom-object-seen", "custom-object-moved", "custom-object-missing",
+        "low-battery", "on-charger", "off-charger", "link-lost", "link-still-lost", "reconnected", "go-home-stage", "explore-leg", "frontier-nearby", "place-nearby", "place-moved", "place-missing", "custom-object-seen", "custom-object-moved", "custom-object-missing",
     };
 
     private volatile object eventCaller = new();

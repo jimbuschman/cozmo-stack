@@ -18,7 +18,7 @@ public sealed partial class CozmoBridge
     private const uint C2Background = 0x1D1D1D, C2StripBackground = 0x16191E;
     private const uint C2RobotColor = 0xFFFFFF, C2CubeColor = 0xF4E4FF, C2ChargerColor = 0x56E8FF, C2FaceColor = 0xFFA640;
     private const uint C2HazardFill = 0xB0302A, C2HazardEdge = 0xFF4D3D, C2XAxis = 0xFF5A5A, C2YAxis = 0x5AFF7A, C2Label = 0xC8CCD2;
-    private const uint C2PlaceColor=0x73FFB0;
+    private const uint C2PlaceColor=0x73FFB0, C2LookedColor=0x26D4BB;
     private const double C2FadedAlpha = 0.45;
 
     private static uint RegionColor(MemoryMapContentType type) => type switch
@@ -33,13 +33,13 @@ public sealed partial class CozmoBridge
     };
 
     private (byte[] Png, object Info) RenderC2Map(WorldPose pose, double radiusMm, MemoryMapCell[] cells, List<MapObject> objects,
-        List<MapFace> faces, MappedHazard[]? hazards, RoomLayer[]? rooms, C2ChargerEstimate? charger,MappedPlace[]? places,DriftObservation? drift)
+        List<MapFace> faces, MappedHazard[]? hazards, RoomLayer[]? rooms, C2ChargerEstimate? charger,MappedPlace[]? places,DriftObservation? drift,LookedLayer[] looked)
     {
         // Layers whose transform to the current map is unknown cannot be placed in it. Each is drawn faded
         // in its own panel, in its own coordinates, and reported with offsetUnknown.
-        var detached = new Dictionary<RoomOrigin, (List<RoomLandmark> Landmarks, List<MappedHazard> Hazards, C2ChargerEstimate? Charger,List<RoomPlace> Places)>();
-        (List<RoomLandmark>, List<MappedHazard>, C2ChargerEstimate?,List<RoomPlace>) Entry(RoomOrigin key) =>
-            detached.TryGetValue(key, out var entry) ? entry : detached[key] = (new List<RoomLandmark>(), new List<MappedHazard>(), null,new List<RoomPlace>());
+        var detached = new Dictionary<RoomOrigin, (List<RoomLandmark> Landmarks, List<MappedHazard> Hazards, C2ChargerEstimate? Charger,List<RoomPlace> Places,List<LookedCell> Looked)>();
+        (List<RoomLandmark>, List<MappedHazard>, C2ChargerEstimate?,List<RoomPlace>,List<LookedCell>) Entry(RoomOrigin key) =>
+            detached.TryGetValue(key, out var entry) ? entry : detached[key] = (new List<RoomLandmark>(), new List<MappedHazard>(), null,new List<RoomPlace>(),new List<LookedCell>());
         foreach (var layer in rooms ?? [])
             if (!layer.Anchored && layer.Landmarks.Length > 0) Entry(layer.Origin).Item1.AddRange(layer.Landmarks);
         foreach (var hazard in hazards ?? [])
@@ -48,10 +48,11 @@ public sealed partial class CozmoBridge
         {
             var key = new RoomOrigin(charger.OwnerEpoch, charger.OriginId);
             var entry = Entry(key);
-            detached[key] = (entry.Item1, entry.Item2, charger,entry.Item4);
+            detached[key] = (entry.Item1, entry.Item2, charger,entry.Item4,entry.Item5);
         }
         foreach(var place in places??[])if(!place.Anchored)Entry(place.Origin).Item4.Add(place.Place);
-        var panels = detached.OrderByDescending(p => p.Value.Landmarks.Count + p.Value.Hazards.Count + p.Value.Places.Count + (p.Value.Charger is null ? 0 : 1))
+        foreach(var layer in looked)if(!layer.Anchored)Entry(layer.Origin).Item5.AddRange(layer.Local);
+        var panels = detached.OrderByDescending(p => p.Value.Landmarks.Count + p.Value.Hazards.Count + p.Value.Places.Count + (p.Value.Looked.Count>0?1:0) + (p.Value.Charger is null ? 0 : 1))
             .ThenBy(p => p.Key.Id).ToArray();
         var shown = panels.Take(C2MaxPanels).ToArray();
 
@@ -66,6 +67,14 @@ public sealed partial class CozmoBridge
             canvas.FillRect((int)Math.Floor(PX(cell.Bounds.MinX)), (int)Math.Floor(PY(cell.Bounds.MaxY)),
                 (int)Math.Ceiling(PX(cell.Bounds.MaxX)) - 1, (int)Math.Ceiling(PY(cell.Bounds.MinY)) - 1,
                 RegionColor(cell.Type), 1, 0, 0, C2MapSize - 1, C2MapSize - 1);
+
+        // Geometric looked shade is below native hazard/object marks.
+        foreach(var cell in CurrentLooked(looked))
+        {
+            double x=cell.X*C2RoomMap.LookedCellMm,y=cell.Y*C2RoomMap.LookedCellMm,step=C2RoomMap.LookedCellMm;
+            canvas.FillRect((int)Math.Floor(PX(x)),(int)Math.Floor(PY(y+step)),
+                (int)Math.Ceiling(PX(x+step))-1,(int)Math.Ceiling(PY(y))-1,C2LookedColor,.25,0,0,C2MapSize-1,C2MapSize-1);
+        }
 
         int anchoredHazards = 0;
         foreach (var hazard in hazards ?? [])
@@ -176,6 +185,7 @@ public sealed partial class CozmoBridge
                 face = "orange disc",
                 rememberedHazard = "red polygon (C2:map-obstacle-memory)",
                 place = "mint marker and uppercase label (C2:map-places); faded in detached maps",
+                looked = "teal shade: geometric delivered-camera floor footprint (25 mm cells, 500 mm range); not verified safe or unobstructed",
                 driftTrail = "pale line since last anchor, corrected by explicit hints; not a verified route",
                 regions = "cells use the get_map colours: grey clear, dark grey unknown, red cliff, blue charger, yellow edge, purple other obstacle",
                 unanchored = "faded panels below the map: layers whose offset from the current map is unknown, each in its own coordinates (+X right, +Y up)",
@@ -190,11 +200,12 @@ public sealed partial class CozmoBridge
     }
 
     private static object DrawDetachedPanel(MapCanvas canvas, int left, int top, RoomOrigin origin,
-        (List<RoomLandmark> Landmarks, List<MappedHazard> Hazards, C2ChargerEstimate? Charger,List<RoomPlace> Places) layer)
+        (List<RoomLandmark> Landmarks, List<MappedHazard> Hazards, C2ChargerEstimate? Charger,List<RoomPlace> Places,List<LookedCell> Looked) layer)
     {
         var points = layer.Landmarks.Select(l => (l.Pose.XMm, l.Pose.YMm))
             .Concat(layer.Hazards.SelectMany(h => h.LocalPolygon.Select(p => (p.X, p.Y))))
             .Concat(layer.Places.Select(p=>(p.Pose.XMm,p.Pose.YMm)))
+            .Concat(layer.Looked.Select(c=>(c.Center.X,c.Center.Y)))
             .Concat(layer.Charger is { } c ? [(c.XMm, c.YMm)] : Array.Empty<(double, double)>()).ToArray();
         double minX = points.Min(p => p.Item1), maxX = points.Max(p => p.Item1);
         double minY = points.Min(p => p.Item2), maxY = points.Max(p => p.Item2);
@@ -205,6 +216,12 @@ public sealed partial class CozmoBridge
         double PY(double y) => top + C2PanelSize / 2.0 - (y - midY) / mmPerPixel;
         int right = left + C2PanelSize - 1, bottom = top + C2PanelSize - 1;
 
+        foreach(var cell in layer.Looked)
+        {
+            double x=cell.X*C2RoomMap.LookedCellMm,y=cell.Y*C2RoomMap.LookedCellMm,step=C2RoomMap.LookedCellMm;
+            canvas.FillRect((int)Math.Floor(PX(x)),(int)Math.Floor(PY(y+step)),
+                (int)Math.Ceiling(PX(x+step))-1,(int)Math.Ceiling(PY(y))-1,C2LookedColor,.25*C2FadedAlpha,left,top,right,bottom);
+        }
         foreach (var hazard in layer.Hazards)
         {
             var polygon = hazard.LocalPolygon.Select(p => (PX(p.X), PY(p.Y))).ToArray();
@@ -245,6 +262,7 @@ public sealed partial class CozmoBridge
             hazards = layer.Hazards.Count,
             chargerEstimate = layer.Charger is not null,
             places=layer.Places.Count,
+            lookedCells=layer.Looked.Count,
         };
     }
 

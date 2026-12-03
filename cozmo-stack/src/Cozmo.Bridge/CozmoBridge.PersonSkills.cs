@@ -109,6 +109,7 @@ public sealed partial class CozmoBridge
             string summary=success?$"Cozmo found {(selected?.Name??"a person")} and turned toward the face.":
                 status=="not-found"?"Cozmo has no fresh matching face pose; select a floor pixel at the person's feet in the scan images.":$"Cozmo stopped looking for a person: {reason}.";
             var returned=success?Array.Empty<BridgeCameraImage>():scan?.Images??[];
+            foreach(var delivered in returned)RecordLookedImageId(delivered.Metadata.GetProperty("imageId").GetUInt32());
             var metadata=JsonSerializer.SerializeToNode(new {status,success,summary,reason,faceId=turn?.FaceId??selected?.Id,
                 name=selected?.Name,engineResult=turn?.EngineResult,images=success?null:scan?.Metadata.GetProperty("images"),
                 imageIds=returned.Select(i=>i.Metadata.GetProperty("imageId").GetUInt32()).ToArray()},Json)!.AsObject();
@@ -128,7 +129,7 @@ public sealed partial class CozmoBridge
             // Neutral head scan keeps some floor in view so undetected people can
             // be approached from a floor pixel. Stop early only for a fresh native pose.
             scan=await LookAround(6,0f,true,scope.Token,waitForStill:true,stopAfterHeading:owner=>
-                RecentPerson(owner,scope.Runtime.Manipulation!.Vision.Faces,name,start) is not null).ConfigureAwait(false);
+                RecentPerson(owner,scope.Runtime.Manipulation!.Vision.Faces,name,start) is not null,markLooked:false).ConfigureAwait(false);
             Task<AiTurnToFaceActionResult>? pending=null;
             using(engine.EnterSynchronousOwner())
             {

@@ -344,7 +344,7 @@ public sealed partial class CozmoBridge
 
     // The scan returns its images as one response. Do not admit their IDs
     // into the returned-image cache until that response is assembled.
-    private BridgeCameraImage GetCameraImageCore(bool annotate,bool register,out ReturnedImagePose? aim, ReceivedCameraFrame? selected = null)
+    private BridgeCameraImage GetCameraImageCore(bool annotate,bool register,out ReturnedImagePose? aim, ReceivedCameraFrame? selected = null, bool markLooked=true)
     {
         ThrowIfDisposed();
         CameraFrame frame;
@@ -423,6 +423,7 @@ public sealed partial class CozmoBridge
             if (register && aim is not null && ReferenceEquals(aim.Owner, Robot.Engine.Robot) && !aim.Owner.Lifetime.Destroying)
                 returnedImages[frame.ImageId]=aim with { DeliveredAt=now };
         }
+        if(register&&markLooked&&aim is not null)RecordLookedImage(aim);
         return new(output.ToArray(), metadata);
 
         void Box(FaceRect rect, byte r, byte g, byte b)
