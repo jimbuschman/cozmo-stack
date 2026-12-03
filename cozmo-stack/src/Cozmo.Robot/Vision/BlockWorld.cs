@@ -1442,7 +1442,7 @@ public sealed partial class BlockWorld
                 if (owner.Engine.Options.C2.ChargerMemory)
                     owner.Engine.C2ChargerMemory.Reanchor(owner,oldOriginId,newOriginId,oldInNew);
                 if (owner.Engine.Options.C2.MapReanchor)
-                    owner.Engine.RoomMap.NativeJoin(owner,oldOriginId,newOriginId,oldInNew);
+                    owner.Engine.RoomMap.NativeJoin(owner,oldOriginId,newOriginId,oldInNew,CubeGeometry.IsCube(existing.Type)?existing.FactoryId:0);
             }
         }
         // fidelity: M13-032 — X11 0x0051599E MapComponent::UpdateMapOrigins(old, new); its object update is UpdateOriginsOfObjects (X11a, 0x0067DE70).

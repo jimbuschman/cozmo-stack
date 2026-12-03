@@ -1,9 +1,9 @@
 namespace Cozmo.Robot.Vision;
 
 internal sealed record RememberedHazard(MemoryMapContentType Type, Vec2[] Polygon, uint? ObjectId,
-    uint Timestamp, DateTimeOffset SeenAt, bool LowConfidence=false);
+    uint Timestamp, DateTimeOffset SeenAt, bool LowConfidence=false,Guid SurfaceId=default);
 internal sealed record MappedHazard(RoomOrigin Origin, [property: System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<MemoryMapContentType>))] MemoryMapContentType Type, uint? ObjectId,
-    Vec2[] LocalPolygon, Vec2[]? CurrentPolygon, long AgeMs, bool LowConfidence=false);
+    Vec2[] LocalPolygon, Vec2[]? CurrentPolygon, long AgeMs, bool LowConfidence=false,bool PlanningEligible=true);
 
 internal sealed partial class C2RoomMap
 {
@@ -11,6 +11,11 @@ internal sealed partial class C2RoomMap
     // after 120 s. Observable obstacles can instead disappear on object removal
     // (0x006810F2..0x00681172). Keep the original producer's footprint for 24 h.
     internal static readonly TimeSpan HazardLifetime = TimeSpan.FromHours(24);
+    // C2: display retention remains 24 h. A rejoined footprint can enter the
+    // planner for at most 120 s (native visual-edge lifetime 0x006808F4),
+    // and only with verified same-surface provenance. Current-surface native
+    // hazards and their C2 local memory are not relaxed by this policy.
+    internal static readonly TimeSpan RejoinedPlanningLifetime = TimeSpan.FromSeconds(120);
 
     // C2 docking policy. Session 8's four rejected starts were 87–194 mm
     // from the charger. Only omit an archived visual edge if its entire
@@ -38,7 +43,7 @@ internal sealed partial class C2RoomMap
             int index = records.FindIndex(h => h.Type == data.Type &&
                 (id.HasValue ? id == h.ObjectId : !h.ObjectId.HasValue && SameFootprint(h.Polygon, polygon)));
             added = index < 0;
-            var item = new RememberedHazard(data.Type, polygon.ToArray(), id, data.Last, now);
+            var item = new RememberedHazard(data.Type, polygon.ToArray(), id, data.Last, now,SurfaceId:owner.C2RoomSurfaceId);
             if (added) records.Add(item);
             else if (unchecked((int)(data.Last - records[index].Timestamp)) > 0) records[index] = item;
         }
@@ -71,7 +76,7 @@ internal sealed partial class C2RoomMap
         // archived charger footprints for its scoped viewing approach only. The
         // current native map and all other hazards (including cliffs) remain intact.
         var live=owner.Engine.C2ChargerMemory.Get(owner);
-        bool supersedeArchivedCharger=forPlanning && owner.C2DockInFlight &&
+        bool supersedeArchivedCharger=owner.C2DockInFlight &&
             owner.Engine.Options.C2.ChargerDock && owner.StoredState is { } state &&
             live is { Anchored:true } &&
             unchecked(state.Timestamp-live.LastObservedTimestamp)<=CozmoMotion.C2DockFreshnessMs;
@@ -91,11 +96,15 @@ internal sealed partial class C2RoomMap
                         var position = path.Pose.Apply(new(p.X, p.Y, 0));
                         return new Vec2(position.XMm, position.YMm);
                     }).ToArray() : null;
-                    if (!KeepDockAreaHazard(h.Type, polygon, dock)) continue;
-                    if (supersedeArchivedCharger && h.Type==MemoryMapContentType.ObstacleCharger &&
-                        (source!=current || h.Timestamp!=live!.LastObservedTimestamp)) continue;
+                    bool currentSurface = h.SurfaceId!=Guid.Empty && h.SurfaceId==owner.C2RoomSurfaceId;
+                    bool eligible = anchored && path.Verified && (source==current ? currentSurface :
+                        now-h.SeenAt<=RejoinedPlanningLifetime && SameSurface(owner,h.SurfaceId,path));
+                    eligible &= KeepDockAreaHazard(h.Type, polygon, dock) &&
+                        !(supersedeArchivedCharger && h.Type==MemoryMapContentType.ObstacleCharger &&
+                            (source!=current || h.Timestamp!=live!.LastObservedTimestamp));
+                    if (forPlanning && !eligible) continue;
                     result.Add(new(source, h.Type, h.ObjectId, h.Polygon.ToArray(), polygon,
-                        Math.Max(0, (long)(now - h.SeenAt).TotalMilliseconds),h.LowConfidence||(anchored&&path.Hint)));
+                        Math.Max(0, (long)(now - h.SeenAt).TotalMilliseconds),h.LowConfidence||!eligible||(anchored&&path.Hint),eligible));
                 }
             }
         }

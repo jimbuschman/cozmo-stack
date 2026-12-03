@@ -24,7 +24,7 @@ internal readonly record struct RoomPose(double XMm, double YMm, double HeadingR
 // native object ID. Confidence is a source indicator, not calibrated accuracy.
 internal readonly record struct RoomObjectKey(uint NativeId,string? ExternalId=null);
 internal sealed record RoomLandmark(uint WorldObjectId, ObjectType Type, uint FactoryId, RoomPose Pose, uint Timestamp,
-    string Source="marker",double Confidence=1,DateTimeOffset? ObservedAt=null,string? ExternalId=null,string? Label=null)
+    string Source="marker",double Confidence=1,DateTimeOffset? ObservedAt=null,string? ExternalId=null,string? Label=null,Guid SurfaceId=default)
 {
     internal RoomObjectKey Key=>new(WorldObjectId,ExternalId);
     internal bool IsNativeMarker=>ExternalId is null&&Source=="marker"&&(CubeGeometry.IsCube(Type)||Type==ObjectType.Charger_Basic);
@@ -34,20 +34,33 @@ internal sealed record RoomLandmark(uint WorldObjectId, ObjectType Type, uint Fa
             !string.IsNullOrWhiteSpace(ExternalId)&&ExternalId.Length<=128&&!string.IsNullOrWhiteSpace(Label)&&Label.Length<=128);
 }
 internal sealed record RoomLayer(RoomOrigin Origin, bool Anchored, RoomPose? ToCurrent, DateTimeOffset? RejoinedAt,
-    RoomLandmark[] Landmarks,bool HintAnchored=false);
+    RoomLandmark[] Landmarks,bool HintAnchored=false,bool Verified=false,bool TwoLandmarks=false);
 
 // Our C2 overlay records accepted observations at 0x00621146..0x006211DC.
 // Never give an archived object a native action ID in the new origin.
 internal sealed partial class C2RoomMap
 {
-    private sealed record Join(RoomOrigin To, RoomPose Transform, DateTimeOffset At,bool Hint=false);
+    private sealed record Join(RoomOrigin To, RoomPose Transform, DateTimeOffset At,bool Hint=false,bool Verified=false,bool TwoLandmarks=false,Guid SurfaceProof=default);
+    private readonly record struct RoomPath(RoomPose Pose, DateTimeOffset? At, RoomOrigin? Parent,bool Hint,bool Verified,bool TwoLandmarks,Guid SurfaceProof);
+    private readonly record struct AnchorIdentity(ObjectType Type,uint FactoryId,uint LocalId);
+    private sealed record AnchorEvidence(RoomPose Transform,AnchorIdentity Key,uint Stamp,Guid SurfaceId,bool PhysicalIdentity);
+    private readonly Dictionary<(RoomOrigin Source,RoomOrigin Current),AnchorEvidence> _pendingJoins = new();
+    // C2 host agreement, not a native localization threshold: the same
+    // 10 mm / 5 degree pose agreement used by historical cube comparisons.
+    internal static bool Agree(RoomPose a,RoomPose b) =>
+        Math.Pow(a.XMm-b.XMm,2)+Math.Pow(a.YMm-b.YMm,2)<=100 &&
+        Math.Abs(Math.IEEERemainder(a.HeadingRad-b.HeadingRad,Math.Tau))<=Math.PI/36;
+    private static AnchorIdentity AnchorKey(RoomLandmark item) => item.Type==ObjectType.Charger_Basic?new(item.Type,0,0):
+        new(item.Type,item.FactoryId,item.FactoryId==0?item.WorldObjectId:0);
+    private static bool SameSurface(EngineRobot owner, Guid surface, RoomPath path) =>
+        surface!=Guid.Empty&&surface==owner.C2RoomSurfaceId || path.TwoLandmarks&&path.SurfaceProof==owner.C2RoomSurfaceId;
     private sealed class Layer
     {
         internal Guid PersistentId { get; set; } = Guid.NewGuid();
         internal List<RememberedHazard> Hazards { get; } = new();
         internal HashSet<LookedCell> Looked { get; } = new();
         internal Dictionary<RoomObjectKey, RoomLandmark> Objects { get; } = new();
-        internal List<RoomLandmark> CheckedMemoryCubes { get; } = new();
+        internal HashSet<uint> CheckedMemoryFactories { get; } = new();
         internal Dictionary<string, RoomPlace> Places { get; } = new(StringComparer.OrdinalIgnoreCase);
         internal Dictionary<RoomOrigin, Join> Joins { get; } = new();
     }
@@ -76,7 +89,7 @@ internal sealed partial class C2RoomMap
         if (!double.IsFinite(position.X) || !double.IsFinite(position.Y) || !double.IsFinite(relative.AngleAroundZ)) return;
         var current = new RoomOrigin(owner.C2MapOwnerEpoch, owner.CurrentOriginId);
         var sighting = new RoomLandmark(located.ObjectId, observed.Type, located.FactoryId,
-            new(position.X, position.Y, relative.AngleAroundZ), observed.LastObservedTimestamp,ObservedAt:DateTimeOffset.UtcNow);
+            new(position.X, position.Y, relative.AngleAroundZ), observed.LastObservedTimestamp,ObservedAt:DateTimeOffset.UtcNow,SurfaceId:owner.C2RoomSurfaceId);
         List<RoomOrigin> joined = new();
         CubeMemoryNotice? novelty=null;
         lock (_gate)
@@ -86,34 +99,68 @@ internal sealed partial class C2RoomMap
                 unchecked((int)(sighting.Timestamp - previous.Timestamp)) <= 0) return;
             var connected = PathsTo(current);
             novelty=CompareMemoryCube(owner,current,layer,sighting,connected);
+            // A factory ID identifies the physical unit, not a reused world ID.
+            if (sighting.FactoryId != 0)
+                foreach (var duplicate in layer.Objects.Where(p=>p.Key!=sighting.Key && p.Value.IsNativeMarker &&
+                    p.Value.FactoryId==sighting.FactoryId).Select(p=>p.Key).ToArray()) layer.Objects.Remove(duplicate);
             layer.Objects[sighting.Key] = sighting;
             foreach (var (origin, other) in _layers)
             {
                 if (origin.Epoch != current.Epoch || origin==current) continue;
-                // Existing measured routes stay untouched. A later accepted
-                // correspondence may replace only an inferred host-hint edge.
-                (RoomOrigin A,RoomOrigin B)? hintEdge=null;
-                if(connected.ContainsKey(origin))
+                var alreadyAnchored = connected.TryGetValue(origin,out var path);
+                // A verified existing transform is never replaced by a movable cube.
+                // It can gain independent surface evidence from another agreeing landmark.
+                if (alreadyAnchored && path.Verified && path.TwoLandmarks && path.SurfaceProof==owner.C2RoomSurfaceId) continue;
+                var matches = other.Objects.Values.Where(item => SameAnchor(item, sighting, origin.ArchiveId == Guid.Empty && origin.Epoch == current.Epoch))
+                    .OrderByDescending(item=>item.ObservedAt).ToArray();
+                if (matches.Length==0 || matches.Skip(1).Any(item=>!Agree(item.Pose,matches[0].Pose))) continue;
+                var match=matches[0];
+                var transform = sighting.Pose.Apply(match.Pose.Inverse());
+                var key = (origin,current);
+                // Reused world IDs can support a same-owner coordinate check, but
+                // only a charger or matching nonzero radio factory ID can supply
+                // independent physical-landmark evidence across surfaces.
+                var candidate = new AnchorEvidence(transform,AnchorKey(sighting),sighting.Timestamp,owner.C2RoomSurfaceId,
+                    sighting.Type==ObjectType.Charger_Basic || sighting.FactoryId!=0&&match.FactoryId==sighting.FactoryId);
+                if (!_pendingJoins.TryGetValue(key,out var prior) || prior.SurfaceId!=candidate.SurfaceId)
                 {
-                    var node=origin;
-                    while(connected[node].Parent is { } parent)
-                    {
-                        if(_layers[node].Joins[parent].Hint){hintEdge=(node,parent);break;}
-                        node=parent;
-                    }
-                    if(hintEdge is null)continue;
+                    _pendingJoins[key]=candidate;
+                    continue;
                 }
-                var match = other.Objects.Values.FirstOrDefault(item => SameAnchor(item, sighting, origin.ArchiveId == Guid.Empty && origin.Epoch == current.Epoch));
-                if (match is null) continue;
-                if(hintEdge is { } oldHint)
+                if (candidate.Key==prior.Key && unchecked((int)(candidate.Stamp-prior.Stamp))<=0) continue;
+                if (!Agree(prior.Transform,transform))
                 {
-                    _layers[oldHint.A].Joins.Remove(oldHint.B);
-                    _layers[oldHint.B].Joins.Remove(oldHint.A);
+                    // On an established path do not turn a moved landmark into a new anchor.
+                    if (!alreadyAnchored || !path.Verified) _pendingJoins[key]=candidate;
+                    continue;
                 }
-                // A cube cannot establish the very coordinate transform used
-                // to claim that it moved. Suppress novelty from this self-join.
+                bool twoLandmarks = candidate.Key!=prior.Key && candidate.PhysicalIdentity && prior.PhysicalIdentity;
+                if (alreadyAnchored && path.Verified)
+                {
+                    if (!twoLandmarks || !Agree(path.Pose,transform)) continue;
+                    // Promote only an independently measured direct edge; a composed
+                    // route cannot prove surface identity for its intermediate layers.
+                    if (path.Parent!=current) continue;
+                    var direct=other.Joins[current];
+                    Link(origin,current,direct.Transform,direct.At,verified:true,twoLandmarks:true,surfaceProof:owner.C2RoomSurfaceId);
+                    connected=PathsTo(current);
+                    continue;
+                }
+                // Break the old coordinate-only path (hint/legacy archive edge) before
+                // adding the independently verified measurement, preserving a tree.
+                if(alreadyAnchored && path.Parent is { } parent)
+                {
+                    other.Joins.Remove(parent);
+                    _layers[parent].Joins.Remove(origin);
+                }
+                // A cube cannot establish the very transform used to claim it moved.
                 if(CubeGeometry.IsCube(sighting.Type))MarkMemoryCubeChecked(layer,sighting);
-                Link(origin, current, sighting.Pose.Apply(match.Pose.Inverse()));
+                if(prior.Key.FactoryId!=0)
+                {
+                    var self=layer.Objects.Values.FirstOrDefault(o=>o.FactoryId==prior.Key.FactoryId&&CubeGeometry.IsCube(o.Type));
+                    if(self is not null)MarkMemoryCubeChecked(layer,self);
+                }
+                Link(origin, current, transform,verified:true,twoLandmarks:twoLandmarks,surfaceProof:twoLandmarks?owner.C2RoomSurfaceId:default);
                 joined.Add(origin);
                 connected = PathsTo(current);
             }
@@ -126,7 +173,7 @@ internal sealed partial class C2RoomMap
 
     // Native LocalizeToObject joins the pose roots before flattening them
     // (0x00515992..0x005159B2). Its measured transform takes precedence.
-    internal void NativeJoin(EngineRobot owner, uint from, uint to, Pose3d transform)
+    internal void NativeJoin(EngineRobot owner, uint from, uint to, Pose3d transform,uint anchorFactoryId=0)
     {
         if (from == to) return;
         var a = new RoomOrigin(owner.C2MapOwnerEpoch, from);
@@ -142,21 +189,24 @@ internal sealed partial class C2RoomMap
                 _layers[a].Joins.Remove(parent);
                 _layers[parent].Joins.Remove(a);
             }
-            Link(a, b, new(transform.Translation.X, transform.Translation.Y, transform.AngleAroundZ));
+            Link(a, b, new(transform.Translation.X, transform.Translation.Y, transform.AngleAroundZ),verified:true);
+            // LocalizeToObject 0x00515854..0x005159B2 uses the selected existing
+            // object as the anchor. Its own factory cannot prove that it moved.
+            if(anchorFactoryId!=0)GetLayer(b).CheckedMemoryFactories.Add(anchorFactoryId);
         }
         owner.Engine.EmitStackLog($"{CozmoC2Settings.MapReanchorName}: native origin join {a} to {b}");
     }
 
-    private void Link(RoomOrigin from, RoomOrigin to, RoomPose transform, DateTimeOffset? joinedAt = null,bool hint=false)
+    private void Link(RoomOrigin from, RoomOrigin to, RoomPose transform, DateTimeOffset? joinedAt = null,bool hint=false,bool verified=false,bool twoLandmarks=false,Guid surfaceProof=default)
     {
         var at = joinedAt ?? DateTimeOffset.UtcNow;
-        GetLayer(from).Joins[to] = new(to, transform, at,hint);
-        GetLayer(to).Joins[from] = new(from, transform.Inverse(), at,hint);
+        GetLayer(from).Joins[to] = new(to, transform, at,hint,verified,twoLandmarks,surfaceProof);
+        GetLayer(to).Joins[from] = new(from, transform.Inverse(), at,hint,verified,twoLandmarks,surfaceProof);
     }
 
-    private Dictionary<RoomOrigin, (RoomPose Pose, DateTimeOffset? At, RoomOrigin? Parent,bool Hint)> PathsTo(RoomOrigin current)
+    private Dictionary<RoomOrigin, RoomPath> PathsTo(RoomOrigin current)
     {
-        var result = new Dictionary<RoomOrigin, (RoomPose Pose, DateTimeOffset? At, RoomOrigin? Parent,bool Hint)> { [current] = (default, null, null,false) };
+        var result = new Dictionary<RoomOrigin, RoomPath> { [current] = new(default, null, null,false,true,true,default) };
         var queue = new Queue<RoomOrigin>();
         queue.Enqueue(current);
         while (queue.TryDequeue(out var key))
@@ -166,7 +216,8 @@ internal sealed partial class C2RoomMap
             {
                 var parent = result[key];
                 var at = parent.At > edge.At ? parent.At.Value : edge.At;
-                if (result.TryAdd(edge.To, (parent.Pose.Apply(edge.Transform.Inverse()), at, key,parent.Hint||edge.Hint))) queue.Enqueue(edge.To);
+                if (result.TryAdd(edge.To, new RoomPath(parent.Pose.Apply(edge.Transform.Inverse()), at, key,parent.Hint||edge.Hint,parent.Verified&&edge.Verified,parent.TwoLandmarks&&edge.TwoLandmarks,
+                    key==current || parent.SurfaceProof==edge.SurfaceProof ? edge.SurfaceProof : default))) queue.Enqueue(edge.To);
             }
         }
         return result;
@@ -182,7 +233,7 @@ internal sealed partial class C2RoomMap
             {
                 bool anchored = paths.TryGetValue(pair.Key, out var path);
                 return new RoomLayer(pair.Key, anchored, anchored ? path.Pose : null, path.At,
-                    pair.Value.Objects.Values.ToArray(),anchored&&path.Hint);
+                    pair.Value.Objects.Values.ToArray(),anchored&&path.Hint,anchored&&path.Verified,anchored&&path.TwoLandmarks&&path.SurfaceProof==owner.C2RoomSurfaceId);
             }).ToArray();
         }
     }

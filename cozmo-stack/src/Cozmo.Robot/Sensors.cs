@@ -191,6 +191,10 @@ public sealed class CozmoSensors
         // C2:cliff-tipover retains the existing independent animation body mask
         // before native pickup subscribers can queue their own animation.
         _robot.Engine.Robot?.C2ObserveCliffOffTreads(_robot, from, to);
+        // C2 map memory records potential surface changes from the same native
+        // off-treads transition; it does not modify native delocalization or reactions.
+        if (to == OffTreadsState.InAir && from != OffTreadsState.InAir)
+            _robot.Engine.Robot?.C2RoomPickup();
         // C2:carry-guard clears on native pickup detection (InAir, 0x0060DDCE),
         // before subscribers can start ReactToPickup. This does not change reaction admission.
         if (to == OffTreadsState.InAir && _robot.Engine.Robot is { C2CarryGuardActive: true } carryOwner)

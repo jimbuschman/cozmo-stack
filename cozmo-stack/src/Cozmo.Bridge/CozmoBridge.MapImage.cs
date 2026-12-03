@@ -82,8 +82,8 @@ public sealed partial class CozmoBridge
             if (hazard.CurrentPolygon is not { Length: > 1 } polygon) continue;
             anchoredHazards++;
             var points = polygon.Select(p => (PX(p.X), PY(p.Y))).ToArray();
-            canvas.FillPolygon(points, C2HazardFill, 0.6, C2MapSize);
-            canvas.Outline(points, C2HazardEdge, hazard.LowConfidence ? .6 : 1, C2MapSize);
+            canvas.FillPolygon(points, C2HazardFill, hazard.PlanningEligible ? 0.6 : 0.18, C2MapSize);
+            canvas.Outline(points, C2HazardEdge, !hazard.PlanningEligible ? .25 : hazard.LowConfidence ? .6 : 1, C2MapSize);
         }
 
         // World origin, when it is in view.
@@ -183,7 +183,7 @@ public sealed partial class CozmoBridge
                 charger = "cyan square; outline only = remembered, not currently located",
                 cube = "lavender square; outline only = remembered, not currently located",
                 face = "orange disc",
-                rememberedHazard = "red polygon (C2:map-obstacle-memory)",
+                rememberedHazard = "red polygon (C2:map-obstacle-memory); faded = display-only, not a planning obstacle",
                 place = "mint marker and uppercase label (C2:map-places); faded in detached maps",
                 looked = "teal shade: geometric delivered-camera floor footprint (25 mm cells, 500 mm range); not verified safe or unobstructed",
                 driftTrail = "pale line since last anchor, corrected by explicit hints; not a verified route",

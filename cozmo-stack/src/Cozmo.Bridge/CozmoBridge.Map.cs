@@ -17,7 +17,8 @@ public sealed partial class CozmoBridge
         C2ChargerEstimate? FusedCharger = null, bool MemoryOnly = false,string? Label=null,double? WidthMm=null,double? DepthMm=null,
         [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Source=null,
         [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? Confidence=null,
-        [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ExternalId=null);
+        [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ExternalId=null,
+        [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] uint FactoryId=0);
 
     // Caller holds the engine owner and world pose gates. Use the same current pose
     // supplier as Robot::GetRobotState 0x005180E2..0x00518160, including world yaw.
@@ -77,7 +78,7 @@ public sealed partial class CozmoBridge
                     .Take(remaining).ToArray();
                 remaining-=landmarks.Length;
                 int hazardCount=hazardCounts.GetValueOrDefault(layer.Origin);
-                return new { layer.Origin,layer.Anchored,layer.ToCurrent,layer.RejoinedAt,layer.HintAnchored,landmarks,
+                return new { layer.Origin,layer.Anchored,layer.ToCurrent,layer.RejoinedAt,layer.HintAnchored,layer.Verified,layer.TwoLandmarks,landmarks,
                     landmarkCount=layer.Landmarks.Length,landmarksOmitted=layer.Landmarks.Length-landmarks.Length,
                     hazardCount,hazardsOmitted=hazardCount-shownHazards.Count(h=>h.Origin==layer.Origin) };
             }).ToArray();
@@ -170,7 +171,7 @@ public sealed partial class CozmoBridge
                         objects.Add(new(item.ObjectId, item.Type.ToString(), point.X, point.Y, isCharger,
                             isCharger ? ReadChargerEstimate(item, relative, Robot.Engine.Robot!) : null,fused,Label:item.CustomDefinition?.Label,WidthMm:item.CustomDefinition?.WidthMm,DepthMm:item.CustomDefinition?.DepthMm,
                             Source:Robot.Engine.Options.C2.MapReanchor||item.CustomDefinition is not null?item.CustomDefinition?.Source??"marker":null,
-                            Confidence:Robot.Engine.Options.C2.MapReanchor||item.CustomDefinition is not null?item.CustomDefinition?.Confidence??1:null));
+                            Confidence:Robot.Engine.Options.C2.MapReanchor||item.CustomDefinition is not null?item.CustomDefinition?.Confidence??1:null,FactoryId:Robot.Engine.Options.C2.MapReanchor?item.FactoryId:0));
                 }
             }
             if (c2Image && Robot.Engine.Robot!.TryGetNativeOriginOwner(pose.OriginId, out var faceOrigin) && faceOrigin is not null)
@@ -206,15 +207,23 @@ public sealed partial class CozmoBridge
                             MemoryOnly:true,Label:seen.Definition.Label,WidthMm:seen.Definition.WidthMm,DepthMm:seen.Definition.DepthMm,Source:seen.Definition.Source,Confidence:seen.Definition.Confidence));
             if (roomMaps is not null)
             {
-                foreach (var layer in roomMaps.Where(layer => layer.Anchored).OrderByDescending(layer => layer.Origin.Id == pose.OriginId))
-                foreach (var item in layer.Landmarks)
+                foreach (var (layer,item) in roomMaps.Where(layer=>layer.Anchored)
+                    .SelectMany(layer=>layer.Landmarks.Select(item=>(layer,item)))
+                    .OrderByDescending(pair=>pair.layer.Origin.ArchiveId==Guid.Empty && pair.layer.Origin.Id==pose.OriginId)
+                    .ThenByDescending(pair=>pair.item.ObservedAt))
                 {
                     bool charger = item.Type == ObjectType.Charger_Basic;
+                    if (CubeGeometry.IsCube(item.Type) && !layer.Verified) continue;
+                    // Current-world IDs have priority even when the archived type differs.
+                    // Factory IDs dedupe across renumbering; an unknown-ID same-type
+                    // memory is not a second live physical unit.
                     if (objects.Any(o => item.ExternalId is not null ? o.ExternalId==item.ExternalId :
-                        charger ? o.Charger : o.ExternalId is null&&o.WorldObjectId == item.WorldObjectId && o.Type == item.Type.ToString())) continue;
+                        o.ExternalId is null && (charger && o.Charger || o.WorldObjectId==item.WorldObjectId ||
+                            item.FactoryId!=0&&item.FactoryId==o.FactoryId || CubeGeometry.IsCube(item.Type)&&
+                            o.Type==item.Type.ToString()&&(item.FactoryId==0||o.FactoryId==0)))) continue;
                     var point = layer.ToCurrent!.Value.Apply(item.Pose);
                     if (Math.Abs(point.XMm - pose.XMm) <= radiusMm && Math.Abs(point.YMm - pose.YMm) <= radiusMm)
-                        objects.Add(new(item.WorldObjectId, item.Type.ToString(), point.XMm, point.YMm, charger, null, MemoryOnly:true,Label:item.Label,Source:item.Source,Confidence:item.Confidence,ExternalId:item.ExternalId));
+                        objects.Add(new(item.WorldObjectId, item.Type.ToString(), point.XMm, point.YMm, charger, null, MemoryOnly:true,Label:item.Label,Source:item.Source,Confidence:item.Confidence,ExternalId:item.ExternalId,FactoryId:item.FactoryId));
                 }
             }
         }

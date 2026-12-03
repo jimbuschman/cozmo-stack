@@ -97,6 +97,16 @@ public sealed partial class EngineRobot
     // prevents presenting a stale remembered pose as current just because its ID matches.
     private static long s_nextC2MapOwnerEpoch;
     internal long C2MapOwnerEpoch { get; } = Interlocked.Increment(ref s_nextC2MapOwnerEpoch);
+    // C2 host surface continuity: a native InAir pickup (0x0060DDCE) may
+    // transport the robot to another surface. A reconnect starts unknown too.
+    private sealed record RoomSurface(Guid Id);
+    private RoomSurface _roomSurface = new(Guid.NewGuid());
+    internal Guid C2RoomSurfaceId => Volatile.Read(ref _roomSurface).Id;
+    internal void C2RoomPickup()
+    {
+        if (Engine.Options.C2.MapReanchor || Engine.Options.C2.ObstacleMemory)
+            Volatile.Write(ref _roomSurface,new RoomSurface(Guid.NewGuid()));
+    }
     // A multi-stage docking command owns the original robot until all its attempts retire.
     internal bool C2DockInFlight;
 

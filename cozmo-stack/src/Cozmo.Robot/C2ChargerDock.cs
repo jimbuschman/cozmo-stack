@@ -285,7 +285,7 @@ public sealed partial class CozmoMotion
             type is not MemoryMapContentType.ObstacleCharger;
         if(map.Tree.CaptureTimedCells((minX+maxX)/2,(minY+maxY)/2,Math.Max(maxX-minX,maxY-minY)/2)
             .Any(c=>Blocks(c.Type) && Overlaps(c.Bounds.MinX,c.Bounds.MinY,c.Bounds.MaxX,c.Bounds.MaxY)))return false;
-        if(owner.Engine.RoomMap.Hazards(owner).Any(h=>Blocks(h.Type) && h.CurrentPolygon is { Length:>0 } p &&
+        if(owner.Engine.RoomMap.Hazards(owner,forPlanning:true).Any(h=>Blocks(h.Type) && h.CurrentPolygon is { Length:>0 } p &&
             Overlaps(p.Min(v=>v.X),p.Min(v=>v.Y),p.Max(v=>v.X),p.Max(v=>v.Y))))return false;
         // AlignRunner also checks the native GetPreActionPoses (0x005508C8)
         // at Init, with the actual obstacle set (own-ID exclusion 0x004DF50A).

@@ -59,7 +59,7 @@ public sealed partial class CozmoBridge
             using var pre=ChargerGeometry.PreDockPose(flat);
             points.Add(("pre-dock",pre.Translation.X,pre.Translation.Y));
         }
-        var hazards=owner.Engine.RoomMap.Hazards(owner);
+        var hazards=owner.Engine.RoomMap.Hazards(owner,forPlanning:true);
         uint? stamp=owner.StoredState?.Timestamp;
         // Share a single 16-item budget across the start, requested goal and
         // optional pre-dock point, so adding a diagnostic point cannot expand
