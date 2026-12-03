@@ -104,7 +104,7 @@ public sealed class PickupPyramidNativeExecutionTests
                 if(!observed)return;
             }
         }
-        internal void Motors(RobotStatusFlag extra=0)
+        internal void Motors(RobotStatusFlag extra=0,float battery=4f)
         {
             var messages=Rig.SentSince(_motorMark);_motorMark=Rig.Mark();
             foreach(var message in messages)switch(message)
@@ -113,7 +113,7 @@ public sealed class PickupPyramidNativeExecutionTests
                 case SetBodyAngle b:Yaw=b.AngleRad;Rig.Data(new MotorActionAck{ActionId=b.ActionId});break;
                 case SetLiftHeight l:Lift=(float)Math.Asin((l.HeightMm-45f)/66f);Rig.Data(new MotorActionAck{ActionId=l.ActionId});break;
             }
-            var state=Rig.MakeState(RobotStatusFlag.HeadInPos|RobotStatusFlag.LiftInPos|extra,origin:Robot.CurrentOriginId,frame:Robot.PoseFrameId,x:X,y:Y,head:Head,liftAngle:Lift);state.Pose.Angle=Yaw;Rig.Data(state);WaitCompletedAnimationCallbacks();Rig.Tick();
+            var state=Rig.MakeState(RobotStatusFlag.HeadInPos|RobotStatusFlag.LiftInPos|extra,origin:Robot.CurrentOriginId,frame:Robot.PoseFrameId,x:X,y:Y,head:Head,liftAngle:Lift,battery:battery);state.Pose.Angle=Yaw;Rig.Data(state);WaitCompletedAnimationCallbacks();Rig.Tick();
         }
         internal void Image(uint id,bool cube=false,float cubeX=150,int modes=1<<1,float imuHead=0,float imuBody=0,bool imuBracket=true,ObjectType markerObjectType=ObjectType.Block_LIGHTCUBE1,bool color=false)
         {
