@@ -66,6 +66,46 @@ public sealed class MoodModel
 
     /// <summary>Every emotion event the shipped configuration defines.</summary>
     public IReadOnlyCollection<EmotionEvent> Events => _events.Values;
+
+    // Exact names from the eleven shipped config/engine/emotionevents/*.json files.
+    // A regression test compares the catalogue with the actual loaded model.
+    public static IReadOnlyList<string> ShippedEventNames { get; } = Array.AsReadOnly(new[]
+    {
+        "CliffDetected",
+        "CliffReact",
+        "DriveOffCharger",
+        "DrivingActionFailedWithAbort",
+        "DrivingActionFailedWithRetry",
+        "DrivingActionSucceeded",
+        "FinishedMajorFrustration",
+        "FinishedMinorFrustration",
+        "FlipBlockSucceeded",
+        "FoundObservedObject",
+        "FoundPossibleObject",
+        "GreetingSayName",
+        "HikingBroughtCubeToBeacon",
+        "HikingBroughtLastCubeToBeacon",
+        "HikingNoLocationAtBeacon",
+        "InteractWithFaceRetry",
+        "InteractWithNamedFace",
+        "InteractWithUnnamedFace",
+        "LookAtFaceVerified",
+        "MediumWorkoutCompleted",
+        "MotionReact",
+        "OCD_Celebrate",
+        "OCD_PickupFail",
+        "PickingOrPlacingActionFailedWithAbort",
+        "PickingOrPlacingActionFailedWithRetry",
+        "PickupSucceeded",
+        "ReactToUnexpectedMovement",
+        "RollSucceeded",
+        "SparkPending",
+        "StackSucceeded",
+        "StrongWorkoutCompleted",
+        "SuccessfulSpark",
+        "TooManyResumesCliffOrMovement",
+        "WeakWorkoutCompleted"
+    });
     /// <summary>The decay curves, by emotion name. <c>default</c> applies to any emotion without its own.</summary>
     public IReadOnlyCollection<DecayGraph> DecayGraphs => _decay.Values;
 
@@ -157,8 +197,16 @@ public sealed class MoodModel
             catch (JsonException) { continue; }
             using (doc)
             {
-                if (!doc.RootElement.TryGetProperty("emotionEvents", out var evs)) continue;
-                foreach (var e in evs.EnumerateArray())
+                // 0x0067A480..A4A6 checks [emotionEvents] for null and passes
+                // the whole non-null document to LoadEmotionEvent; A4AC..A4EE
+                // instead walks the array. motion_react.json is the single-root form.
+                var rootEvent = doc.RootElement;
+                if (rootEvent.ValueKind != JsonValueKind.Object) continue;
+                IEnumerable<JsonElement> evs = rootEvent.TryGetProperty("emotionEvents",out var array) &&
+                    array.ValueKind != JsonValueKind.Null
+                    ? array.ValueKind == JsonValueKind.Array ? array.EnumerateArray().ToArray() : Array.Empty<JsonElement>()
+                    : new[]{rootEvent};
+                foreach (var e in evs)
                 {
                     var name = e.TryGetProperty("name", out var n) ? n.GetString() : null;
                     if (name is null) continue;
@@ -441,8 +489,11 @@ public sealed partial class MoodState
         float updated = s > -1f ? (s >= 1f ? 1f : s) : -1f;
         _values[i] = updated;
 
-        bool keptItsSign = old >= 0 == updated >= 0;
-        bool awayFromZero = old >= 0 == d >= 0;
+        // Native reset tests at 0x006796A8..BC; C2 uses the retained temperament
+        // as neutral, while the absolute native [-1,1] clamp remains unchanged.
+        float neutral = _temperament is { } baseline ? baseline[i] : 0f;
+        bool keptItsSign = old >= neutral == updated >= neutral;
+        bool awayFromZero = old >= neutral == d >= 0;
         // 0x006796A8/0x006796AC: a sign flip jumps straight to the reset; otherwise the two tests.
         if (!keptItsSign || (MathF.Abs(d) > DecayResetThreshold && awayFromZero)) _decaySec[i] = 0f;
     }
@@ -596,9 +647,19 @@ public sealed partial class MoodState
                 _decaySec[i] += dt;
                 float after = (float)graph.At(_decaySec[i]);
                 float f = before > OldReadingFloor ? after / before : after;
-                _values[i] = _values[i] * f;
+                if (_temperament is { } baseline)
+                {
+                    // 0x006795F8 multiplies the value about zero. In C2 only, apply
+                    // the same shipped fast decay to the deviation from a slow neutral.
+                    float acute = baseline[i] + (_values[i] - baseline[i]) * f;
+                    float alpha = (float)(1.0 - Math.Exp(-dt / TemperamentTimeConstantSec));
+                    baseline[i] = Math.Clamp(baseline[i] + (acute - baseline[i]) * alpha,-1f,1f);
+                    _values[i] = Math.Clamp(acute,-1f,1f);
+                }
+                else _values[i] = _values[i] * f;
                 _history[i].Push(_values[i], dt);
             }
+            SaveTemperamentPeriodically(t);
         });
     }
 

@@ -43,6 +43,7 @@ public sealed partial class MoodState
             // Short-circuit L4. Normal caller already nulled Robot+250; the unreachable unregister branch is not built.
             if (_actionCallbackId != 0 && _nativeRobot is not null && _nativeRobot.ActionListOwner is not null)
             { SteppedBehavior.ReportMissing("M7-023 normal destruction requires already-null ActionList at 0x00511150 before 0x0067AE24; live-list unregister branch is unreachable by the checked caller and is not built"); return; }
+            RetireTemperament();
             while (_subscriptions.Count > 0)
             {
                 var handle = _subscriptions[^1]; _subscriptions.RemoveAt(_subscriptions.Count - 1); handle.Dispose();

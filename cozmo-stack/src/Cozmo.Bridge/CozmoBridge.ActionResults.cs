@@ -88,6 +88,31 @@ public sealed partial class CozmoBridge
         }));
     }
 
+    private Task<CommandResult> EmotionEvent(string name,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var engine=Robot.Engine;
+        var owner=engine.Robot;
+        return Task.FromResult(engine.InvokeEngineRequest(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            CommandResult Refuse(string why)=>new("not-admitted",false,null,null,why);
+            if(!engine.Options.C2.Temperament) return Refuse("C2 temperament/emotion-event is disabled");
+            if(owner is null || !engine.IsReadyDelivered || !ReferenceEquals(engine.Robot,owner) ||
+                owner.Lifetime.Destroying || !owner.HasExternalInterface || owner.MoodOwner is not { } mood)
+                return CommandResult.NotReady();
+            if(!MoodModel.ShippedEventNames.Contains(name,StringComparer.Ordinal) || !mood.HasNamedEvent(name))
+                return Refuse($"Unknown or unavailable shipped emotion event '{name}'");
+            // Actual external interface MoodMessage 0xC3, union arm 3:
+            // 0x0067BCD2..0x0067BCEC obtains the name and clock, then calls TriggerEmotionEvent.
+            var writer=new Cozmo.Protocol.CladWriter();writer.U8(3);writer.String8(name);
+            engine.AnimationMessages.Deliver(0xC3,false,writer.ToArray());
+            if(!ReferenceEquals(engine.Robot,owner) || owner.Lifetime.Destroying || !ReferenceEquals(owner.MoodOwner,mood))
+                return CommandResult.NotReady();
+            return CommandResult.Confirmed(new {name,mood=mood.Snapshot()});
+        }));
+    }
+
     private Task<CommandResult> RequestActivity(string name,double? duration,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
