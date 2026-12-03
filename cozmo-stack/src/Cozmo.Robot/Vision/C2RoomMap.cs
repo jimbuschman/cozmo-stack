@@ -19,7 +19,20 @@ internal readonly record struct RoomPose(double XMm, double YMm, double HeadingR
     }
 }
 
-internal sealed record RoomLandmark(uint WorldObjectId, ObjectType Type, uint FactoryId, RoomPose Pose, uint Timestamp);
+// Native marker records retain the shipped identity. The optional external ID
+// and label reserve host-only detector observations without manufacturing a
+// native object ID. Confidence is a source indicator, not calibrated accuracy.
+internal readonly record struct RoomObjectKey(uint NativeId,string? ExternalId=null);
+internal sealed record RoomLandmark(uint WorldObjectId, ObjectType Type, uint FactoryId, RoomPose Pose, uint Timestamp,
+    string Source="marker",double Confidence=1,DateTimeOffset? ObservedAt=null,string? ExternalId=null,string? Label=null)
+{
+    internal RoomObjectKey Key=>new(WorldObjectId,ExternalId);
+    internal bool IsNativeMarker=>ExternalId is null&&Source=="marker"&&(CubeGeometry.IsCube(Type)||Type==ObjectType.Charger_Basic);
+    internal bool Valid=>!string.IsNullOrWhiteSpace(Source)&&double.IsFinite(Confidence)&&Confidence is >=0 and <=1&&
+        double.IsFinite(Pose.XMm)&&double.IsFinite(Pose.YMm)&&double.IsFinite(Pose.HeadingRad)&&
+        (IsNativeMarker||WorldObjectId==0&&FactoryId==0&&Type==ObjectType.UnknownObject&&
+            !string.IsNullOrWhiteSpace(ExternalId)&&ExternalId.Length<=128&&!string.IsNullOrWhiteSpace(Label)&&Label.Length<=128);
+}
 internal sealed record RoomLayer(RoomOrigin Origin, bool Anchored, RoomPose? ToCurrent, DateTimeOffset? RejoinedAt,
     RoomLandmark[] Landmarks,bool HintAnchored=false);
 
@@ -33,7 +46,8 @@ internal sealed partial class C2RoomMap
         internal Guid PersistentId { get; set; } = Guid.NewGuid();
         internal List<RememberedHazard> Hazards { get; } = new();
         internal HashSet<LookedCell> Looked { get; } = new();
-        internal Dictionary<uint, RoomLandmark> Objects { get; } = new();
+        internal Dictionary<RoomObjectKey, RoomLandmark> Objects { get; } = new();
+        internal List<RoomLandmark> CheckedMemoryCubes { get; } = new();
         internal Dictionary<string, RoomPlace> Places { get; } = new(StringComparer.OrdinalIgnoreCase);
         internal Dictionary<RoomOrigin, Join> Joins { get; } = new();
     }
@@ -47,7 +61,7 @@ internal sealed partial class C2RoomMap
     }
 
     private static bool SameAnchor(RoomLandmark old, RoomLandmark sighting, bool sameOwner) =>
-        old.Type == sighting.Type && (old.Type == ObjectType.Charger_Basic ||
+        old.IsNativeMarker && sighting.IsNativeMarker && old.Type == sighting.Type && (old.Type == ObjectType.Charger_Basic ||
         (old.FactoryId != 0 && sighting.FactoryId != 0 ? old.FactoryId == sighting.FactoryId :
             sameOwner && old.WorldObjectId == sighting.WorldObjectId));
 
@@ -62,15 +76,17 @@ internal sealed partial class C2RoomMap
         if (!double.IsFinite(position.X) || !double.IsFinite(position.Y) || !double.IsFinite(relative.AngleAroundZ)) return;
         var current = new RoomOrigin(owner.C2MapOwnerEpoch, owner.CurrentOriginId);
         var sighting = new RoomLandmark(located.ObjectId, observed.Type, located.FactoryId,
-            new(position.X, position.Y, relative.AngleAroundZ), observed.LastObservedTimestamp);
+            new(position.X, position.Y, relative.AngleAroundZ), observed.LastObservedTimestamp,ObservedAt:DateTimeOffset.UtcNow);
         List<RoomOrigin> joined = new();
+        CubeMemoryNotice? novelty=null;
         lock (_gate)
         {
             var layer = GetLayer(current);
-            if (layer.Objects.TryGetValue(located.ObjectId, out var previous) &&
+            if (layer.Objects.TryGetValue(sighting.Key, out var previous) &&
                 unchecked((int)(sighting.Timestamp - previous.Timestamp)) <= 0) return;
-            layer.Objects[located.ObjectId] = sighting;
             var connected = PathsTo(current);
+            novelty=CompareMemoryCube(owner,current,layer,sighting,connected);
+            layer.Objects[sighting.Key] = sighting;
             foreach (var (origin, other) in _layers)
             {
                 if (origin.Epoch != current.Epoch || origin==current) continue;
@@ -94,11 +110,15 @@ internal sealed partial class C2RoomMap
                     _layers[oldHint.A].Joins.Remove(oldHint.B);
                     _layers[oldHint.B].Joins.Remove(oldHint.A);
                 }
+                // A cube cannot establish the very coordinate transform used
+                // to claim that it moved. Suppress novelty from this self-join.
+                if(CubeGeometry.IsCube(sighting.Type))MarkMemoryCubeChecked(layer,sighting);
                 Link(origin, current, sighting.Pose.Apply(match.Pose.Inverse()));
                 joined.Add(origin);
                 connected = PathsTo(current);
             }
         }
+        if(novelty is not null)owner.Engine.EmitCubeMemoryNotice(novelty);
         if(joined.Count>0)owner.C2ResetDriftFromLandmark();
         foreach (var old in joined)
             owner.Engine.EmitStackLog($"{CozmoC2Settings.MapReanchorName}: rejoined {old} to {current} using {sighting.Type} {sighting.WorldObjectId}");

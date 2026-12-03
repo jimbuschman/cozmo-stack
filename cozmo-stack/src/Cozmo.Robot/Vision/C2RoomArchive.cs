@@ -15,8 +15,7 @@ internal sealed record SavedRoom(int Version, uint Serial, SavedLayer[] Layers, 
         {
             if (layer is null || layer.Id == Guid.Empty || !ids.Add(layer.Id) || layer.Landmarks is null ||
                 layer.Hazards is null || (layer.Looked is { } looked && (looked.Length > C2RoomMap.LookedCellCap || looked.Any(c=>!c.Valid))) || (layer.Places is { } places && (places.Any(p=>p is null || !p.Valid) ||
-                    places.Select(p=>p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=places.Length)) || !layer.Landmarks.All(l => l is not null && Finite(l.Pose) &&
-                (l.Type == ObjectType.Charger_Basic || CubeGeometry.IsCube(l.Type))) ||
+                    places.Select(p=>p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=places.Length)) || !layer.Landmarks.All(l => l is not null && l.Valid) || layer.Landmarks.Select(l=>l.Key).Distinct().Count()!=layer.Landmarks.Length ||
                 !layer.Hazards.All(h => h is not null && Enum.IsDefined(h.Type) && MemoryMapTypes.BlocksTheRobot(h.Type) &&
                     h.Polygon is { Length: >= 2 } && h.Polygon.All(p => double.IsFinite(p.X) && double.IsFinite(p.Y)))) return false;
         }
@@ -65,7 +64,7 @@ internal sealed partial class C2RoomMap
                 keys.Add(stored.Id,key);
                 var layer = GetLayer(key);
                 layer.PersistentId = stored.Id;
-                foreach (var item in stored.Landmarks) layer.Objects[item.WorldObjectId] = item;
+                foreach (var item in stored.Landmarks) layer.Objects[item.Key] = item;
                 layer.Places.Clear();
                 foreach (var place in stored.Places ?? []) layer.Places.Add(place.Name,place.NormalizeLegacy());
                 layer.Looked.Clear();

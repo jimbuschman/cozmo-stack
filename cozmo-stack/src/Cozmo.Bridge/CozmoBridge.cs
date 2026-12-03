@@ -46,6 +46,7 @@ public sealed partial class CozmoBridge
             if (payload is NativeErasedEnrolledFace report) RecordFaceMutation(report.Id, null);
         });
         engine.RobotObservedObject += OnObject;
+        engine.C2CubeMemoryMoved += OnCubeMemoryMoved;
         Robot.Cubes.MovementBroadcast += OnCubeMoved;
         Robot.Cubes.TapBroadcast += OnCubeTapped;
         engine.ObjectPoseUnknown += OnObjectPoseLost;
@@ -313,6 +314,23 @@ public sealed partial class CozmoBridge
         lock (eventGate) Add(type, report, report.Timestamp, eligible: locatedObjects.Add(report.ObjectId));
     }
 
+    private void OnCubeMemoryMoved(CubeMemoryNotice notice)
+    {
+        if(!Robot.Engine.Options.C2.MapReanchor||notice.Owner.Lifetime.Destroying||!ReferenceEquals(notice.Owner,Robot.Engine.Robot))return;
+        Add("cube-moved-from-memory",new
+        {
+            objectId=notice.Current.WorldObjectId,type=notice.Current.Type.ToString(),factoryId=notice.Current.FactoryId,
+            originId=notice.CurrentOrigin.Id,previousOrigin=notice.PreviousOrigin,
+            oldPose=notice.PreviousInCurrent,newPose=notice.Current.Pose,oldLocalPose=notice.Previous.Pose,
+            oldTimestamp=notice.Previous.Timestamp,newTimestamp=notice.Current.Timestamp,
+            oldObservedAt=notice.Previous.ObservedAt,newObservedAt=notice.Current.ObservedAt,
+            notice.DistanceMm,notice.HeadingChangeRad,notice.IdentityBasis,notice.HintAnchored,
+            source=notice.Current.Source,confidence=notice.Current.Confidence,
+            oldSource=notice.Previous.Source,oldConfidence=notice.Previous.Confidence,
+            assumption="host map-coordinate change; marker identity fallback is not radio identity proof"
+        },notice.Current.Timestamp);
+    }
+
     private void OnCubeMoved(CubeTimestampEvent report) => AddCubeEvent("cube-moved", report);
     private void OnCubeTapped(CubeTimestampEvent report) => AddCubeEvent("cube-tapped", report);
 
@@ -545,6 +563,7 @@ public sealed partial class CozmoBridge
         faceRenameRecipient.Dispose();
         faceEraseRecipient.Dispose();
         engine.RobotObservedObject -= OnObject;
+        engine.C2CubeMemoryMoved -= OnCubeMemoryMoved;
         Robot.Cubes.MovementBroadcast -= OnCubeMoved;
         Robot.Cubes.TapBroadcast -= OnCubeTapped;
         engine.ObjectPoseUnknown -= OnObjectPoseLost;
