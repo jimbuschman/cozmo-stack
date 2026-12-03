@@ -278,6 +278,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         string tool = name.GetString()!;
         JsonElement args = parameters.TryGetProperty("arguments", out var input) ? input : JsonSerializer.SerializeToElement(new { });
         if (args.ValueKind != JsonValueKind.Object) throw new ProtocolException(-32602, "Tool arguments must be an object.");
+        bridge.NoteMcpActivity();
         try
         {
             bool skillsDetail=false;

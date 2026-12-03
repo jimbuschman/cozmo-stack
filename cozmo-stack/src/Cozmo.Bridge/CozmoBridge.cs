@@ -72,6 +72,15 @@ public sealed partial class CozmoBridge
         }
     }
 
+    // MCP tool ingress is an app-replacement input; reads and refused
+    // well-formed calls count as interaction, passive event pushes do not.
+    internal void NoteMcpActivity()
+    {
+        if(!Robot.Engine.Options.C2.ChargerAwake||disposed)return;
+        using var owner=Robot.Engine.EnterSynchronousOwner();
+        Robot.Engine.Robot?.Idle.NoteMcpCall();
+    }
+
     /// <summary>Reads events strictly after a cursor. Zero is the initial cursor. Gap indicates older events were evicted.</summary>
     public JsonElement ReadEvents(long since = 0)
     {

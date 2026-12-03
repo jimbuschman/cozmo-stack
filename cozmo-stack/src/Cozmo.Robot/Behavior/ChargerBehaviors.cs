@@ -274,7 +274,7 @@ public sealed class ReactToOnChargerBehavior : SteppedBehavior
         StartActing(new Animation.TriggerLiftSafeAnimationAction(Context.Robot, new(AnimationTrigger.PlacedOnCharger, 1, true, 0, 60f, false)), _ => { }, Current);
         if (!Current()) return;
         Context.Robot.Engine.Rcm.Reason = RobotDisconnectReason.SleepPlacedOnCharger;
-        if (_messageOwner is { } robot) robot.Idle.Start((float)TimeTilSleepSec, (float)TimeTilDisconnectionSec);
+        if (_messageOwner is { } robot) robot.Idle.Start((float)TimeTilSleepSec, (float)TimeTilDisconnectionSec,chargerAutomatic:!TriggeredFromVoiceCommand);
         else ReportMissing("M7-019 StartIdleTimeout 0x53 has no engine robot recipient");
     }
 
