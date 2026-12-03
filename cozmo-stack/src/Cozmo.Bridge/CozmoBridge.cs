@@ -49,6 +49,7 @@ public sealed partial class CozmoBridge
         engine.C2CubeMemoryMoved += OnCubeMemoryMoved;
         Robot.Cubes.MovementBroadcast += OnCubeMoved;
         Robot.Cubes.TapBroadcast += OnCubeTapped;
+        Robot.Cubes.ConnectionStateBroadcast += OnCubeConnection;
         engine.ObjectPoseUnknown += OnObjectPoseLost;
         engine.BehaviorTransition += OnBehavior;
         engine.BehaviorRequestBlocked += OnBehaviorRequestBlocked;
@@ -152,7 +153,7 @@ public sealed partial class CozmoBridge
                 connectedFactories.Add(cube.FactoryId);
                 located.Remove(cube.ObjectId, out var observed);
                 cubes.Add(new(cube.FactoryId, (uint)cube.ActiveId, cube.ObjectId, cube.Type.ToString(), true,
-                    observed?.PoseState.ToString(), observed?.LastObservedTimestamp, observed is null ? null : Relative(observed.NativePose)));
+                    observed?.PoseState.ToString(), observed?.LastObservedTimestamp, observed is null ? null : Relative(observed.NativePose),cube.IsMoving));
             }
             foreach (var cube in Robot.Cubes.DiscoveredCubes.Where(c => !connectedFactories.Contains(c.FactoryId)))
                 cubes.Add(new(cube.FactoryId, cube.ObjectId, null, cube.Type.ToString(), false, null, null, null));
@@ -210,7 +211,7 @@ public sealed partial class CozmoBridge
 
     private sealed record KnownFace(int FaceId, string? Name, uint? LastObservedTimestamp, bool Enrolled = false, RelativePose? Relative = null);
     private sealed record KnownCube(uint? FactoryId, uint? RadioObjectId, uint? WorldObjectId, string Type, bool Connected,
-        string? PoseState, uint? LastObservedTimestamp, RelativePose? Relative);
+        string? PoseState, uint? LastObservedTimestamp, RelativePose? Relative, bool? Moving=null);
 
     /// <summary>Authored animation triggers and clip names loaded by the current robot.</summary>
     public JsonElement ListAnimations()
@@ -333,6 +334,14 @@ public sealed partial class CozmoBridge
 
     private void OnCubeMoved(CubeTimestampEvent report) => AddCubeEvent("cube-moved", report);
     private void OnCubeTapped(CubeTimestampEvent report) => AddCubeEvent("cube-tapped", report);
+    // Native E2G tag 0x0D 0x00533D10..2C is a world-ID report and has
+    // no robot timestamp. Keep the receive ordering; never infer a connection
+    // from a tap, advertisement or marker observation.
+    private void OnCubeConnection(ObjectConnectionStateMessage report)
+    {
+        if(!CozmoCubes.IsLightCube(report.ObjectType))return;
+        Add("cube-connection",new {worldObjectId=report.ObjectID,factoryId=report.FactoryID,type=report.ObjectType,connected=report.ConnectedByte!=0});
+    }
 
     private void AddCubeEvent(string type, CubeTimestampEvent report)
     {
@@ -566,6 +575,7 @@ public sealed partial class CozmoBridge
         engine.C2CubeMemoryMoved -= OnCubeMemoryMoved;
         Robot.Cubes.MovementBroadcast -= OnCubeMoved;
         Robot.Cubes.TapBroadcast -= OnCubeTapped;
+        Robot.Cubes.ConnectionStateBroadcast -= OnCubeConnection;
         engine.ObjectPoseUnknown -= OnObjectPoseLost;
         engine.BehaviorTransition -= OnBehavior;
         engine.BehaviorRequestBlocked -= OnBehaviorRequestBlocked;

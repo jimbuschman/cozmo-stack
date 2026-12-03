@@ -530,8 +530,20 @@ public sealed class CozmoCubes
     {
         uint? id = worldId is { } value ? unchecked((uint)value) : null;
         var tap = cube.LastTap!;
-        _robot.Engine.QueueAppEvent(CubeTapped, cube.SnapshotForApp(id));
-        _robot.Engine.QueueAppBroadcast(TapBroadcast, new CubeTimestampEvent(cube.SnapshotForApp(id), tap.Timestamp));
+        // The native queued value contains the original world ID and tap bytes
+        // (0x00631178..92), not a live radio connection. Host metadata must
+        // describe that very ID/slot, not a later connection using the same cube.
+        Cube snapshot;
+        lock(_gate)
+        {
+            snapshot=cube.SnapshotForApp(id);
+            snapshot.ObjectId=tap.ObjectID;
+            if(ConnectedObjectIdForActiveId is { } lookup)
+                snapshot.Connected=cube.Connected&&cube.ObjectId==tap.ObjectID&&id.HasValue&&lookup(tap.ObjectID)==id;
+            if(!snapshot.Connected)snapshot.Moving=false;
+        }
+        _robot.Engine.QueueAppEvent(CubeTapped, snapshot);
+        _robot.Engine.QueueAppBroadcast(TapBroadcast, new CubeTimestampEvent(snapshot.SnapshotForApp(id), tap.Timestamp));
         if (id is { } objectId && _robot.Engine.Robot?.HasExternalInterface == true)
         {
             var body = new CladWriter().U32(tap.Timestamp).U32(objectId)
@@ -670,12 +682,29 @@ public sealed class CozmoCubes
                     c.LastSeenUtc = DateTime.UtcNow;
                     if (s.Connected)
                     {
-                        if (_byObjectId.TryGetValue(s.ObjectID, out var held) && !ReferenceEquals(held, c)) held.Connected = false;
+                        if (_byObjectId.TryGetValue(s.ObjectID, out var held) && !ReferenceEquals(held, c))
+                        {held.Connected=false;held.Moving=false;}
                         c.ObjectId = s.ObjectID;
                         _byObjectId[s.ObjectID] = c;
+                        // Native connected ActiveObject initializes motion false
+                        // (0x004E0C84..86); duplicate same-slot connection keeps
+                        // the existing object, 0x006230A6..0x0062319E.
+                        if(_robot.VisionModeRecipient?.World.GetConnectedActiveObjectByActiveIdHelper(unchecked((int)s.ObjectID)) is {} connected)
+                        {c.Moving=connected.IsMoving;c.MovingChangedAt=connected.NativeMotionChangedAt;}
+                        if(!c.Moving)c.Accel=null;
                     }
-                    else if (_byObjectId.TryGetValue(s.ObjectID, out var held) && ReferenceEquals(held, c))
-                        _byObjectId.Remove(s.ObjectID);
+                    else
+                    {
+                        c.Moving=false;c.MovingChangedAt=0;c.Accel=null;
+                        if(_byObjectId.TryGetValue(s.ObjectID,out var removed)&&
+                            (ReferenceEquals(removed,c)|| (s.ObjectID<=MaxActiveObjectSlot&&ConnectedObjectIdForActiveId is {} lookup&&lookup(s.ObjectID) is null)))
+                        {
+                            // Native removal is slot-keyed, 0x00533CA0, even
+                            // when the raw factory differs from the old holder.
+                            if(!ReferenceEquals(removed,c)){removed.Connected=false;removed.Moving=false;removed.MovingChangedAt=0;removed.Accel=null;}
+                            _byObjectId.Remove(s.ObjectID);
+                        }
+                    }
                     if (c.Connected != s.Connected)
                     {
                         c.Connected = s.Connected;
