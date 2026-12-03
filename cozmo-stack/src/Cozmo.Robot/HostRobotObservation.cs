@@ -6,7 +6,7 @@ namespace Cozmo.Robot;
 public sealed record RobotActivityObservation(string? Activity, string? HighLevelActivity, string? Behavior, string? Reaction);
 
 internal sealed record RobotFreeplayObservation(bool Enabled, bool Active, bool PausedForCommand,
-    string? Activity, string? Behavior, float? LastResumedAtEngineSeconds);
+    string? Activity, string? Behavior, float? LastResumedAtEngineSeconds, double? ActivityTimeLeftS = null);
 
 public sealed partial class CozmoRobot
 {

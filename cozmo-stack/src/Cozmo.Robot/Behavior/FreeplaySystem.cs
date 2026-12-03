@@ -21,6 +21,70 @@ public sealed class FreeplaySystem : IManagedActivity, IHostReadinessOwner
     private readonly BehaviorContext _ctx;
     private readonly IReadOnlyDictionary<string, IBehavior> _bound;
     private bool _requestPending;
+    // C2 host policy: only ordinary shipped children with the built lifecycle are requestable.
+    // Spark unlocks, severe needs and specialized/app-game objectives remain on their own engine paths.
+    public static IReadOnlyList<string> RequestableActivityNames { get; } =
+        Array.AsReadOnly(new[] { "PutDownDispatch", "Socialize", "Singing", "PlayAlone", "Hiking", "NothingToDo" });
+    private (Activity Target, double? Duration)? _hostActivityRequest;
+    private double? _hostDuration;
+    private bool HostRequestsEnabled => _ctx.Robot.Engine.Options.C2.ActivityRequest;
+
+    internal double? ActivityTimeLeft(double nowSec)
+    {
+        if (!HostRequestsEnabled || Current is not { } active) return null;
+        double duration = _hostDuration ?? active.Strategy.ShouldEndDurationSec;
+        return duration > 0 && duration < float.MaxValue
+            ? Math.Max(0, duration - active.RunningSec(nowSec)) : null;
+    }
+
+    internal bool RequestHostActivity(string name, double? duration, double nowSec, out string reason)
+    {
+        if (!HostRequestsEnabled) { reason = "C2 activity requests are disabled"; return false; }
+        if (!OwnerCurrent() || _changingActivity || _hostActivityRequest is not null)
+        { reason = "activity owner unavailable or another request pending"; return false; }
+        if (_manager.RequestedSparkId != 0x55 || _manager.ActiveSparkId != 0x55 ||
+            _manager.CurrentReactionTrigger is not null || Inputs.RequestedSpark is not null)
+        { reason = "a native Spark or reaction is active"; return false; }
+        if (!RequestableActivityNames.Contains(name, StringComparer.Ordinal) ||
+            Freeplay.SubActivities.FirstOrDefault(a => a.Id == name && a.RequiredSparkId == 0x55) is not { } target)
+        { reason = "unknown or unsupported ordinary Freeplay activity"; return false; }
+        if (target.Strategy.Type != "Simple") { reason = "configured activity strategy is not an ordinary Simple strategy"; return false; }
+        if (ReferenceEquals(Current,target)) { reason = "activity is already selected"; return false; }
+        if (NativeNeedHasPriority(nowSec)) { reason = "native severe need activity has priority"; return false; }
+        if (duration is double seconds && (!double.IsFinite(seconds) || seconds <= 0 ||
+            seconds < target.Strategy.CanEndDurationSec || seconds > 300))
+        { reason = "duration must be positive, no more than 300 s, and at least the native minimum"; return false; }
+        // 0x005ADC8C..9E calls WantsToStart; never use debug-forced ID (which bypasses it).
+        // Evaluate native readiness without invoking the chooser twice or spending its scoring RNG.
+        if (!target.Strategy.WantsToStart(Inputs,nowSec,out reason,false)) return false;
+        if (!HasRunnableBehavior(target,out reason)) return false;
+        _hostActivityRequest = (target,duration);
+        reason = "submitted; native picker will select when safe";
+        return true;
+    }
+
+    private bool NativeNeedHasPriority(double nowSec) =>
+        Current?.Type == "NeedsExpression" || Freeplay.SubActivities.Any(a =>
+            a.Type == "NeedsExpression" && a.Strategy.WantsToStart(Inputs,nowSec,out _,false));
+
+    private bool HasRunnableBehavior(Activity target,out string reason)
+    {
+        bool runnable = false;
+        string? blocked = null;
+        foreach (var id in target.Chooser?.BehaviorIds ?? Array.Empty<string>())
+        {
+            if (!_bound.TryGetValue(id,out var behavior)) continue;
+            if (behavior is SteppedBehavior stepped)
+            {
+                var ready = stepped.EvaluateHostReadiness(_ctx,out var why);
+                if (ready.Available && ready.Runnable) { runnable = true; break; }
+                blocked ??= why;
+            }
+            else if (!NativeOwner && behavior.IsRunnable(_ctx)) { runnable = true; break; }
+        }
+        reason = runnable ? "runnable" : "no runnable configured behavior" + (blocked is null ? "" : ": " + blocked);
+        return runnable;
+    }
     private string? _desiredActivity;
     // Explicit standalone test seam; canonical Look state6 writes the retained parent directly.
     internal void SetDesiredActivityCacheForTest(string? id) => _desiredActivity = ActivityIdOrNull(id);
@@ -101,12 +165,13 @@ public sealed class FreeplaySystem : IManagedActivity, IHostReadinessOwner
     // fidelity: M15-015
     public Action<bool>? SparkPauseChanged { get; set; }
 
-    internal void ParentDeselected(double nowSec) => EndActivity(nowSec);
+    internal void ParentDeselected(double nowSec) { _hostActivityRequest = null; EndActivity(nowSec); }
 
     /// <summary>The robot was put back on its treads: the activity is kicked out and re-picked from what is around.</summary>
     // fidelity: M15-060
     public void OnRobotPutDown(double nowSec)
     {
+        _hostActivityRequest = null;
         if (_changingActivity || Current is not { } activity || activity.Id is "NeedsSevereLowEnergy" or "NeedsSevereLowRepair" ||
             activity.Id == ActivityIdOrNull(ForcedActivity) || activity.RequiredSparkId != 0x55) return;
         _changingActivity = true;
@@ -244,7 +309,7 @@ public sealed class FreeplaySystem : IManagedActivity, IHostReadinessOwner
                ReferenceEquals(Current,activity) && activity.SparkedOwner is {} spark && spark.IsOwnedBy(robot) &&
                activity.Strategy.NativeSparkEndKnownFalse(robot,nowSec))return true;
             if(!TryPending(out bool pending))return false;
-            if(!pending)end=activity.Strategy.WantsToEnd(Inputs,activity.RunningSec(nowSec),out _,nowSec);
+            if(!pending)end=activity.Strategy.WantsToEnd(Inputs,activity.RunningSec(nowSec),out _,nowSec,HostRequestsEnabled ? _hostDuration : null);
             return true;
         }
         bool pick = Current is null;
@@ -257,6 +322,19 @@ public sealed class FreeplaySystem : IManagedActivity, IHostReadinessOwner
             {
                 if(!TryShouldEnd(existing,out pick))return current;
             }
+        }
+        var hostRequest = HostRequestsEnabled ? _hostActivityRequest : null;
+        if (hostRequest is not null)
+        {
+            _hostActivityRequest = null;
+            // Native putdown/forced picks, severe needs and Spark requests take precedence.
+            if (ForcedActivity is not null || _desiredActivity is not null || _manager.RequestedSparkId != 0x55 ||
+                NativeNeedHasPriority(nowSec))
+            { Log?.Invoke($"{CozmoC2Settings.ActivityRequestName}: request superseded by native activity input"); hostRequest=null; }
+            else if (!hostRequest.Value.Target.Strategy.WantsToStart(Inputs,nowSec,out var why) ||
+                !HasRunnableBehavior(hostRequest.Value.Target,out why))
+            { Log?.Invoke($"{CozmoC2Settings.ActivityRequestName}: request not admitted: {why}"); hostRequest=null; }
+            else pick=true;
         }
         _requestPending = false;
         bool initialPick = pick;
@@ -303,7 +381,9 @@ public sealed class FreeplaySystem : IManagedActivity, IHostReadinessOwner
             bool hasBucket = Freeplay.SubActivities.Any(a => a.Type != "Missing" && a.RequiredSparkId == requested);
             string pickReason;
             Activity? picked;
-            if (hasBucket) picked = PickNewActivityForId(nowSec, requested, out pickReason, barred);
+            if (hostRequest is { } host && hasBucket && requested == 0x55)
+            { picked = host.Target; pickReason = CozmoC2Settings.ActivityRequestName; }
+            else if (hasBucket) picked = PickNewActivityForId(nowSec, requested, out pickReason, barred);
             else { picked = Current; pickReason = "no activities for requested spark"; Log?.Invoke("ActivityFreeplay.PickNewActivityForSpark: " + pickReason); }
             if (picked is { Type: "Sparked", SparkedOwner: not { CanExecute: true } } && !ReferenceEquals(picked, Current))
             {
@@ -323,6 +403,7 @@ public sealed class FreeplaySystem : IManagedActivity, IHostReadinessOwner
                     {
                         Freeplay.SetActivityIdFromSubActivity(picked.Id);
                         if(!OwnerCurrent() || !ReferenceEquals(Current,picked))return current;
+                        _hostDuration = hostRequest is { } request && ReferenceEquals(request.Target,picked) ? request.Duration : null;
                         picked.OnSelected(nowSec, ReportActivityMissing);
                         if(!OwnerCurrent() || !ReferenceEquals(Current,picked))return current;
                         _ctx.LastActivitySwitchSec = nowSec;
@@ -466,6 +547,7 @@ public sealed class FreeplaySystem : IManagedActivity, IHostReadinessOwner
         // this stack reported the activity's id when the activity ended, which the engine never does.
         Log?.Invoke($"robot.freeplay_goal_ended {ending.Id}: ran {(int)ranSec} s");
         Current = null;
+        _hostDuration = null;
         // The engine only touches the Spark pause flag (flag 1) after a pick (row 20), never here.
     }
 
@@ -516,7 +598,7 @@ public sealed class FreeplaySystem : IManagedActivity, IHostReadinessOwner
             if (a == barred) { notes.Add($"{a.Id}: may not be repicked"); continue; }
             if (ReferenceEquals(a, Current))
             {
-                if (!a.Strategy.WantsToEnd(Inputs, a.RunningSec(nowSec), out _, nowSec)) { reason = "current activity continues"; return a; }
+                if (!a.Strategy.WantsToEnd(Inputs, a.RunningSec(nowSec), out _, nowSec, HostRequestsEnabled ? _hostDuration : null)) { reason = "current activity continues"; return a; }
                 continue;
             }
             if (!a.Strategy.WantsToStart(Inputs, nowSec, out var why)) { notes.Add($"{a.Id}: {why}"); continue; }

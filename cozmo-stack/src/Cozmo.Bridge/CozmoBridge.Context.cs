@@ -115,7 +115,7 @@ public sealed partial class CozmoBridge
                 // A prose snapshot is not an event page; do not advance over
                 // unseen event evidence. The detailed reply keeps normal paging.
                 return JsonSerializer.SerializeToElement(new {success=true,reason="rendered from available recorded observations",
-                    narration,timestampUtc=now,sessionId=outcomeSession,cursor=since,asOfCursor=lastCursor,first.Gap},Json);
+                    narration,timestampUtc=now,sessionId=outcomeSession,cursor=since,asOfCursor=lastCursor,first.Gap,freeplay=state.GetProperty("freeplay")},Json);
             }
             int eventCount=CaptureEventPage(since,int.MaxValue,null,null,significantOnly:true, suppress: suppress).Events.Count;
             int eventLimit = Math.Min(32,limit);
@@ -132,7 +132,7 @@ public sealed partial class CozmoBridge
                     truncated = trimmed || page.Cursor < lastCursor || sightings.Count > recent.Length || actionCount > actions.Length || placeCount > places.Length || customCount > customObjects.Length,
                     limit, omitted=new { outstanding=actionCount-actions.Length,sightings=sightings.Count-recent.Length,events=eventCount-page.Events.Count,places=placeCount-places.Length,customObjects=customCount-customObjects.Length },
                     hasMoreEvents = page.Cursor < lastCursor, originId = origin,
-                    current = new { timestampUtc = now, activity = state.GetProperty("activity"), behavior = state.GetProperty("behavior"),
+                    current = new { timestampUtc = now, activity = state.GetProperty("activity"), behavior = state.GetProperty("behavior"), freeplay = state.GetProperty("freeplay"),
                         reaction = state.GetProperty("reaction"), needs = state.GetProperty("needs"), connection = state.GetProperty("connection"), camera = state.GetProperty("camera"),
                         isCarrying = state.GetProperty("isCarrying"), carriedObjectId = state.GetProperty("carriedObjectId"), carryGuard = state.GetProperty("carryGuard") },
                     outstanding = actions, sightings = recent, events = grouped, places, customObjects,

@@ -12,6 +12,8 @@ public sealed record CozmoC2Settings
     public const string ChargerDockName = "C2:charger-dock";
     public const string ChargerAwakeName = "C2:charger-awake";
     public bool ChargerAwake { get; init; }
+    public const string ActivityRequestName = "C2:activity-request";
+    public bool ActivityRequest { get; init; }
     public bool CliffHoldStill { get; init; }
     public const string CliffTipoverName = "C2:cliff-tipover";
     public bool CliffTipover { get; init; }
@@ -54,7 +56,7 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CrossObstacle = true, ChargerAwake = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true };
     public IReadOnlyList<string> ActiveExtensions
     {
         get
@@ -65,6 +67,7 @@ public sealed record CozmoC2Settings
             if (ChargerMemory) active.Add(ChargerMemoryName);
             if (ChargerDock) active.Add(ChargerDockName);
             if (ChargerAwake) active.Add(ChargerAwakeName);
+            if (ActivityRequest) active.Add(ActivityRequestName);
             if (ChargerDriveOff) active.Add(ChargerDriveOffName);
             if (SlopePutdown) active.Add(SlopePutdownName);
             if (PersonFollow) active.Add(PersonFollowName);

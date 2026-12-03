@@ -495,12 +495,20 @@ internal sealed class NativeBehaviorRuntime : IDisposable
             new SparkManagerMessage(0, name == "Count" ? 0x55 : spark!.RequiredSparkId));
         return IsCurrentAiCommandOwner();
     }
+    internal bool RequestHostActivity(string name, double? duration, out string reason)
+    {
+        if (!IsCurrentAiCommandOwner() || _highLevel != 1 || _aiCommands != 0 || _observer is null)
+        { reason = "Freeplay is not active or command owns robot"; return false; }
+        return _observer.RequestHostActivity(name,duration,_facade.Engine.Timer.SecondsF,out reason);
+    }
+
     internal RobotFreeplayObservation ObserveHostFreeplay()
     {
         bool active = _highLevel == 1;
         bool pausedForCommand = _highLevel == 2 && _aiCommands != 0 && _resumeFreeplayAfterAi;
         return new(active || pausedForCommand, active, pausedForCommand,
-            active ? _observer?.Current?.Id : null, active ? _manager.Current?.Id : null, _lastAiResumeSeconds);
+            active ? _observer?.Current?.Id : null, active ? _manager.Current?.Id : null, _lastAiResumeSeconds,
+            active ? _observer?.ActivityTimeLeft(_facade.Engine.Timer.SecondsF) : null);
     }
 
     private sealed class AiCommandLease(NativeBehaviorRuntime runtime) : IDisposable

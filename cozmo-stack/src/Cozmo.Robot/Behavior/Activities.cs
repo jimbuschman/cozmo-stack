@@ -1126,7 +1126,10 @@ public sealed class ActivityStrategy : IDisposable
         return (float)nowSec < ended+cooldown;
     }
 
-    public bool WantsToStart(FreeplayInputs inputs, double nowSec, out string reason)
+    public bool WantsToStart(FreeplayInputs inputs, double nowSec, out string reason) => WantsToStart(inputs,nowSec,out reason,true);
+
+    // C2 preflight for ordinary Simple strategies only: do not consume the native cooldown draw before the real pick.
+    internal bool WantsToStart(FreeplayInputs inputs, double nowSec, out string reason, bool randomizeCooldown)
     {
         // fidelity: M15-007
         // The engine asks the feature gate first (0x005B52A8), before it looks at the cooldown.
@@ -1137,7 +1140,7 @@ public sealed class ActivityStrategy : IDisposable
         }
         if (InCooldown(nowSec)) { reason = $"in cooldown ({EffectiveCooldownSec:F0} s)"; return false; }
         float ended=(float)(LastEndedSec??0);
-        if((float)EffectiveCooldownSec>Epsilon && (ended>Epsilon || StartInCooldown))RandomizeCooldown();
+        if(randomizeCooldown && (float)EffectiveCooldownSec>Epsilon && (ended>Epsilon || StartInCooldown))RandomizeCooldown();
         if (StartMoodScorer.Count > 0)
         {
             double score = inputs.Mood is { } mood ? StartMoodScorer.Sum(s => s.Graph.EvaluateY(mood[s.Emotion])) : 0;
@@ -1194,13 +1197,13 @@ public sealed class ActivityStrategy : IDisposable
     /// does (0x005B548C..0x005B54BC); in between, the subclass's <c>WantsToEndInternal</c> decides
     /// (the vtable +0x0C tail call at 0x005B54C0).
     /// </summary>
-    public bool WantsToEnd(FreeplayInputs inputs, double runningSec, out string reason, double? absoluteNow=null)
+    public bool WantsToEnd(FreeplayInputs inputs, double runningSec, out string reason, double? absoluteNow=null, double? c2ShouldEndDurationSec=null)
     {
         if (WantsToEndForTest is { } supplied) { reason="supplied test predicate"; return supplied(); }
         float selected=(float)(LastStartedSec??0), now=absoluteNow is {} t?(float)t:(float)((float)runningSec+selected);
-        float can=(float)CanEndDurationSec, should=(float)ShouldEndDurationSec;
+        float can=(float)CanEndDurationSec, should=(float)(c2ShouldEndDurationSec??ShouldEndDurationSec);
         if(can>Epsilon && (can+selected)-Epsilon>now){reason="minimum duration";return false;}
-        if(should>Epsilon && (should+selected)+Epsilon<now){reason=$"ran {runningSec:F0} s, should end after {ShouldEndDurationSec:F0}";return true;}
+        if(should>Epsilon && (should+selected)+Epsilon<now){reason=$"ran {runningSec:F0} s, should end after {should:F0}";return true;}
         switch (Type)
         {
             case "Needs":
