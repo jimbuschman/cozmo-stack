@@ -33,11 +33,11 @@ internal sealed partial class C2RoomMap
         lock(_gate)
         {
             var current=new RoomOrigin(owner.C2MapOwnerEpoch,owner.CurrentOriginId);
-            if(!_layers.TryGetValue(source,out var archived)||!archived.Objects.TryGetValue(oldId,out old!))
+            if(!_layers.TryGetValue(source,out var archived)||!archived.Objects.TryGetValue(new(oldId),out old!))
             {failure="Archived landmark not found";return false;}
-            if(!_layers.TryGetValue(current,out var local)||!local.Objects.TryGetValue(currentId,out live!))
+            if(!_layers.TryGetValue(current,out var local)||!local.Objects.TryGetValue(new(currentId),out live!))
             {failure="Current accepted landmark not found";return false;}
-            if(old.Type!=live.Type || old.FactoryId!=0&&live.FactoryId!=0&&old.FactoryId!=live.FactoryId)
+            if(!old.IsNativeMarker||!live.IsNativeMarker||old.Type!=live.Type || old.FactoryId!=0&&live.FactoryId!=0&&old.FactoryId!=live.FactoryId)
             {failure="Landmark type or known factory ID disagrees";return false;}
             if(owner.StoredState is not { } state||unchecked(state.Timestamp-live.Timestamp)>2000)
             {failure="Current landmark is not freshly observed (2 s)";return false;}

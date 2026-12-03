@@ -233,7 +233,7 @@ public sealed partial class CozmoBridge
             bool isCharger = item.Type == ObjectType.Charger_Basic;
             double half = Math.Max(3, (isCharger ? 40 : 22) / mmPerPixel), x = PX(item.Pose.XMm), y = PY(item.Pose.YMm);
             canvas.Outline([(x - half, y - half), (x + half, y - half), (x + half, y + half), (x - half, y + half)],
-                isCharger ? C2ChargerColor : C2CubeColor, C2FadedAlpha, canvas.Width, left, top, right, bottom, width: 2);
+                isCharger ? C2ChargerColor : item.ExternalId is not null?0xD49EFF:C2CubeColor, C2FadedAlpha, canvas.Width, left, top, right, bottom, width: 2);
         }
         if (layer.Charger is { } estimate)
         {

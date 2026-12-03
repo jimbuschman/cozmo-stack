@@ -14,7 +14,10 @@ public sealed partial class CozmoBridge
         uint? LocalizedToObjectId, uint PoseFrameId, uint? RobotTimestamp, double? AgeMs);
     internal sealed record MapReply(JsonElement Metadata, byte[]? Png);
     private sealed record MapObject(uint WorldObjectId, string Type, double XMm, double YMm, bool Charger, ChargerEstimate? ChargerEstimate,
-        C2ChargerEstimate? FusedCharger = null, bool MemoryOnly = false,string? Label=null,double? WidthMm=null,double? DepthMm=null);
+        C2ChargerEstimate? FusedCharger = null, bool MemoryOnly = false,string? Label=null,double? WidthMm=null,double? DepthMm=null,
+        [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Source=null,
+        [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? Confidence=null,
+        [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ExternalId=null);
 
     // Caller holds the engine owner and world pose gates. Use the same current pose
     // supplier as Robot::GetRobotState 0x005180E2..0x00518160, including world yaw.
@@ -165,7 +168,9 @@ public sealed partial class CozmoBridge
                     var point = fused is not null ? new Vec3(fused.XMm,fused.YMm,0) : relative.Translation;
                     if (Math.Abs(point.X - pose.XMm) <= radiusMm && Math.Abs(point.Y - pose.YMm) <= radiusMm)
                         objects.Add(new(item.ObjectId, item.Type.ToString(), point.X, point.Y, isCharger,
-                            isCharger ? ReadChargerEstimate(item, relative, Robot.Engine.Robot!) : null,fused,Label:item.CustomDefinition?.Label,WidthMm:item.CustomDefinition?.WidthMm,DepthMm:item.CustomDefinition?.DepthMm));
+                            isCharger ? ReadChargerEstimate(item, relative, Robot.Engine.Robot!) : null,fused,Label:item.CustomDefinition?.Label,WidthMm:item.CustomDefinition?.WidthMm,DepthMm:item.CustomDefinition?.DepthMm,
+                            Source:Robot.Engine.Options.C2.MapReanchor||item.CustomDefinition is not null?item.CustomDefinition?.Source??"marker":null,
+                            Confidence:Robot.Engine.Options.C2.MapReanchor||item.CustomDefinition is not null?item.CustomDefinition?.Confidence??1:null));
                 }
             }
             if (c2Image && Robot.Engine.Robot!.TryGetNativeOriginOwner(pose.OriginId, out var faceOrigin) && faceOrigin is not null)
@@ -192,23 +197,24 @@ public sealed partial class CozmoBridge
             if (chargerMemory is { Anchored:true } remembered && !objects.Any(o=>o.Charger) &&
                 Math.Abs(remembered.XMm-pose.XMm)<=radiusMm && Math.Abs(remembered.YMm-pose.YMm)<=radiusMm)
                 objects.Add(new(remembered.WorldObjectId,ObjectType.Charger_Basic.ToString(),remembered.XMm,remembered.YMm,
-                    true,null,remembered,MemoryOnly:true));
+                    true,null,remembered,MemoryOnly:true,Source:"marker",Confidence:1));
             if(Robot.Engine.Options.C2.CustomObjects)
                 foreach(var seen in Robot.Engine.Robot!.C2CustomSightings)
                     if(seen.OriginId==pose.OriginId&&!objects.Any(o=>o.WorldObjectId==seen.ObjectId)&&
                         Math.Abs(seen.Pose.XMm-pose.XMm)<=radiusMm&&Math.Abs(seen.Pose.YMm-pose.YMm)<=radiusMm)
                         objects.Add(new(seen.ObjectId,seen.Definition.Type.ToString(),seen.Pose.XMm,seen.Pose.YMm,false,null,
-                            MemoryOnly:true,Label:seen.Definition.Label,WidthMm:seen.Definition.WidthMm,DepthMm:seen.Definition.DepthMm));
+                            MemoryOnly:true,Label:seen.Definition.Label,WidthMm:seen.Definition.WidthMm,DepthMm:seen.Definition.DepthMm,Source:seen.Definition.Source,Confidence:seen.Definition.Confidence));
             if (roomMaps is not null)
             {
                 foreach (var layer in roomMaps.Where(layer => layer.Anchored).OrderByDescending(layer => layer.Origin.Id == pose.OriginId))
                 foreach (var item in layer.Landmarks)
                 {
                     bool charger = item.Type == ObjectType.Charger_Basic;
-                    if (objects.Any(o => charger ? o.Charger : o.WorldObjectId == item.WorldObjectId && o.Type == item.Type.ToString())) continue;
+                    if (objects.Any(o => item.ExternalId is not null ? o.ExternalId==item.ExternalId :
+                        charger ? o.Charger : o.ExternalId is null&&o.WorldObjectId == item.WorldObjectId && o.Type == item.Type.ToString())) continue;
                     var point = layer.ToCurrent!.Value.Apply(item.Pose);
                     if (Math.Abs(point.XMm - pose.XMm) <= radiusMm && Math.Abs(point.YMm - pose.YMm) <= radiusMm)
-                        objects.Add(new(item.WorldObjectId, item.Type.ToString(), point.XMm, point.YMm, charger, null, MemoryOnly:true));
+                        objects.Add(new(item.WorldObjectId, item.Type.ToString(), point.XMm, point.YMm, charger, null, MemoryOnly:true,Label:item.Label,Source:item.Source,Confidence:item.Confidence,ExternalId:item.ExternalId));
                 }
             }
         }
