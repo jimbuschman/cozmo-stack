@@ -299,6 +299,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
             }
             JsonElement result;
             bool compact = false;
+            BridgeCameraImage[] exploreImages=[];
             switch (tool)
             {
                 case "set-verbosity":
@@ -543,7 +544,12 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                     }
                     compact = !normalVerbosity && !detailRequested && tool != "ground-distance" &&
                         !(args.TryGetProperty("duringDetail", out var duringMode) && duringMode.ValueKind == JsonValueKind.String && duringMode.GetString() == "full");
-                    result = await bridge.ExecuteAsync(tool, args, receipt, token).ConfigureAwait(false);
+                    if(tool=="explore")
+                    {
+                        var exploration=await bridge.ExecuteExploreWithImages(args,receipt,token).ConfigureAwait(false);
+                        result=exploration.Result;exploreImages=exploration.Images;
+                    }
+                    else result = await bridge.ExecuteAsync(tool, args, receipt, token).ConfigureAwait(false);
                     if (result.TryGetProperty("error", out var error) && error.GetProperty("code").GetString() == "unknown-command")
                         throw new ProtocolException(-32602, $"Unknown tool '{tool}'.");
                     break;
@@ -587,7 +593,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                     return new {content=new[]{new {type="text",text=summary}},structuredContent=result,isError=failed};
                 }
             }
-            return ToolResult(result, failed);
+            return exploreImages.Length==0?ToolResult(result,failed):ToolResultWithImages(result,failed,exploreImages);
         }
         catch (ArgumentException error) { return ToolResult(JsonSerializer.SerializeToElement(new { error = error.Message }), true); }
         catch (InvalidOperationException error)
@@ -643,7 +649,9 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         if (arguments.EnumerateObject().Any()) throw new ArgumentException("This tool takes no arguments.");
     }
 
-    private static object ToolResult(JsonElement result, bool error)
+    private static object ToolResult(JsonElement result,bool error)=>ToolResultWithImages(result,error,null);
+
+    private static object ToolResultWithImages(JsonElement result,bool error,BridgeCameraImage[]? images)
     {
         if (error && !result.TryGetProperty("why", out _))
         {
@@ -657,12 +665,9 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
             };
             result = JsonSerializer.SerializeToElement(enriched, Json);
         }
-        return new
-        {
-            content = new[] { new { type = "text", text = CozmoBridge.ToolResultText(result) } },
-            structuredContent = result,
-            isError = error,
-        };
+        var content=new List<object>{new {type="text",text=CozmoBridge.ToolResultText(result)}};
+        if(images is not null)content.AddRange(images.Select(i=>(object)new{type="image",mimeType="image/png",data=Convert.ToBase64String(i.Png)}));
+        return new {content,structuredContent=result,isError=error};
     }
 
     private async Task Reply(TextWriter output, JsonElement? id, object? result, int? code, string? message, CancellationToken token)

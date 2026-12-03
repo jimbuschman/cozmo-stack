@@ -24,8 +24,9 @@ public sealed class SparksLookInPlaceNativeTests
             ResourcesPath=PickupPyramidNativeExecutionTests.Resources(), BlockPoolPath="",
             C2=CozmoC2Settings.McpDefaults with { MapExplore=enabled } });
         using var bridge = new CozmoBridge(f.Rig.Robot);
-        var result = await BridgeCommandTests.Invoke(bridge, "explore", """{"maxSeconds":1}""")
-            .WaitAsync(TimeSpan.FromSeconds(4));
+        var pending=BridgeCommandTests.Invoke(bridge,"explore","""{"maxSeconds":1}""");
+        for(int i=0;i<400&&!pending.IsCompleted;i++){f.Motors();await Task.Delay(5);}
+        var result=await pending.WaitAsync(TimeSpan.FromSeconds(4));
         if (enabled)
             Assert.Equal("time limit reached", result.GetProperty("report").GetProperty("reason").GetString());
         else
@@ -72,23 +73,20 @@ public sealed class SparksLookInPlaceNativeTests
         Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected));
         Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.RobotPickedUp));
         var scan = Assert.IsType<NativeSparksLookInPlace>(f.Runtime.Bound["Hiking_LookInPlace360"]);
-        for (int i=0; i<500 && !task.IsCompleted; i++)
-        {
-            f.Motors();
-            if (scan.SearchIterations != 0) break;
-            // Supply terminal child completions to exercise the real scan state transitions.
-            if (scan.OwnedRunner is { } child)
-            {
-                child.State = 0x03000018;
-                f.Robot.ActionList.Update();
-            }
-        }
-        Assert.True(scan.SearchIterations > 0);
         bool Driving()
         {
             lock (f.Rig.Log) return f.Rig.Log.Any(line => line.Contains("C2:map-explore: driving leg 1"));
         }
-        for (int i=0; i<100 && !Driving() && !task.IsCompleted; i++) await Task.Delay(10);
+        // The C2 replacement now uses real queued native low-head and turn
+        // actions; the face-search behavior itself must remain unused.
+        uint image=900;
+        for (int i=0; i<500 && !Driving() && !task.IsCompleted; i++)
+        {
+            f.Motors();f.Image(image++);await Task.Delay(5);
+        }
+        Assert.Equal(0u,scan.SearchIterations);
+        Assert.InRange(Math.Abs(f.Head),0,.035);
+        Assert.Contains(f.Rig.SentSince(0).OfType<SetBodyAngle>(),m=>Math.Abs(m.AngleRad)>.1);
         Assert.True(Driving());
         Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.FacePositionUpdated));
         Assert.DoesNotContain(manager.GetReactionLocks(),l=>l.Id==scope.Id);
@@ -117,11 +115,6 @@ public sealed class SparksLookInPlaceNativeTests
             for (int i = 0; i < 1000; i++)
             {
                 f.Motors();
-                if (scan.OwnedRunner is { } nextChild)
-                {
-                    nextChild.State = 0x03000018;
-                    f.Robot.ActionList.Update();
-                }
                 lock (f.Rig.Log)
                     if (f.Rig.Log.Count(line => line.Contains("C2:map-explore: driving leg")) >= 2) break;
                 await Task.Delay(1);

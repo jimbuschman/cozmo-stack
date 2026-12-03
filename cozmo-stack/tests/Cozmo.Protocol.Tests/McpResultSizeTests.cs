@@ -165,6 +165,9 @@ public sealed class McpResultSizeTests(ITestOutputHelper output)
         }
         f.Rig.Engine.DrainAppDelivery();
         cancel.Cancel();
+        // Low-head scanning now owns queued native head/turn actions;
+        // the offline fixture must pump their terminal cancellation.
+        for(int i=0;i<50&&!pending.IsCompleted;i++){f.Rig.Tick();await Task.Delay(5);}
         var result=await pending.WaitAsync(TimeSpan.FromSeconds(3));
         var report=result.GetProperty("report");
         Assert.Equal(2,report.GetProperty("newHazards").GetArrayLength());

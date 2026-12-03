@@ -11,6 +11,30 @@ namespace Cozmo.Bridge;
 public sealed partial class CozmoBridge
 {
     private int exploring;
+    internal const double ExploreScanShare=.25;
+    internal const int ExploreImageLimit=4;
+    private const int ExploreScanViewMs=250,ExploreLegViewMs=750;
+    private sealed record ExploreImage(BridgeCameraImage Image,ReturnedImagePose Pose,int Leg);
+    private sealed class ExploreDelivery { internal ExploreImage[] Images=[]; }
+    private readonly AsyncLocal<ExploreDelivery?> exploreDelivery=new();
+    internal sealed record ExploreReply(JsonElement Result,BridgeCameraImage[] Images);
+
+    internal async Task<ExploreReply> ExecuteExploreWithImages(JsonElement args,ReplyReceipt receipt,CancellationToken token)
+    {
+        var delivery=new ExploreDelivery();var prior=exploreDelivery.Value;exploreDelivery.Value=delivery;
+        try
+        {
+            var reply=await ExecuteAsync("explore",args,receipt,token).ConfigureAwait(false);
+            // A closed intent can return before native cleanup. Never deliver
+            // an image from that retired/unreported response.
+            if(!reply.TryGetProperty("report",out var report)||report.ValueKind!=JsonValueKind.Object||
+                !report.TryGetProperty("imageIds",out var ids))return new(reply,[]);
+            var selected=delivery.Images.Where(i=>ids.EnumerateArray().Any(id=>id.GetUInt32()==i.Image.Metadata.GetProperty("imageId").GetUInt32())).ToArray();
+            foreach(var image in selected)RecordLookedImage(image.Pose);
+            return new(reply,selected.Select(i=>i.Image).ToArray());
+        }
+        finally { exploreDelivery.Value=prior; }
+    }
 
     // Our C2 policy chooses 90 mm legs. Prefer an unknown endpoint, then a
     // clear endpoint not yet visited. Native collision rays 0x0068176E include
@@ -67,19 +91,24 @@ public sealed partial class CozmoBridge
         if (owner?.NativeBehaviorRuntime is not { IsRetired: false } runtime || !engine.IsReadyDelivered)
             return CommandResult.NotReady();
         if (!engine.Options.C2.ObstacleMemory) return Refuse("remembered hazard overlay is disabled");
-        if (!runtime.Bound.TryGetValue("Hiking_LookInPlace360", out var behavior) ||
-            behavior is not NativeSparksLookInPlace scan) return Refuse("native look-around unavailable");
         var initialHazards = engine.RoomMap.Hazards(owner);
         var chargers = new ConcurrentDictionary<uint, byte>();
         var cubes = new ConcurrentDictionary<uint, byte>();
         var faces = new ConcurrentDictionary<int, byte>();
         var visited = new List<Vec2>();
         var blockedLegs = new List<object>();
+        var images=new List<ExploreImage>();var delivery=exploreDelivery.Value;
+        var scanBudget=TimeSpan.FromSeconds(maxSeconds*ExploreScanShare);
+        TimeSpan scanSpent=TimeSpan.Zero,scanCleanup=TimeSpan.Zero;
+        int scans=0,scanSteps=0,imagesSkipped=0;
+        bool scanBudgetReached=false,needScan=true;
+        IDisposable? activity=null;
         UnexpectedMovementReport? movement = null;
         void Unexpected(UnexpectedMovementReport report) => Volatile.Write(ref movement, report);
         int legs = 0;
         uint origin = owner.CurrentOriginId;
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(maxSeconds));
+        uint? hintAtStart=owner.C2HintTimestamp;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(maxSeconds),timeProvider);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
         string? interruption = null;
         void Halt(string reason)
@@ -87,6 +116,7 @@ public sealed partial class CozmoBridge
             if (Interlocked.CompareExchange(ref interruption, reason, null) == null) stop.Cancel();
         }
         void Cliff(CliffReport report) { if (report.Sensors != CliffSensors.None) Halt("cliff detected"); }
+        void Stopped()=>Halt("cliff stop (RobotStopped)");
         void Treads(OffTreadsState from, OffTreadsState to) { if (to != OffTreadsState.OnTreads) Halt("picked up or off treads"); }
         void ObjectSeen(RobotObservedObjectReport observation)
         {
@@ -97,57 +127,152 @@ public sealed partial class CozmoBridge
         string? Block()
         {
             if (!ReferenceEquals(engine.Robot, owner) || owner.Lifetime.Destroying || runtime.IsRetired ||
-                owner.CurrentOriginId != origin) return "robot or map origin changed";
+                owner.CurrentOriginId != origin||owner.C2HintTimestamp!=hintAtStart) return "robot or map origin changed";
             if (Robot.Sensors.OffTreadsState != OffTreadsState.OnTreads) return "picked up or off treads";
             if (Robot.Sensors.CliffDetectedByEvent || Robot.Sensors.CliffDetectedNow) return "cliff detected";
             if (!Robot.Sensors.CliffSensorEnabled || owner.BehaviorManagerOwner?.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected) != true)
                 return "cliff protection is disabled";
+            if(owner.BehaviorManagerOwner?.IsReactionTriggerEnabled(ReactionTrigger.RobotPickedUp)!=true)return "pickup protection is disabled";
             if (Robot.Sensors.OnChargerPlatform || Robot.Sensors.OnChargerContacts) return "on charger";
             return null;
         }
-        async Task<string?> ScanWithFaceLock(uint iterations)
+        async Task<string?> ScanWithFaceLock()
         {
-            // C2 only: the shipped reactionTrigger_behavior_map.json binds
-            // FacePositionUpdated to AcknowledgeFace (face event reader
-            // 0x0060CB84..0x0060CE20). Hold the native named lock through just
-            // the scan request and its cleanup, not a leg. The manager's
-            // 0x005A27F6 / 0x005A3A52 lock/release leave other triggers intact.
+            var remaining=scanBudget-scanSpent;
+            if(remaining<=TimeSpan.Zero){scanBudgetReached=true;return null;}
+            var started=timeProvider.GetTimestamp();
+            using var window=new CancellationTokenSource(remaining,timeProvider);
+            using var scanStop=CancellationTokenSource.CreateLinkedTokenSource(stop.Token,window.Token);
+            // C2-MAP-EXPLORE-3: retain the sole face-ack reaction lock only
+            // over scan motion. Manager 0x005A27F6/0x005A3A52.
             var manager=owner.BehaviorManagerOwner;
             if(manager is null)return "native reaction manager unavailable";
             string id=CozmoC2Settings.MapExploreName+":scan:"+Guid.NewGuid().ToString("N");
             bool acquired=false;
-            bool Current() => ReferenceEquals(engine.Robot,owner) && !owner.Lifetime.Destroying &&
-                !runtime.IsRetired && ReferenceEquals(owner.BehaviorManagerOwner,manager);
+            bool Current()=>ReferenceEquals(engine.Robot,owner)&&!owner.Lifetime.Destroying&&!runtime.IsRetired&&
+                ReferenceEquals(owner.BehaviorManagerOwner,manager);
+            string? Check(CommandResult? result=null)
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                if(Block() is {} blocked)return blocked;
+                if(window.IsCancellationRequested)return null;
+                return result is null||result is {Admitted:true,EngineResult:0,OwnerRetired:false}?null:result.Detail??"native scan action failed";
+            }
             try
             {
-                Task<string?> pending;
+                Task<CommandResult> head;
                 using(engine.EnterSynchronousOwner())
                 {
                     if(!Current())return "scan owner retired";
-                    stop.Token.ThrowIfCancellationRequested();
-                    var mask=new bool[BehaviorManager.TriggerCount];
-                    mask[(int)ReactionTrigger.FacePositionUpdated]=true;
-                    acquired=true;
-                    manager.DisableReactionsWithLock(id,mask,stopCurrent:false);
-                    Log("scan FacePositionUpdated lock held; safety reactions unchanged");
+                    scanStop.Token.ThrowIfCancellationRequested();
+                    var mask=new bool[BehaviorManager.TriggerCount];mask[(int)ReactionTrigger.FacePositionUpdated]=true;
+                    acquired=true;manager.DisableReactionsWithLock(id,mask,stopCurrent:false);
+                    Log("low-head scan FacePositionUpdated lock held; safety reactions unchanged");
                     if(!Current())return "scan owner retired while acquiring face lock";
-                    pending=runtime.ScanForC2Goal("Hiking_LookInPlace360",()=>scan.SearchIterations!=iterations,stop.Token);
+                    // Native charger-align child uses zero head (0x0054E1C4..0x0054E270);
+                    // same low-head search as C2-GO-HOME-2; no face-search animation.
+                    scans++;head=FromAction(Robot.Motion.QueueAiHeadAngleAsync(0,scanStop.Token));
                 }
-                return await pending.ConfigureAwait(false);
+                var lowered=await head.ConfigureAwait(false);
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(Check(lowered) is {} failure)return failure;
+                    if(window.IsCancellationRequested)return null;
+                }
+                for(int step=0;step<8;step++)
+                {
+                    Task<CommandResult> turn;
+                    using(engine.EnterSynchronousOwner())
+                    {
+                        if(Check() is {} failure)return failure;
+                        if(window.IsCancellationRequested)return null;
+                        // Native turn G2E 0x0052AE74..0x0052AEBA, default speed/accel.
+                        turn=FromAction(Robot.Motion.QueueAiTurnInPlaceAsync(MathF.PI/4,TurnInPlaceAction.DefaultMaxSpeed,
+                            TurnInPlaceAction.DefaultAccel,absolute:false,cancellationToken:scanStop.Token));
+                    }
+                    var ended=await turn.ConfigureAwait(false);
+                    uint? stamp;CameraFrame? previous;
+                    using(engine.EnterSynchronousOwner())
+                    {
+                        if(Check(ended) is {} failure)return failure;
+                        if(window.IsCancellationRequested)return null;
+                        scanSteps++;stamp=owner.StoredState?.Timestamp;lock(cameraGate)previous=receivedCamera?.Frame;
+                    }
+                    // Allow a fresh normal camera view without letting an image
+                    // delay consume the whole exploration budget. No image is
+                    // returned or marked as looked during an internal sweep.
+                    using var view=new CancellationTokenSource(TimeSpan.FromMilliseconds(ExploreScanViewMs),timeProvider);
+                    using var viewStop=CancellationTokenSource.CreateLinkedTokenSource(view.Token,scanStop.Token);
+                    try{await WaitSettledCamera(owner,origin,stamp,previous,viewStop.Token).ConfigureAwait(false);}
+                    catch(OperationCanceledException) when(view.IsCancellationRequested&&!scanStop.IsCancellationRequested){}
+                    catch(InvalidOperationException) when(Current()){}
+                }
+                using(engine.EnterSynchronousOwner())return Check();
             }
+            catch(OperationCanceledException) when(window.IsCancellationRequested&&!stop.IsCancellationRequested)
+            {return null;}
             finally
             {
                 if(acquired)
                 {
-                    using(engine.EnterSynchronousOwner())
-                        if(Current())manager.RemoveDisableReactionsLock(id);
-                    Log("scan ended; own face reaction lock released or owner retired");
+                    using(engine.EnterSynchronousOwner())if(Current())manager.RemoveDisableReactionsLock(id);
+                    Log("low-head scan ended; own face reaction lock released or owner retired");
                 }
+                var elapsed=timeProvider.GetElapsedTime(started);
+                var allotted=elapsed>remaining?remaining:elapsed;
+                scanSpent+=allotted;
+                if(elapsed>allotted)scanCleanup+=elapsed-allotted;
+                if(window.IsCancellationRequested||scanSpent>=scanBudget)scanBudgetReached=true;
             }
         }
+
+        async Task CaptureLegImage()
+        {
+            if(images.Count>=ExploreImageLimit){imagesSkipped++;return;}
+            uint? stamp;CameraFrame? previous;
+            using(engine.EnterSynchronousOwner())
+            {
+                if(Block() is not null||stop.IsCancellationRequested)return;
+                stamp=owner.StoredState?.Timestamp;lock(cameraGate)previous=receivedCamera?.Frame;
+            }
+            using var view=new CancellationTokenSource(TimeSpan.FromMilliseconds(ExploreLegViewMs),timeProvider);
+            using var capture=CancellationTokenSource.CreateLinkedTokenSource(view.Token,stop.Token);
+            try
+            {
+                var frame=await WaitSettledCamera(owner,origin,stamp,previous,capture.Token).ConfigureAwait(false);
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(Block() is not null||stop.IsCancellationRequested)return;
+                    // Returned image pose uses native exposure history, camera
+                    // pose 0x00510FFC and WasCameraMoving 0x00642802.
+                    var image=GetCameraImageCore(false,false,out var aim,frame);
+                    if(aim is {Failure:null,Position:not null}&&aim.Origin==origin&&ReferenceEquals(aim.Owner,owner))
+                        images.Add(new(image,aim,legs));
+                    else imagesSkipped++;
+                }
+            }
+            catch(OperationCanceledException) when(view.IsCancellationRequested&&!stop.IsCancellationRequested){imagesSkipped++;}
+            catch(InvalidOperationException){imagesSkipped++;}
+        }
+
         CommandResult Finish(string reason, bool success)
         {
             Log(reason);
+            // Register only the bounded leg-end image IDs included in this
+            // reply, using the captured exposure pose rather than today's pose.
+            var now=timeProvider.GetUtcNow();
+            lock(cameraGate)
+            {
+                CullReturnedImages(now);
+                foreach(var image in images)
+                    if(ReferenceEquals(image.Pose.Owner,engine.Robot)&&!image.Pose.Owner.Lifetime.Destroying)
+                        returnedImages[image.Image.Metadata.GetProperty("imageId").GetUInt32()]=image.Pose with {DeliveredAt=now};
+            }
+            if(delivery is not null)delivery.Images=images.ToArray();
+            var imageIds=images.Select(i=>i.Image.Metadata.GetProperty("imageId").GetUInt32()).ToArray();
+            var imageReports=images.Select((i,index)=>new {imageId=imageIds[index],i.Leg,originId=i.Pose.Origin,
+                robotTimestamp=i.Pose.Timestamp,worldHeadingRad=i.Pose.Body,headAngleRad=i.Pose.Head,
+                movingAtCapture=i.Image.Metadata.GetProperty("movingAtCapture"),contentIndex=index+1}).ToArray();
             var newHazards = engine.RoomMap.Hazards(owner).Where(h => !initialHazards.Any(old =>
                 old.Origin == h.Origin && old.Type == h.Type && old.ObjectId == h.ObjectId &&
                 old.LocalPolygon.SequenceEqual(h.LocalPolygon))).ToArray();
@@ -171,6 +296,9 @@ public sealed partial class CozmoBridge
                 var layers=orderedHazards.GroupBy(h=>h.Origin).Take(detail).Select(g=>new {
                     origin=g.Key,hazardCount=g.Count(),hazardsOmitted=g.Count()-selected.Count(h=>h.Origin==g.Key) }).ToArray();
                 report=JsonSerializer.SerializeToElement(new { reason,completedLegs=legs,limit,detailLimit=detail,
+                    scanShare=ExploreScanShare,scanBudgetMs=scanBudget.TotalMilliseconds,
+                    scanActiveMs=scanSpent.TotalMilliseconds,scanCleanupMs=scanCleanup.TotalMilliseconds,scanBudgetReached,
+                    scans,scanSteps,imageIds,images=imageReports,imageLimit=ExploreImageLimit,imagesSkipped,
                     chargerIds=shownChargers,cubeIds=shownCubes,faceIds=shownFaces,newHazards=selected,blockedLegs=shownBlocked,
                     hazardLayers=layers,omitted=new { chargerIds=chargers.Count-shownChargers.Length,
                         cubeIds=cubes.Count-shownCubes.Length,faceIds=faces.Count-shownFaces.Length,
@@ -184,29 +312,29 @@ public sealed partial class CozmoBridge
         }
         if (Interlocked.CompareExchange(ref exploring, 1, 0) != 0) return Refuse("explore already running");
         Robot.Sensors.CliffDetectedInternal += Cliff;
+        Robot.Sensors.RobotStoppedInternal += Stopped;
         Robot.Sensors.UnexpectedMovementDetectedInternal += Unexpected;
         Robot.Sensors.OffTreadsStateChangedInternal += Treads;
         engine.RobotObservedObject += ObjectSeen;
         engine.RobotObservedFace += FaceSeen;
         try
         {
-            Log($"starting exploration with {maxSeconds} second limit");
+            Log($"starting exploration with {maxSeconds} second limit, {ExploreScanShare:P0} scan share");
+            using(engine.EnterSynchronousOwner())
+            {
+                if(Block() is {} blocked)return Finish(blocked,false);
+                activity=runtime.BeginAiCommand();
+            }
             while (true)
             {
-                Task<string?> pendingScan;
-                using (engine.EnterSynchronousOwner())
+                if(needScan)
                 {
+                    Log("looking around in place with head low");
+                    string? failure=await ScanWithFaceLock().ConfigureAwait(false);
                     stop.Token.ThrowIfCancellationRequested();
-                    if (Block() is { } blocked) return Finish(blocked, false);
-                    // Hiking_LookInPlace360 uses the engine's scan core. One
-                    // completed S7 iteration is recorded at 0x005E3674..0x005E3724.
-                    uint iterations = scan.SearchIterations;
-                    Log("looking around in place");
-                    pendingScan = ScanWithFaceLock(iterations);
+                    if(failure is not null)return Finish(failure,false);
+                    needScan=false;
                 }
-                string? failure = await pendingScan.ConfigureAwait(false);
-                stop.Token.ThrowIfCancellationRequested();
-                if (failure is not null) return Finish(failure, false);
                 Task<AiDriveActionResult> drive;
                 RoomPose goal;
                 using (engine.EnterSynchronousOwner())
@@ -230,8 +358,9 @@ public sealed partial class CozmoBridge
                         return Finish("native obstacle import failed", false);
                     if (ChooseExploreLeg(map, start, pose.HeadingRad, visited, obstacles) is not { } next)
                     {
-                        Log("no clear unexplored leg; scanning again until the time limit");
-                        continue;
+                        if(scanBudgetReached)return Finish("no clear unexplored leg; scan budget exhausted",legs>0);
+                        Log("no clear unexplored leg; using remaining scan budget");
+                        needScan=true;continue;
                     }
                     goal = next;
                     visited.Add(new(goal.XMm, goal.YMm));
@@ -293,6 +422,7 @@ public sealed partial class CozmoBridge
                 }
                 legs++;
                 Add("explore-leg", new { leg = legs, state = "completed" });
+                await CaptureLegImage().ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -305,6 +435,8 @@ public sealed partial class CozmoBridge
             using (engine.EnterSynchronousOwner())
             {
                 Robot.Sensors.CliffDetectedInternal -= Cliff;
+                Robot.Sensors.RobotStoppedInternal -= Stopped;
+                activity?.Dispose();
                 Robot.Sensors.UnexpectedMovementDetectedInternal -= Unexpected;
                 Robot.Sensors.OffTreadsStateChangedInternal -= Treads;
             }
