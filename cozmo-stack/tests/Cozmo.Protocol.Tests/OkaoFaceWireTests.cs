@@ -59,8 +59,10 @@ public sealed class OkaoFaceWireTests
         Assert.False(VisionSystem.NativeFaceRotationFromHistory(recent, 100, true));
     }
 
-    [Fact]
-    public void CanonicalCameraFramesDeliverFacesAndQualityRectangles()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CanonicalCameraFramesDeliverFacesAndQualityRectangles(bool bypassRotationGate)
     {
         if (ShippedLibraries.FindLibDir() is null) return;
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "okao", "okao_oracle.json")));
@@ -71,7 +73,7 @@ public sealed class OkaoFaceWireTests
         vision.Enabled = true;
         vision.ModeEnableMask = (1 << 2) | (1 << 7);
         vision.Schedules = AllVisionModesSchedule.InitDefaultSchedules();
-        fixture.Rig.Robot.SetVisionWhileMoving(true);
+        if (bypassRotationGate) fixture.Rig.Robot.SetVisionWhileMoving(true);
         fixture.Rig.Tick();
         var rectangles = new List<IReadOnlyList<ImageQualityRectangle>>();
         vision.NativeQualityRectanglesObservedForTest = rows => rectangles.Add(rows.ToArray());
@@ -80,7 +82,18 @@ public sealed class OkaoFaceWireTests
         {
             string name = frame.GetProperty("name").GetString()!;
             fixture.Rig.State(RobotStatusFlag.HeadInPos | RobotStatusFlag.LiftInPos);
-            fixture.NativeCameraFrame(id++, images[frame.GetProperty("image").GetString()!]);
+            var pixels = images[frame.GetProperty("image").GetString()!];
+            if (bypassRotationGate) fixture.NativeCameraFrame(id++, pixels);
+            else
+            {
+                uint stamp = fixture.Robot.StoredState!.Timestamp;
+                fixture.Rig.Data(new ImageImuData { ImageId = id, Line2Number = 239 });
+                fixture.Rig.Data(new ImageImuData { ImageId = id + 1, Line2Number = 0 });
+                fixture.Rig.Tick();
+                fixture.Rig.CameraGrayFrame(id++, stamp, pixels);
+                vision.WaitForProcessorIdle();
+                Assert.False(vision.NativeFaceRotatingTooFast(fixture.Robot, stamp, changedTrack: false));
+            }
             fixture.Rig.Engine.VisionUpdateAllResultsFailed!();
             fixture.Rig.Tick();
             if (name == "face_s10_2") break;

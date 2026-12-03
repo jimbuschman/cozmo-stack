@@ -137,6 +137,45 @@ public sealed partial class VisionSystem : IDisposable
             return NativeImageImuHistory.TryBracket(_nativeImu.Snapshot(),timestamp,ref before,ref after);
         }
     }
+    // Host diagnostics only: keep the native gates (0x00656260/0x00656384,
+    // 0x00538D82) unchanged. Aggregate counts on the robot timeline and emit
+    // outside the face/world locks at the processed-frame tail.
+    private readonly object _rotationDiagnosticGate = new();
+    private EngineRobot? _rotationDiagnosticOwner;
+    private uint _rotationDiagnosticStart;
+    private int _markerImuDrops, _markerRotationDrops, _faceImuDrops, _faceRotationDrops;
+    private void RecordRotationDrop(EngineRobot owner, uint timestamp, bool face, bool missingBracket)
+    {
+        lock (_rotationDiagnosticGate)
+        {
+            if (!ReferenceEquals(_rotationDiagnosticOwner, owner)) ResetRotationDiagnostics(owner, timestamp);
+            if (face) { if (missingBracket) ++_faceImuDrops; else ++_faceRotationDrops; }
+            else { if (missingBracket) ++_markerImuDrops; else ++_markerRotationDrops; }
+        }
+    }
+    private void ResetRotationDiagnostics(EngineRobot? owner, uint timestamp)
+    {
+        _rotationDiagnosticOwner = owner;
+        _rotationDiagnosticStart = timestamp;
+        _markerImuDrops = _markerRotationDrops = _faceImuDrops = _faceRotationDrops = 0;
+    }
+    internal void FlushRotationDiagnostics(EngineRobot owner, uint timestamp)
+    {
+        string? message = null;
+        lock (_rotationDiagnosticGate)
+        {
+            if (!ReferenceEquals(_rotationDiagnosticOwner, owner)) ResetRotationDiagnostics(owner, timestamp);
+            if (unchecked((int)(timestamp - _rotationDiagnosticStart)) < 0)
+            { ResetRotationDiagnostics(owner, timestamp); return; }
+            if (timestamp - _rotationDiagnosticStart < 60_000) return;
+            if (_markerImuDrops + _markerRotationDrops + _faceImuDrops + _faceRotationDrops > 0)
+                message = $"t={_rotationDiagnosticStart}..{timestamp}: marker no bracket={_markerImuDrops}, marker rotating={_markerRotationDrops}, face no bracket={_faceImuDrops}, face rotating={_faceRotationDrops}";
+            ResetRotationDiagnostics(owner, timestamp);
+        }
+        if (message is not null && !owner.Lifetime.Destroying && ReferenceEquals(_robot.Engine.Robot, owner))
+            _robot.Engine.EmitSourceLog(EngineLogLevel.Warning, null, "VisionComponent.RotationGateDropsPerMinute", message);
+    }
+
     // UpdateVisionMarkers 0x00654E60: zero-count head then body gate at the resolved history time.
     private bool NativeMarkerRotatingTooFast(EngineRobot owner,uint timestamp,Action<EngineLogLevel,string?,string,string> sourceLog,Action<string> missing)
     {
@@ -152,11 +191,14 @@ public sealed partial class VisionSystem : IDisposable
         if(!NativeImageImuHistory.TryBracket(history,timestamp,ref before,ref after))
         {
             sourceLog(EngineLogLevel.Info,"VisionComponent","VisionComponent.VisionComponent.WasHeadRotatingTooFast.NoIMUData",$"Could not get next/previous imu data for timestamp {timestamp}");
+            RecordRotationDrop(owner, timestamp, face: false, missingBracket: true);
             return true;
         }
         float head=BitConverter.UInt32BitsToSingle(0x3E32B8C2),body=BitConverter.UInt32BitsToSingle(0x3F060A92);
-        if(MathF.Abs(before.RateY)>head || MathF.Abs(after.RateY)>head)return true;
-        return MathF.Abs(before.RateZ)>body || MathF.Abs(after.RateZ)>body;
+        bool rotating = MathF.Abs(before.RateY)>head || MathF.Abs(after.RateY)>head ||
+            MathF.Abs(before.RateZ)>body || MathF.Abs(after.RateZ)>body;
+        if (rotating) RecordRotationDrop(owner, timestamp, face: false, missingBracket: false);
+        return rotating;
     }
     // M11-004: 0x621C9A queries this original owner's LIVE VC+B0 history in the world handler.
     // MovementComponent::WasCameraMoving 0x00641C3C -> 0x00641898:
@@ -223,7 +265,12 @@ public sealed partial class VisionSystem : IDisposable
 
     // FaceWorld 0x004F456E uses a different body threshold and history count from marker processing.
     internal bool? NativeFaceRotatingTooFast(EngineRobot owner, uint timestamp, bool changedTrack)
-        => NativeObservationRotatingTooFast(owner,timestamp,changedTrack,"M14-008 native face");
+    {
+        bool missingBracket = false;
+        bool? rotating = NativeObservationRotatingTooFast(owner,timestamp,changedTrack,"M14-008 native face", () => missingBracket = true);
+        if (rotating == true) RecordRotationDrop(owner, timestamp, face: true, missingBracket);
+        return rotating;
+    }
 
     private bool? NativeObservationRotatingTooFast(EngineRobot owner, uint timestamp, bool changedTrack, string label, Action? noBracket = null)
     {
@@ -695,6 +742,8 @@ public sealed partial class VisionSystem : IDisposable
     {
         lock (_groundGate) if (!ReferenceEquals(_groundOwner, owner)) return;
         if (RetireDestroyedGroundOwner() is not { } retired) return;
+        lock (_rotationDiagnosticGate)
+            if (ReferenceEquals(_rotationDiagnosticOwner, owner)) ResetRotationDiagnostics(null, 0);
         DiscardPreparedResults(owner, discardAll: false);
         lock (_groundGate) _retiredVisionComponent = retired;
     }
@@ -2377,6 +2426,12 @@ public sealed partial class VisionSystem : IDisposable
             bool handlerFailed=false;
             VisionFrameResult? ApplyResult(VisionPoseData processingPose)
             {
+                if (queueForEngine && sourceOwner is not null && !StaleFrame())
+                {
+                    lock (_rotationDiagnosticGate)
+                        if (!ReferenceEquals(_rotationDiagnosticOwner, sourceOwner) || unchecked((int)(timestamp - _rotationDiagnosticStart)) < 0)
+                            ResetRotationDiagnostics(sourceOwner, timestamp);
+                }
                 IReadOnlyList<ObjectObservation> objects;
                 IReadOnlyList<ObservableObject> forgotten;
                 VisionFrameResult result;
@@ -2804,7 +2859,11 @@ public sealed partial class VisionSystem : IDisposable
                         committed=!StaleFrame() && ReferenceEquals(_groundOwner,sourceOwner);
                         if(committed)_robot.CameraSettings.LastProcessedImageTimestamp = result.Timestamp;
                     }
-                    if(committed && sourceOwner is not null)PublishProcessedImage(sourceOwner,timestamp,processedMask,imageMean,()=>!StaleFrame());
+                    if(committed && sourceOwner is not null)
+                    {
+                        FlushRotationDiagnostics(sourceOwner, timestamp);
+                        PublishProcessedImage(sourceOwner,timestamp,processedMask,imageMean,()=>!StaleFrame());
+                    }
                 }
             }
             return result;
