@@ -341,7 +341,7 @@ public sealed partial class CozmoBridge
             notice.DistanceMm,notice.HeadingChangeRad,notice.IdentityBasis,notice.HintAnchored,
             source=notice.Current.Source,confidence=notice.Current.Confidence,
             oldSource=notice.Previous.Source,oldConfidence=notice.Previous.Confidence,
-            assumption="host map-coordinate change; marker identity fallback is not radio identity proof"
+            assumption=notice.IdentityBasis=="factory-id/charger-relative" ? "host charger-relative displacement; absolute surface identity is unverified" : "host map-coordinate change; radio factory identity and same-surface proof"
         },notice.Current.Timestamp);
     }
 

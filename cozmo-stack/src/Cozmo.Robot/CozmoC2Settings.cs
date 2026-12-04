@@ -65,6 +65,25 @@ public sealed record CozmoC2Settings
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
     public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, EnergyBattery = true };
+    /// <summary>
+    /// A copy with the named extensions switched off (operator, 2026-12-04: test one extension against the engine path
+    /// without turning every other extension off). Names are the logged ones, with or without the "C2:" prefix.
+    /// </summary>
+    public CozmoC2Settings Without(IEnumerable<string> names)
+    {
+        var known = typeof(CozmoC2Settings).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string) && f.Name.EndsWith("Name", StringComparison.Ordinal))
+            .ToDictionary(f => (string)f.GetRawConstantValue()!, f => typeof(CozmoC2Settings).GetProperty(f.Name[..^4])!, StringComparer.Ordinal);
+        var copy = this with { };
+        foreach (var raw in names)
+        {
+            string name = raw.StartsWith("C2:", StringComparison.Ordinal) ? raw : "C2:" + raw;
+            if (!known.TryGetValue(name, out var property))
+                throw new ArgumentException($"Unknown C2 extension: {raw}. Known: {string.Join(", ", known.Keys.Order(StringComparer.Ordinal))}.");
+            property.SetValue(copy, false);
+        }
+        return copy;
+    }
     public IReadOnlyList<string> ActiveExtensions
     {
         get
@@ -120,10 +139,11 @@ public sealed partial class EngineRobot
     private sealed record RoomSurface(Guid Id);
     private RoomSurface _roomSurface = new(Guid.NewGuid());
     internal Guid C2RoomSurfaceId => Volatile.Read(ref _roomSurface).Id;
+    internal bool C2RoomPickedUpSinceConnect { get; private set; }
     internal void C2RoomPickup()
     {
         if (Engine.Options.C2.MapReanchor || Engine.Options.C2.ObstacleMemory)
-            Volatile.Write(ref _roomSurface,new RoomSurface(Guid.NewGuid()));
+            { C2RoomPickedUpSinceConnect=true; Volatile.Write(ref _roomSurface,new RoomSurface(Guid.NewGuid())); }
     }
     // A multi-stage docking command owns the original robot until all its attempts retire.
     internal bool C2DockInFlight;

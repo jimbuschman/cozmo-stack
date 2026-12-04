@@ -225,6 +225,69 @@ public sealed class C2CubeMemoryMovedTests
         Assert.Equal(ObjectType.Block_LIGHTCUBE1.ToString(),live.GetProperty("type").GetString());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SessionThirteenChargerRelativeMemoryMoveAcrossRestart(bool pickedUp)
+    {
+        using var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(true));Ready(f);
+        using var bridge=new CozmoBridge(f.Rig.Robot);var room=f.Rig.Engine.RoomMap;
+        // Captured session 13: archive 4c754a6b factory 605720300 with
+        // legacy SurfaceId/ObservedAt, verified non-hint charger path,
+        // remembered (0.567,44.740) versus raw 0x44 new (68.977,263.650).
+        var chargerLayer=new SavedLayer(Guid.NewGuid(),1,[new RoomLandmark(1,ObjectType.Charger_Basic,0,new(100,0,0),1)],[]);
+        var cubeLayer=new SavedLayer(Guid.Parse("4c754a6b-d6a3-47d4-a494-b5b045f2bccc"),1,
+            [new RoomLandmark(0,ObjectType.Block_LIGHTCUBE2,605720300,new(.567,44.740,0),1)],[]);
+        var unverified=new SavedLayer(Guid.Parse("5dc669fc-dd6c-47b9-8432-b9e16b557157"),3,
+            [new RoomLandmark(2,ObjectType.Block_LIGHTCUBE1,0,new(124,-13,1.48),1)],[]);
+        var more=Enumerable.Range(0,68).Select(i=>new SavedLayer(Guid.NewGuid(),(uint)(10+i),
+            [new RoomLandmark(1,ObjectType.Charger_Basic,0,new(100,0,0),1)],[])).ToArray();
+        var joins=new List<SavedJoin>{new(chargerLayer.Id,cubeLayer.Id,default,DateTimeOffset.UtcNow,Verified:true),
+            new(chargerLayer.Id,unverified.Id,new(204,389,-1.09),DateTimeOffset.UtcNow)};
+        // A large verified saved component must not admit all its layers.
+        joins.AddRange(more.Take(20).Select(x=>new SavedJoin(chargerLayer.Id,x.Id,default,DateTimeOffset.UtcNow,Verified:true)));
+        room.Restore(f.Robot.C2MapOwnerEpoch,new SavedRoom(1,123,[chargerLayer,cubeLayer,unverified,..more],joins.ToArray(),Guid.NewGuid()));
+        Observe(f,1,0,new(100,0,0),100,ObjectType.Charger_Basic);
+        Assert.Empty(room.Snapshot(f.Robot).Where(l=>l.Origin.ArchiveId!=Guid.Empty&&l.Anchored));
+        for(uint i=101;i<110;i++)Observe(f,1,0,new(100,0,0),i,ObjectType.Charger_Basic);
+        var snapshot=room.Snapshot(f.Robot);
+        Assert.InRange(snapshot.Count(l=>l.Origin.ArchiveId!=Guid.Empty&&l.Anchored),2,C2RoomMap.MaxAutomaticArchiveLayers);
+        Assert.False(Assert.Single(snapshot,l=>l.Origin.ArchiveId==unverified.Id).Anchored);
+        Assert.True(Assert.Single(snapshot,l=>l.Origin.ArchiveId==cubeLayer.Id).Verified);
+        if(pickedUp)
+        {
+            f.Rig.Robot.Sensors.DispatchOffTreadsStateChanged(OffTreadsState.OnTreads,OffTreadsState.InAir);
+            f.Rig.Robot.Sensors.DispatchOffTreadsStateChanged(OffTreadsState.InAir,OffTreadsState.OnTreads);
+        }
+        // The radio was disconnected at the first sighting, so the
+        // native located object has factory 0 until its actual radio rejoin.
+        f.Motors();
+        var stamp=f.Robot.StoredState!.Timestamp;
+        using var pose=new Pose3d(Rotation3d.Identity,new Vec3(68.977,263.650,12.27),parent:f.Robot.GetNativeOrigin(f.Robot.CurrentOriginId));
+        var located=new ObservableObject(0,ObjectType.Block_LIGHTCUBE2,CubeGeometry.CubeMarkers(ObjectType.Block_LIGHTCUBE2))
+        { OriginId=f.Robot.CurrentOriginId,PoseState=PoseState.Known,LastObservedTimestamp=stamp,Pose=pose };
+        f.M.World.AddLocatedObject(located);
+        room.Observe(f.Robot,located,located);
+        Assert.Empty(Events(bridge));
+        Assert.Contains(f.Rig.Log,x=>x.Contains("reject: no radio factory identity"));
+        f.Rig.Robot.HandleActiveObjectConnectionState(0,605720300,ObjectType.Block_LIGHTCUBE2,1);
+        f.Rig.Engine.DrainAppDelivery();
+        Assert.Equal(605720300u,located.FactoryId);
+        Observe(f,0,605720300,new(70,266,0),stamp+1,ObjectType.Block_LIGHTCUBE2);
+        if(pickedUp)
+        {
+            Assert.Empty(Events(bridge));
+            Assert.Contains(f.Rig.Log,x=>x.Contains("reject: no same-surface proof"));
+        }
+        else
+        {
+            var payload=Assert.Single(Events(bridge)).GetProperty("payload");
+            Assert.Equal("factory-id/charger-relative",payload.GetProperty("identityBasis").GetString());
+            Assert.InRange(payload.GetProperty("distanceMm").GetDouble(),228,232);
+            Assert.Contains(f.Rig.Log,x=>x.Contains("factory-id/charger-relative")&&x.Contains("emit cube-moved-from-memory"));
+        }
+    }
+
     [Fact]
     public void LegacyMarkerDefaultsAndDetectorRecordsRoundTripWithoutNativeIdentity()
     {

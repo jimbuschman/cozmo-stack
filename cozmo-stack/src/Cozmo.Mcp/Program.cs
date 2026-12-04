@@ -20,7 +20,7 @@ public static class Program
         Console.SetOut(Console.Error);
         try
         {
-            var flags = new HashSet<string>(["--resources", "--banks", "--robot-ip", "--out", "--needs", "--animation-budget-bytes", "--event-stream-port", "--significant-events", "--http-port", "--tool-profile"], StringComparer.Ordinal);
+            var flags = new HashSet<string>(["--resources", "--banks", "--robot-ip", "--out", "--needs", "--animation-budget-bytes", "--event-stream-port", "--significant-events", "--http-port", "--tool-profile", "--c2-off"], StringComparer.Ordinal);
             var values = new Dictionary<string, string>(StringComparer.Ordinal);
             bool validate = false;
             bool channel = false;
@@ -29,7 +29,7 @@ public static class Program
             {
                 if (args[i] is "--help" or "-h")
                 {
-                    Console.Error.WriteLine("cozmo-mcp --resources <cozmo_resources> [--banks <SoundBanks>] [--robot-ip <172.31.1.1>] [--out <session-directory>] [--needs full|real] [--animation-budget-bytes <1..30000>] [--event-stream-port <port>] [--significant-events <type,type,...>] [--http-port <loopback-port> | --channel] [--tool-profile skills|full] [--baseline] [--validate]");
+                    Console.Error.WriteLine("cozmo-mcp --resources <cozmo_resources> [--banks <SoundBanks>] [--robot-ip <172.31.1.1>] [--out <session-directory>] [--needs full|real] [--animation-budget-bytes <1..30000>] [--event-stream-port <port>] [--significant-events <type,type,...>] [--http-port <loopback-port> | --channel] [--tool-profile skills|full] [--baseline | --c2-off <extension,...>] [--validate]");
                     return 0;
                 }
                 if (args[i] == "--channel") { channel = true; continue; }
@@ -70,6 +70,13 @@ public static class Program
             if (significantTypes?.Any(string.IsNullOrWhiteSpace) == true)
                 throw new ArgumentException("--significant-events requires nonempty comma-separated event types.");
             var c2 = baseline ? CozmoC2Settings.Baseline : CozmoC2Settings.McpDefaults;
+            if (values.TryGetValue("--c2-off", out var c2Off))
+            {
+                if (baseline) throw new ArgumentException("--c2-off cannot be combined with --baseline (baseline already has every extension off).");
+                var offNames = c2Off.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                if (offNames.Length == 0) throw new ArgumentException("--c2-off requires comma-separated extension names, e.g. charger-dock.");
+                c2 = c2.Without(offNames);
+            }
             if (validate)
             {
                 Console.Error.WriteLine($"cozmo-mcp configuration valid. Resources: {resources}. Robot: {ip}. Needs: {needsMode}. Animation budget: {animationBudget} bytes. Tool profile: {toolProfile}. Evidence: {Path.GetFullPath(directory)}. C2: {string.Join(", ", c2.ActiveExtensions.DefaultIfEmpty("baseline"))}. No connection requested.");

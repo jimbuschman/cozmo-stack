@@ -1014,6 +1014,7 @@ public sealed partial class CozmoRobot : IDisposable
             new Dictionary<string, string> { ["$data"] = connected != 0 ? "connected" : "disconnected" });
         // This is the Robot-owned world, also used by VisionSystem. Its returned ID
         // is distinct from the incoming radio slot; -1 skips only the pool and E2G.
+        var connectionOwner=Engine.Robot;
         int id = LocalizationWorld.HandleActiveObjectConnectionState(activeId, factoryId, type, connected != 0);
         if (id != -1) Cubes.Connections.OnConnectionState(activeId, factoryId, connected != 0, type);
         Engine.EmitSourceLog(EngineLogLevel.Info, "Unnamed", "Robot.HandleActiveObjectConnectionState.Recvd", $"FactoryID 0x{factoryId:x}, connected {connected}");
@@ -1023,6 +1024,13 @@ public sealed partial class CozmoRobot : IDisposable
         if (worldReport is not null) Cubes.RecordWorldConnection(worldReport);
         Cubes.Handle(hostReport); // host view is ready before synchronous game recipients read it
         if (worldReport is not null) Cubes.BroadcastConnectionState(worldReport);
+        if(connected!=0 && id!=-1 && Engine.Options.C2.MapReanchor && connectionOwner is {} owner &&
+            ReferenceEquals(Engine.Robot,owner) && !owner.Lifetime.Destroying && CozmoCubes.IsLightCube(type))
+        {
+            using var mutation=LocalizationWorld.EnterPoseMutation();
+            if(LocalizationWorld.GetLocatedObjectById(unchecked((uint)id)) is {} located && located.Type==type)
+                Engine.RoomMap.ConfirmCubeFactory(owner,located,factoryId);
+        }
     }
 
     // fidelity: M1-025, M1-015

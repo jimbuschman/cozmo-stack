@@ -40,11 +40,15 @@ internal sealed record RoomLayer(RoomOrigin Origin, bool Anchored, RoomPose? ToC
 // Never give an archived object a native action ID in the new origin.
 internal sealed partial class C2RoomMap
 {
-    private sealed record Join(RoomOrigin To, RoomPose Transform, DateTimeOffset At,bool Hint=false,bool Verified=false,bool TwoLandmarks=false,Guid SurfaceProof=default);
-    private readonly record struct RoomPath(RoomPose Pose, DateTimeOffset? At, RoomOrigin? Parent,bool Hint,bool Verified,bool TwoLandmarks,Guid SurfaceProof);
+    private sealed record Join(RoomOrigin To, RoomPose Transform, DateTimeOffset At,bool Hint=false,bool Verified=false,bool TwoLandmarks=false,Guid SurfaceProof=default,bool ChargerRelative=false);
+    private readonly record struct RoomPath(RoomPose Pose, DateTimeOffset? At, RoomOrigin? Parent,bool Hint,bool Verified,bool TwoLandmarks,Guid SurfaceProof,bool ChargerRelative=false);
     private readonly record struct AnchorIdentity(ObjectType Type,uint FactoryId,uint LocalId);
     private sealed record AnchorEvidence(RoomPose Transform,AnchorIdentity Key,uint Stamp,Guid SurfaceId,bool PhysicalIdentity);
     private readonly Dictionary<(RoomOrigin Source,RoomOrigin Current),AnchorEvidence> _pendingJoins = new();
+    // Host archive policy: one origin can expose at most eight automatically
+    // rejoined legacy layers, including transitive saved joins. Repeated frames
+    // of the same landmark cannot inflate this budget. Explicit hints stay distinct.
+    internal const int MaxAutomaticArchiveLayers=8;
     // C2 host agreement, not a native localization threshold: the same
     // 10 mm / 5 degree pose agreement used by historical cube comparisons.
     internal static bool Agree(RoomPose a,RoomPose b) =>
@@ -92,22 +96,43 @@ internal sealed partial class C2RoomMap
             new(position.X, position.Y, relative.AngleAroundZ), observed.LastObservedTimestamp,ObservedAt:DateTimeOffset.UtcNow,SurfaceId:owner.C2RoomSurfaceId);
         List<RoomOrigin> joined = new();
         CubeMemoryNotice? novelty=null;
+        string? comparison=null;
         lock (_gate)
         {
             var layer = GetLayer(current);
             if (layer.Objects.TryGetValue(sighting.Key, out var previous) &&
                 unchecked((int)(sighting.Timestamp - previous.Timestamp)) <= 0) return;
             var connected = PathsTo(current);
-            novelty=CompareMemoryCube(owner,current,layer,sighting,connected);
+            novelty=CompareMemoryCube(owner,current,layer,sighting,connected,out comparison);
             // A factory ID identifies the physical unit, not a reused world ID.
             if (sighting.FactoryId != 0)
                 foreach (var duplicate in layer.Objects.Where(p=>p.Key!=sighting.Key && p.Value.IsNativeMarker &&
                     p.Value.FactoryId==sighting.FactoryId).Select(p=>p.Key).ToArray()) layer.Objects.Remove(duplicate);
             layer.Objects[sighting.Key] = sighting;
-            foreach (var (origin, other) in _layers)
+            // Prefer archive components with physical radio identities, then the
+            // latest actual observations, not dictionary/old archive insertion order.
+            var ranks=new Dictionary<RoomOrigin,int>();
+            int Rank(RoomOrigin root)
+            {
+                if(root.ArchiveId==Guid.Empty)return 0;
+                if(ranks.TryGetValue(root,out int found))return found;
+                var component=PathsTo(root,limitAutomatic:false).Keys.Where(k=>k.ArchiveId!=Guid.Empty).ToArray();
+                int rank=component.Count(k=>_layers[k].Objects.Values.Any(o=>o.IsNativeMarker&&o.FactoryId!=0));
+                foreach(var node in component)ranks[node]=rank;
+                return rank;
+            }
+            var ordered=_layers.Where(p=>p.Key.Epoch==current.Epoch&&p.Key!=current &&
+                    p.Value.Objects.Values.Any(item=>SameAnchor(item,sighting,p.Key.ArchiveId==Guid.Empty)))
+                .Select(p=>(p.Key,p.Value,Rank:Rank(p.Key),
+                    Newest:p.Value.Objects.Values.Max(o=>o.ObservedAt)))
+                .OrderByDescending(p=>p.Rank).ThenByDescending(p=>p.Newest).ThenBy(p=>p.Key.ArchiveId).ToArray();
+            foreach (var (origin, other, _, _) in ordered)
             {
                 if (origin.Epoch != current.Epoch || origin==current) continue;
                 var alreadyAnchored = connected.TryGetValue(origin,out var path);
+                if(!alreadyAnchored && origin.ArchiveId!=Guid.Empty && PathsTo(current,limitAutomatic:false).ContainsKey(origin))continue;
+                if(!alreadyAnchored && origin.ArchiveId!=Guid.Empty &&
+                    connected.Count(p=>p.Key.ArchiveId!=Guid.Empty&&!p.Value.Hint)>=MaxAutomaticArchiveLayers)continue;
                 // A verified existing transform is never replaced by a movable cube.
                 // It can gain independent surface evidence from another agreeing landmark.
                 if (alreadyAnchored && path.Verified && path.TwoLandmarks && path.SurfaceProof==owner.C2RoomSurfaceId) continue;
@@ -142,7 +167,7 @@ internal sealed partial class C2RoomMap
                     // route cannot prove surface identity for its intermediate layers.
                     if (path.Parent!=current) continue;
                     var direct=other.Joins[current];
-                    Link(origin,current,direct.Transform,direct.At,verified:true,twoLandmarks:true,surfaceProof:owner.C2RoomSurfaceId);
+                    Link(origin,current,direct.Transform,direct.At,verified:true,twoLandmarks:true,surfaceProof:owner.C2RoomSurfaceId,chargerRelative:direct.ChargerRelative);
                     connected=PathsTo(current);
                     continue;
                 }
@@ -160,11 +185,12 @@ internal sealed partial class C2RoomMap
                     var self=layer.Objects.Values.FirstOrDefault(o=>o.FactoryId==prior.Key.FactoryId&&CubeGeometry.IsCube(o.Type));
                     if(self is not null)MarkMemoryCubeChecked(layer,self);
                 }
-                Link(origin, current, transform,verified:true,twoLandmarks:twoLandmarks,surfaceProof:twoLandmarks?owner.C2RoomSurfaceId:default);
+                Link(origin, current, transform,verified:true,twoLandmarks:twoLandmarks,surfaceProof:twoLandmarks?owner.C2RoomSurfaceId:default,chargerRelative:sighting.Type==ObjectType.Charger_Basic||prior.Key.Type==ObjectType.Charger_Basic);
                 joined.Add(origin);
                 connected = PathsTo(current);
             }
         }
+        if(comparison is not null)owner.Engine.EmitStackLog(CozmoC2Settings.MapReanchorName+": cube-memory "+comparison);
         if(novelty is not null)owner.Engine.EmitCubeMemoryNotice(novelty);
         if(joined.Count>0)owner.C2ResetDriftFromLandmark();
         foreach (var old in joined)
@@ -183,7 +209,7 @@ internal sealed partial class C2RoomMap
             if (!_layers.ContainsKey(a)) return;
             // Keep a single path between frames. A native measurement supersedes
             // the inferred path, including when it traversed an intermediate frame.
-            var prior = PathsTo(b);
+            var prior = PathsTo(b,limitAutomatic:false);
             if (prior.TryGetValue(a, out var old) && old.Parent is { } parent)
             {
                 _layers[a].Joins.Remove(parent);
@@ -197,27 +223,32 @@ internal sealed partial class C2RoomMap
         owner.Engine.EmitStackLog($"{CozmoC2Settings.MapReanchorName}: native origin join {a} to {b}");
     }
 
-    private void Link(RoomOrigin from, RoomOrigin to, RoomPose transform, DateTimeOffset? joinedAt = null,bool hint=false,bool verified=false,bool twoLandmarks=false,Guid surfaceProof=default)
+    private void Link(RoomOrigin from, RoomOrigin to, RoomPose transform, DateTimeOffset? joinedAt = null,bool hint=false,bool verified=false,bool twoLandmarks=false,Guid surfaceProof=default,bool chargerRelative=false)
     {
         var at = joinedAt ?? DateTimeOffset.UtcNow;
-        GetLayer(from).Joins[to] = new(to, transform, at,hint,verified,twoLandmarks,surfaceProof);
-        GetLayer(to).Joins[from] = new(from, transform.Inverse(), at,hint,verified,twoLandmarks,surfaceProof);
+        GetLayer(from).Joins[to] = new(to, transform, at,hint,verified,twoLandmarks,surfaceProof,chargerRelative);
+        GetLayer(to).Joins[from] = new(from, transform.Inverse(), at,hint,verified,twoLandmarks,surfaceProof,chargerRelative);
     }
 
-    private Dictionary<RoomOrigin, RoomPath> PathsTo(RoomOrigin current)
+    private Dictionary<RoomOrigin, RoomPath> PathsTo(RoomOrigin current,bool limitAutomatic=true)
     {
         var result = new Dictionary<RoomOrigin, RoomPath> { [current] = new(default, null, null,false,true,true,default) };
         var queue = new Queue<RoomOrigin>();
+        int autoArchives=0;
         queue.Enqueue(current);
         while (queue.TryDequeue(out var key))
         {
             if (!_layers.TryGetValue(key, out var layer)) continue;
-            foreach (var edge in layer.Joins.Values)
+            foreach (var edge in layer.Joins.Values.OrderByDescending(e=>_layers[e.To].Objects.Values.Any(o=>o.IsNativeMarker&&o.FactoryId!=0))
+                .ThenByDescending(e=>_layers[e.To].Objects.Values.Max(o=>o.ObservedAt)).ThenBy(e=>e.To.ArchiveId))
             {
                 var parent = result[key];
+                bool automatic=limitAutomatic && current.ArchiveId==Guid.Empty && edge.To.ArchiveId!=Guid.Empty && !parent.Hint && !edge.Hint;
+                if(automatic && autoArchives>=MaxAutomaticArchiveLayers)continue;
                 var at = parent.At > edge.At ? parent.At.Value : edge.At;
                 if (result.TryAdd(edge.To, new RoomPath(parent.Pose.Apply(edge.Transform.Inverse()), at, key,parent.Hint||edge.Hint,parent.Verified&&edge.Verified,parent.TwoLandmarks&&edge.TwoLandmarks,
-                    key==current || parent.SurfaceProof==edge.SurfaceProof ? edge.SurfaceProof : default))) queue.Enqueue(edge.To);
+                    key==current || parent.SurfaceProof==edge.SurfaceProof ? edge.SurfaceProof : default,parent.ChargerRelative||edge.ChargerRelative)))
+                {if(automatic)autoArchives++;queue.Enqueue(edge.To);}
             }
         }
         return result;
