@@ -17,8 +17,14 @@ public sealed partial class CozmoMotion
     internal static readonly TimeSpan C2DockObservationTimeout = TimeSpan.FromSeconds(5);
     private static double C2DockAngle => DriveToObjectAction.PreActionAngleToleranceRad;
 
+    private sealed class DockTrace
+    {
+        internal uint? ViewingAgeMs, MountAgeMs;
+        internal string Describe() => $"viewingSource={(ViewingAgeMs.HasValue?"live-native":"none")} viewingAgeMs={ViewingAgeMs?.ToString()??"n/a"} mountSource={(MountAgeMs.HasValue?"live-native":"none")} mountAgeMs={MountAgeMs?.ToString()??"n/a"}";
+    }
+
     private async Task<AiPickupActionResult> QueueC2MountChargerAsync(uint chargerId,
-        PathMotionProfile? profile, CancellationToken cancel)
+        PathMotionProfile? profile, CancellationToken cancel, DockTrace trace)
     {
         var engine=_robot.Engine;
         EngineRobot owner;
@@ -92,8 +98,9 @@ public sealed partial class CozmoMotion
                     closeIn=C2CanUseCloseInMount(owner,manipulation,chargerId);
                     if(!closeIn && (attempt>1 || reason is not null))
                     {
-                        using var viewing=C2CopyViewingGoal(owner,manipulation,chargerId);
-                        if(viewing is null)return Fail("no current-origin charger pose for a viewing approach; find the charger again");
+                        using var viewing=C2CopyViewingGoal(owner,manipulation,chargerId,out var age);
+                        trace.ViewingAgeMs=age;
+                        if(viewing is null)return Fail("no fresh current-origin charger sighting for a viewing approach (memory only or unavailable); drive to view first");
                         engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: attempt {attempt} viewing approach ({reason??"re-observe after prior failure"})");
                         if(!Current())return Fail("owner retired before viewing approach",true);
                         uint tag=AllocateAiTag();
@@ -128,16 +135,17 @@ public sealed partial class CozmoMotion
                         if(!closeIn)return Fail($"viewing approach failed: {viewed.Detail}, native result {viewed.EngineResult:X8}",viewed.OwnerRetired)
                             with { DockViewingFailure = viewed.EngineResult is uint code ? (code, viewingOrigin, viewingGoal) : null };
                     }
-                    if(!closeIn)
                     {
                         using(engine.EnterSynchronousOwner())
                         {
                             if(!Current())return Fail("owner retired after viewing approach",true);
                             // Require a new accepted observation after the finished reposition,
                             // not one from while the robot was driving.
+                            if(owner.CurrentOriginId!=viewingOrigin)return Fail("origin changed during viewing approach");
                             observedAfter=owner.StoredState?.Timestamp;
+                            if(!observedAfter.HasValue)return Fail("no robot timestamp after viewing approach");
                         }
-                        string? waitFailure=await C2WaitForDockView(owner,manipulation,manager,chargerId,observedAfter,cancel,Current).ConfigureAwait(false);
+                        string? waitFailure=await C2WaitForDockView(owner,manipulation,manager,chargerId,observedAfter,viewingOrigin,closeIn,cancel,Current).ConfigureAwait(false);
                         if(waitFailure is not null)return Fail(waitFailure,!Current());
                     }
                 }
@@ -147,13 +155,15 @@ public sealed partial class CozmoMotion
                 {
                     if(!Current())return Fail("robot owner retired before native mount",true);
                     if(cancel.IsCancellationRequested)return Fail("cancelled before native mount");
+                    if(observedAfter.HasValue && owner.CurrentOriginId!=viewingOrigin)return Fail("origin changed before native mount");
                     if(C2DockUnsafe(owner,manager) is { } unsafeReason)return Fail(unsafeReason);
                     using var mutation=manipulation.World.EnterPoseMutation();
                     closeIn=closeIn && C2CanUseCloseInMount(owner,manipulation,chargerId);
                     if(!closeIn && C2DockReadiness(owner,manipulation,chargerId) is { } reason)return Fail(reason);
                     var actual=manipulation.World.GetLocatedObjectById(chargerId);
-                    using var live=C2CopyLiveDockPose(owner,actual);
+                    using var live=C2CopyLiveDockPose(owner,actual,observedAfter);
                     if(live is null || actual is null)return Fail("fresh current-origin native charger pose unavailable");
+                    trace.MountAgeMs=unchecked(owner.StoredState!.Timestamp-actual.LastObservedTimestamp);
                     // Detached geometry snapshot for this single native compound, never
                     // inserted into the world. The native camera servo remains live.
                     var geometry=new ObservableObject(chargerId,ObjectType.Charger_Basic,ChargerGeometry.Markers)
@@ -343,10 +353,12 @@ public sealed partial class CozmoMotion
 
     // C2: prefer the live engine pose (the operand at 0x0054E4F8), not
     // the historical weighted world estimate, for final approach geometry.
-    internal static Pose3d? C2CopyLiveDockPose(EngineRobot owner,ObservableObject? actual)
+    internal static Pose3d? C2CopyLiveDockPose(EngineRobot owner,ObservableObject? actual,uint? observedAfter=null)
     {
         if(actual is not { Type:ObjectType.Charger_Basic,IsLocated:true } ||
             actual.OriginId!=owner.CurrentOriginId || owner.StoredState is not { } state ||
+            actual.LastObservedTimestamp==0 ||
+            (observedAfter.HasValue && unchecked((int)(actual.LastObservedTimestamp-observedAfter.Value))<=0) ||
             unchecked(state.Timestamp-actual.LastObservedTimestamp)>C2DockFreshnessMs)
             return null;
         var origin=owner.GetNativeOrigin(owner.CurrentOriginId);
@@ -356,26 +368,18 @@ public sealed partial class CozmoMotion
             new Vec3(local.Translation.X,local.Translation.Y,0),parent:origin);
     }
 
-    private static Pose3d? C2CopyViewingGoal(EngineRobot owner,ManipulationSystem m,uint chargerId)
+    // Native mount constructs DriveToObject at 0x0054E836; the pre-action
+    // reader at 0x005592E8 uses the located object, not our historical C2 memory.
+    // Accepted observation timestamp is written at 0x00621146. The 2s age
+    // bound and post-reposition observation floor are C2 admission policy.
+    internal static Pose3d? C2CopyViewingGoal(EngineRobot owner,ManipulationSystem m,uint chargerId,out uint? ageMs)
     {
-        Pose3d? flat=null;
-        var fresh=owner.Engine.C2ChargerMemory.CopyFreshDockPose(owner,chargerId,C2DockFreshnessMs);
-        if(fresh is { Count:>=C2DockMinimumSightings })flat=fresh.Value.Pose;
-        else fresh?.Pose.Dispose();
-        flat??=C2CopyLiveDockPose(owner,m.World.GetLocatedObjectById(chargerId));
-        if(flat is null && owner.Engine.C2ChargerMemory.Get(owner) is { Anchored:true } estimate && estimate.WorldObjectId==chargerId)
-            flat=owner.Engine.C2ChargerMemory.CopyAnchoredPose(owner);
-        // A single live native sighting can supply a provisional viewing goal,
-        // but never mount admission. Old-root memory cannot supply a path.
-        var origin=owner.GetNativeOrigin(owner.CurrentOriginId);
-        if(flat is null && m.World.GetLocatedObjectById(chargerId) is { Type:ObjectType.Charger_Basic,IsLocated:true } actual)
-        {
-            using var local=new Pose3d();
-            if(Pose3d.GetWithRespectTo(actual.NativePose,origin,local))
-                flat=new Pose3d(Rotation3d.FromAngleAxis((float)local.AngleAroundZ,new Vec3(0,0,1)),
-                    new Vec3(local.Translation.X,local.Translation.Y,0),parent:origin);
-        }
+        ageMs=null;
+        var actual=m.World.GetLocatedObjectById(chargerId);
+        var flat=C2CopyLiveDockPose(owner,actual);
         if(flat is null)return null;
+        ageMs=unchecked(owner.StoredState!.Timestamp-actual!.LastObservedTimestamp);
+        var origin=owner.GetNativeOrigin(owner.CurrentOriginId);
         using(flat)
         using(var pre=ChargerGeometry.PreDockPose(flat)) // 0x004E9FE4..0x004EA058
         using(var local=new Pose3d())
@@ -389,7 +393,7 @@ public sealed partial class CozmoMotion
     }
 
     private async Task<string?> C2WaitForDockView(EngineRobot owner,ManipulationSystem m,BehaviorManager manager,
-        uint chargerId,uint? observedAfter,CancellationToken cancel,Func<bool> current)
+        uint chargerId,uint? observedAfter,uint viewingOrigin,bool closeIn,CancellationToken cancel,Func<bool> current)
     {
         var elapsed=Stopwatch.StartNew();
         var store=owner.Engine.C2ChargerMemory;
@@ -404,10 +408,11 @@ public sealed partial class CozmoMotion
                 if(owner.ActionList.ExternalActionsDisabled)return "reaction preempted the viewing approach";
                 using var mutation=m.World.EnterPoseMutation();
                 var watch=store.Watch(owner); changed=watch.Changed;
-                if(watch.Estimate is { Anchored:true } sample && (!observedAfter.HasValue ||
-                    unchecked((int)(sample.LastObservedTimestamp-observedAfter.Value))>0))
+                if(owner.CurrentOriginId!=viewingOrigin)return "origin changed while waiting for charger";
+                using var live=C2CopyLiveDockPose(owner,m.World.GetLocatedObjectById(chargerId),observedAfter);
+                if(live is not null)
                 {
-                    var denied=C2DockReadiness(owner,m,chargerId);
+                    var denied=closeIn && C2CanUseCloseInMount(owner,m,chargerId) ? null : C2DockReadiness(owner,m,chargerId);
                     if(denied is null)return null;
                     reason=denied;
                 }

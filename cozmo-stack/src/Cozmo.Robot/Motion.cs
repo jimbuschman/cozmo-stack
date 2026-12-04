@@ -434,31 +434,44 @@ public sealed partial class CozmoMotion
     public Task<AiPickupActionResult> QueueAiMountChargerAsync(uint chargerId,
         Manipulation.PathMotionProfile? motionProfile, CancellationToken cancellationToken)
     {
-        Task<AiPickupActionResult> Mount() => _robot.Engine.Options.C2.ChargerDock
-            ? QueueC2MountChargerAsync(chargerId,motionProfile,cancellationToken)
+        var trace=_robot.Engine.Options.C2.ChargerDock ? new DockTrace() : null;
+        Task<AiPickupActionResult> Mount() => trace is not null
+            ? QueueC2MountChargerAsync(chargerId,motionProfile,cancellationToken,trace)
             : QueueAiMountChargerNativeAsync(chargerId,motionProfile,cancellationToken);
-        if(!_robot.Engine.Options.C2.MarkerGray)return Mount();
+        if(!_robot.Engine.Options.C2.MarkerGray && trace is null)return Mount();
         return WithMarkerGray();
         async Task<AiPickupActionResult> WithMarkerGray()
         {
             var engine=_robot.Engine;
             IDisposable? scope=null;
+            bool? before=null,during=null;
+            string Mode(bool? mode)=>mode is true?"color":mode is false?"gray":"unknown";
             try
             {
                 Task<AiPickupActionResult> action;
                 using(engine.EnterSynchronousOwner())
                 {
+                    before=engine.LastSentColorImages;
                     if(chargerId<=int.MaxValue && !cancellationToken.IsCancellationRequested &&
                         engine.Robot is { } owner && AiOwnerReady(engine,owner) && !owner.ActionList.ExternalActionsDisabled)
                     {
                         scope=_robot.CameraSettings.BeginC2MarkerGray(owner);
                         if(!AiOwnerReady(engine,owner))return new(false,null,"Robot owner retired before mounting",true);
                     }
+                    during=engine.LastSentColorImages;
                     action=Mount();
                 }
                 return await action.ConfigureAwait(false);
             }
-            finally {scope?.Dispose();}
+            finally
+            {
+                using(engine.EnterSynchronousOwner())
+                {
+                    scope?.Dispose();
+                    if(trace is not null)
+                        engine.EmitStackLog($"C2:charger-dock: dock summary id={chargerId} camera={Mode(before)}->{Mode(during)}->{Mode(engine.LastSentColorImages)} {trace.Describe()}");
+                }
+            }
         }
     }
 

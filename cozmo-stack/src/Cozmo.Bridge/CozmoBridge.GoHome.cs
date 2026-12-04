@@ -140,9 +140,15 @@ public sealed partial class CozmoBridge
         if (!engine.Options.C2.GoHome) return new("not-admitted", false, null, null, "C2:go-home disabled");
         if (owner?.NativeBehaviorRuntime is not { } runtime) return CommandResult.NotReady();
         bool Current() => ReferenceEquals(owner, engine.Robot) && !owner.Lifetime.Destroying && !runtime.IsRetired;
-        bool LiveCharger() => engine.C2ChargerMemory.Get(owner) is { Anchored: true } fused &&
-            runtime.Manipulation?.World.GetLocatedObjectById(fused.WorldObjectId) is { IsLocated: true, Type: ObjectType.Charger_Basic } obj &&
-            obj.OriginId == owner.CurrentOriginId;
+        bool LiveCharger()
+        {
+            if(engine.C2ChargerMemory.Get(owner) is not { Anchored:true } fused)return false;
+            var obj=runtime.Manipulation?.World.GetLocatedObjectById(fused.WorldObjectId);
+            if(!engine.Options.C2.ChargerDock)
+                return obj is { IsLocated:true,Type:ObjectType.Charger_Basic } && obj.OriginId==owner.CurrentOriginId;
+            using var fresh=CozmoMotion.C2CopyLiveDockPose(owner,obj);
+            return fresh is not null;
+        }
         async Task<string?> Scan(Func<bool> goal)
         {
             Stage("looking around in place with head down");
