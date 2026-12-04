@@ -120,10 +120,11 @@ public sealed partial class EngineRobot
     private sealed record RoomSurface(Guid Id);
     private RoomSurface _roomSurface = new(Guid.NewGuid());
     internal Guid C2RoomSurfaceId => Volatile.Read(ref _roomSurface).Id;
+    internal bool C2RoomPickedUpSinceConnect { get; private set; }
     internal void C2RoomPickup()
     {
         if (Engine.Options.C2.MapReanchor || Engine.Options.C2.ObstacleMemory)
-            Volatile.Write(ref _roomSurface,new RoomSurface(Guid.NewGuid()));
+            { C2RoomPickedUpSinceConnect=true; Volatile.Write(ref _roomSurface,new RoomSurface(Guid.NewGuid())); }
     }
     // A multi-stage docking command owns the original robot until all its attempts retire.
     internal bool C2DockInFlight;

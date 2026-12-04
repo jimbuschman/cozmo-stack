@@ -74,7 +74,8 @@ internal sealed partial class C2RoomMap
             }
             // A saved transform connects two saved maps only. A fresh live
             // landmark must join that component to the new robot origin.
-            foreach (var edge in file.Joins.OrderByDescending(j => j.At))
+            // A legacy/unverified or historical hint relation is not evidence for an automatic rejoin.
+            foreach (var edge in file.Joins.Where(j=>j.Verified&&!j.Hint).OrderByDescending(j => j.At))
             {
                 var from = keys[edge.From]; var to = keys[edge.To];
                 if (!PathsTo(from).ContainsKey(to)) Link(from,to,edge.Transform,edge.At,edge.Hint,edge.Verified&&!edge.Hint,edge.TwoLandmarks&&edge.Verified&&!edge.Hint,edge.SurfaceProof);

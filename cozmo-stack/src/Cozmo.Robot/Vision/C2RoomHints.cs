@@ -16,7 +16,7 @@ internal sealed partial class C2RoomMap
         var current=new RoomOrigin(owner.C2MapOwnerEpoch,owner.CurrentOriginId);
         lock(_gate)
         {
-            if(source.Epoch!=current.Epoch||source==current||PathsTo(current).ContainsKey(source))return false;
+            if(source.Epoch!=current.Epoch||source==current||PathsTo(current,limitAutomatic:false).ContainsKey(source))return false;
             if(!_layers.ContainsKey(source) && (!allowEmptyNativeSource||source.ArchiveId!=Guid.Empty||!owner.ContainsOriginId(source.Id)))return false;
             shift=currentPose.Apply(sourcePose.Inverse());
             if(!double.IsFinite(shift.XMm)||!double.IsFinite(shift.YMm)||!double.IsFinite(shift.HeadingRad))return false;
