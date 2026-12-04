@@ -373,6 +373,7 @@ public static class CubePreActionPoses
                 if (!caches.TryGetValue(type, out cache!)) caches[type] = cache = new List<StoredElement>();
                 if (cache.Count == 0) { regenerated = true; cache.AddRange(GenerateStored(obj, type)); }
                 cache = SnapshotForCollection(cache);
+                trace?.Add($"GetCurrentPreActionPoses: object {obj.ObjectId} {type}: {cache.Count} stored element(s), {obstacles.Count} obstacle(s)");
             }
             try
             {
@@ -380,7 +381,7 @@ public static class CubePreActionPoses
                 {
                     if(!withAction.Contains(e.Type) || withCode.Count > 0 && !withCode.Contains(e.Marker.Code))continue;
                     var pose = Compose(obj, e, type, robotPose, preDockPoseOffsetMm);
-                    if(pose is null)continue;
+                    if(pose is null){trace?.Add($"GetCurrentPreActionPoses: {e.Type} element via {e.Marker.Code} did not compose a world pose");continue;}
                     try
                     {
                         if(PreActionValidity.IsPreActionPoseValid(obj,pose,obstacles,trace))
@@ -769,7 +770,11 @@ public static class PreActionValidity
     {
         using var goal=elem.WorldPose.GetWithRespectToRoot();
         float r22 = (float)goal.Rotation[2, 2];
-        if (!(MathF.Abs(r22 - 1f) < RotationTolerance)) return false;                 // 0x004DF2F2..0x004DF318; NaN fails
+        if (!(MathF.Abs(r22 - 1f) < RotationTolerance))                                // 0x004DF2F2..0x004DF318; NaN fails
+        {
+            trace?.Add(FormattableString.Invariant($"IsPreActionPoseValid: {elem.Type} pose via {elem.Marker.Code} tilted, R22={r22:R} (needs |R22-1| < {RotationTolerance:R}) at ({goal.Translation.X:F1},{goal.Translation.Y:F1},{goal.Translation.Z:F1})"));
+            return false;
+        }
         if (obstacles.Count == 0) return true;                                        // 0x004DF31A..0x004DF320
         // Charger markers already belong to the native object tree. The existing cube marker adapter
         // supplies an object-local definition; retain that declared input boundary with a temporary parent.
@@ -896,7 +901,11 @@ public static class DockPreActionPoses
             for (int i = 0; i < output.Poses.Count;)
             {
                 double yaw = EngineRotationYaw(output.Poses[i].WorldPose);
-                if (Math.Abs(EngineRadians.Rescale(yaw - input.ApproachAngleRad)) >= ApproachAngleLimitRad) output.Poses.RemoveAt(i);
+                if (Math.Abs(EngineRadians.Rescale(yaw - input.ApproachAngleRad)) >= ApproachAngleLimitRad)
+                {
+                    trace?.Add(FormattableString.Invariant($"IDockAction.GetPreActionPoses: pose #{i} removed by the approach-angle filter, yaw={yaw:R} approach={input.ApproachAngleRad:R} limit={ApproachAngleLimitRad:R}"));
+                    output.Poses.RemoveAt(i);
+                }
                 else i++;
             }
         }
