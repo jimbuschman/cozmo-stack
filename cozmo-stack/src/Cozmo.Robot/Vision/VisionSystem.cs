@@ -2399,7 +2399,7 @@ public sealed partial class VisionSystem : IDisposable
             if(StaleFrame())return null;
             if(ShouldProcessVisionMode((int)VisionMode.CheckingQuality))
             {
-                bool available=TryCheckFrameQuality(gray,qualityRectangles,frameProfiler,()=>!StaleFrame(),out uint qualityStatus,out var proposed);
+                bool available=TryCheckFrameQuality(gray,qualityRectangles,frameProfiler,()=>!StaleFrame(),out uint qualityStatus,out var proposed,stationary:queueForEngine && !pd.CameraMoving && !pd.Moving && !pd.RotatingTooFast);
                 if(StaleFrame())return null;
                 if(!available)
                 {

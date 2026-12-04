@@ -70,6 +70,32 @@ public sealed class ExposureCheckedRowsTests:IDisposable
         var p=Pipeline();p.SetExposureParameters(115,0,.8f,1);var image=new GrayImage(1,1,new byte[]{100});float factor=0;
         Assert.Equal(0u,p.ComputeExposureAdjustment(image,ref factor));Assert.Equal(0x3FE66666u,BitConverter.SingleToUInt32Bits(factor));p.SetExposureParameters(115,.5f,float.NaN,1);Assert.Equal(0u,p.ComputeExposureAdjustment(image,ref factor));Assert.True(float.IsNaN(factor));
     }
+    [Fact]
+    public void SubjectExposurePriorityIsBoundedAndDoesNotApplyWhileMoving()
+    {
+        var p=Pipeline();p.SetExposureParameters(115,.5f,.8f,2);
+        var proc=new ImageQualityProcessor { Pipeline=p,Settings=new ImageQualitySettings() };
+        var image=new GrayImage(32,32);image.Fill(200);
+        for(int y=8;y<24;y++)for(int x=8;x<24;x++)image[x,y]=35;
+        var state=new CameraSettings.QualityCameraState(25,3.984375f,1,67,.1f,3.984375f);
+        Assert.True(proc.TryCheck(image,[],state,0,out var status,out var native));
+        Assert.Equal(0u,status);
+        Assert.True(native.Exposure<25);
+        var logs=new List<string>();
+        var adjusted=C2ExposureMarkers.Adjust(image,[],proc,state,0,native,true,logs.Add);
+        Assert.Equal(45,adjusted.Exposure);Assert.Equal(state.Gain,adjusted.Gain);
+        Assert.Equal(native.Quality,adjusted.Quality);
+        Assert.Single(logs);
+        Assert.Equal(native,C2ExposureMarkers.Adjust(image,[],proc,state,0,native,false));
+        Assert.DoesNotContain(CozmoC2Settings.ExposureMarkersName,CozmoC2Settings.Baseline.ActiveExtensions);
+        Assert.Contains(CozmoC2Settings.ExposureMarkersName,CozmoC2Settings.McpDefaults.ActiveExtensions);
+        var ceiling=state with {Exposure=67};
+        Assert.True(proc.TryCheck(image,[],ceiling,0,out _,out var atMax));
+        Assert.InRange(C2ExposureMarkers.Adjust(image,[],proc,ceiling,0,atMax,true).Exposure,atMax.Exposure,67);
+        image.Fill(255);
+        Assert.True(proc.TryCheck(image,[],state,0,out _,out native));
+        Assert.Equal(native,C2ExposureMarkers.Adjust(image,[],proc,state,0,native,true));
+    }
     [Fact] public void ActualVisionWrapperLogsOnlySuccessAndOwnsTheConnectedPipeline()
     {
         using var robot=CozmoRobot.CreateOffline();var vision=robot.Vision;var logs=new List<EngineLogEntry>();robot.Engine.LogEntry+=logs.Add;
