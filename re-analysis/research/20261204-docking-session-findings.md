@@ -53,3 +53,15 @@ Sessions: `acceptance/hardware/20261204-110142-LLM-SESSION` (all MCP C2 defaults
 - Slow turn: 360 deg at 0.5 rad/s against a fixed box edge: the edge moved 70 px (about 12 deg). The extra rotation does
   not depend on speed, so it is the robot's heading scale (about 3% under-read), not tread slip.
 - Queued: C2-HEADING-SCALE-1 (trial-m13/QUEUE.md).
+
+## cozmo-mind runs (same day, bundle 20261204-114627)
+
+- Local qwen3.5-cozmo 9B (5.7 min, 1.1 min of it disconnected by a Wi-Fi timeout) and DeepSeek v4.1 flash via OpenRouter
+  (19.5 min). DeepSeek reasoned better (adapted after failures, followed the operator's hints, named a place) but averaged
+  10.4 s per decision (p90 17.9) with 11 of 52 decisions rejected as invalid; qwen averaged 7.4 s with 0 rejected and
+  fixated on stale memory ("Jim gone 11 hours").
+- Docking from cozmo-mind: C2:charger-dock lined up (9 fresh sightings, square-on, heading checked), then the reverse
+  failed UNEXPECTED_PITCH_ANGLE and the retry was refused for want of a fresh sighting. Queued C2-DOCK-RAMP-1.
+- Explore covered under 50 cm per call and ended on the first drive failure. Queued C2-MAP-EXPLORE-REACH-1.
+- "Pickup failed but I'm carrying something": Freeplay (between cozmo-mind goals) picked the cube up (engine pickup
+  3000376 SUCCESS); the mind's pickup then failed BAD_OBJECT. Fixed in cozmo-mind (already-held counts as picked up).
