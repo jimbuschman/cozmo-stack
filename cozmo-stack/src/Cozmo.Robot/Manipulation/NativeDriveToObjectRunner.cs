@@ -1,3 +1,4 @@
+using Cozmo.Protocol;
 using Cozmo.Robot.Vision;
 using Cozmo.Transport;
 namespace Cozmo.Robot.Manipulation;
@@ -14,6 +15,7 @@ internal class NativeDriveToObjectRunner:NativeVisionRunner
     internal Action<NativeActionUnavailable>? Unavailable;
     internal DriveToPoseAction? Drive {get;private set;}
     internal ObservableObject? C2ChargerGeometry { get; set; }
+    internal bool C2FreshGeometryAtEnd { get; set; }
     private ObservableObject? Geometry(ObservableObject actual)
     {
         if (C2ChargerGeometry is not { } fused) return actual;
@@ -132,7 +134,17 @@ internal class NativeDriveToObjectRunner:NativeVisionRunner
         Action.LastPreActionCheckForDiagnostics=null;
         var geometry=Geometry(obj);
         if(geometry is null)return 0x03000005;
-        bool inPosition=false;var checkedResult=Action.PosesFunction(geometry,out _,ref inPosition);
+        bool inPosition=false;ActionResult checkedResult;
+        if(C2FreshGeometryAtEnd && ScopedOwner is {} owner)
+        {
+            using var fresh=CozmoMotion.C2CopyLiveDockPose(owner,obj);
+            if(fresh is null)return 0x04000001; // C2: no blind stale final check
+            var snapshot=new ObservableObject(obj.ObjectId,ObjectType.Charger_Basic,ChargerGeometry.Markers)
+            { OriginId=owner.CurrentOriginId,PoseState=PoseState.Known,Pose=fresh,LastObservedTimestamp=obj.LastObservedTimestamp };
+            try {checkedResult=Action.PosesFunction(snapshot,out _,ref inPosition);}
+            finally {snapshot.DisposeC2ChargerGeometry();}
+        }
+        else checkedResult=Action.PosesFunction(geometry,out _,ref inPosition);
         if(!ExecutionCurrent())return EngineActionResult.Cancelled;
         if(!inPosition)
         {

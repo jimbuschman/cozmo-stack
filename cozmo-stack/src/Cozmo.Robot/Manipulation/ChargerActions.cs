@@ -601,7 +601,7 @@ public sealed class MountChargerAction
         using var nativeRobot = owner is null ? null : _m.NativeMainSnapshot(owner);
         var robot = owner is null ? _m.RobotPose() : nativeRobot?.Value;
         if (obj is null || robot is null) return false;
-        float chargerYaw = (float)(C2Geometry?.NativePose ?? (owner is null ? obj.Pose : obj.NativePose)).AngleAroundZ;
+        float chargerYaw = (float)(owner is null ? obj.Pose : obj.NativePose).AngleAroundZ;
         float robotYaw = (float)robot.Value.AngleAroundZ;
         float diff = (float)EngineRadians.Rescale(chargerYaw - robotYaw);
         return !(MathF.Abs(diff) > RetryHeadingWindowRad);
