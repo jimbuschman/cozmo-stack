@@ -13,6 +13,10 @@ public sealed partial class CozmoMotion
     // The angle bound is the existing native pre-action tolerance at 0x00558C80 /
     // 0x005513B0 (0x3E060A92); requiring it as a viewing gate is our extension.
     internal const int C2DockMinimumSightings = 3, C2DockMaximumAttempts = 3;
+    // C2 extension based on the later Vector approach; native +0x14C remains 7.5deg.
+    internal const double C2DockDriveAngleToleranceRad = Math.PI/12;
+    internal const int C2DockStageRetries = 2;
+    internal static bool C2DockRetryResult(uint result)=>(result&0xFF000000)==0x04000000;
     internal const uint C2DockFreshnessMs = 2000;
     internal static readonly TimeSpan C2DockObservationTimeout = TimeSpan.FromSeconds(5);
     private static double C2DockAngle => DriveToObjectAction.PreActionAngleToleranceRad;
@@ -77,148 +81,171 @@ public sealed partial class CozmoMotion
                 engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: UnexpectedMovement lock held; cliff detection remains enabled");
             }
 
-            for(int attempt=1;attempt<=C2DockMaximumAttempts;attempt++)
+            // C2 Vector-style flow. Replaces fused/three-sighting viewing
+            // admission and the close-in bypass with native DOCKING drive-to,
+            // a fresh current-origin sighting, native visual align/head, then
+            // native turn/lift/backup. All budgets count failures across the
+            // command; a mount recovery starts anew from drive-to.
+            int driveRetries=0,alignRetries=0,mountRetries=0;
+            bool Retry(AiPickupActionResult result,ref int used) =>
+                result.Admitted && !result.OwnerRetired && !cancel.IsCancellationRequested &&
+                result.EngineResult is uint code && C2DockRetryResult(code) &&
+                !result.Detail.Contains("MISSING:",StringComparison.Ordinal) && used++<C2DockStageRetries;
+            string Heading(bool mount)
             {
-                Task<AiHeadActionResult>? viewAction=null;
-                RoomPose viewingGoal = default;
-                uint viewingOrigin = 0;
-                uint? observedAfter=null;
-                bool closeIn=false;
+                if(!Current())return "n/a";
+                var actual=manipulation.World.GetLocatedObjectById(chargerId);
+                if(actual is null || actual.OriginId!=owner.CurrentOriginId)return "n/a";
+                using var robot=manipulation.NativeMainSnapshot(owner);
+                if(robot is null)return "n/a";
+                double wanted=actual.NativePose.AngleAroundZ+(mount?Math.PI:0);
+                return FormattableString.Invariant($"{Math.Abs(Math.IEEERemainder(robot.Value.AngleAroundZ-wanted,Math.Tau))*180/Math.PI:F1}");
+            }
+            async Task<AiPickupActionResult> Stage(string stage,bool drive=false,bool align=false,bool mount=false)
+            {
+                Task<AiPickupActionResult> task;
+                RoomPose? goal=null;uint stageOrigin=0;
+                AiPickupActionResult Rejected(string reason,bool retired=false)
+                {
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: stage={stage}, result=not-admitted, headingErrorDeg=n/a, reason={reason}");
+                    return new(false,null,reason,retired);
+                }
                 using(engine.EnterSynchronousOwner())
                 {
-                    if(!Current())return Fail("robot owner retired before attempt "+attempt,true);
-                    if(cancel.IsCancellationRequested)return Fail("cancelled before attempt "+attempt);
-                    if(C2DockUnsafe(owner,manager) is { } unsafeReason)return Fail(unsafeReason);
-                    if(owner.ActionList.ExternalActionsDisabled)return Fail("external actions disabled by a reaction");
-                    if (last is not null && _robot.Sensors.OnChargerContacts)
-                        return last with { ConfirmedDockContactTimestamp = owner.StoredState?.Timestamp,
-                            Detail = last.Detail + "; charger contacts confirmed before retry" };
+                    if(!Current())return Rejected($"owner retired before {stage}",true);
+                    if(cancel.IsCancellationRequested)return Rejected($"cancelled before {stage}");
+                    if(C2DockUnsafe(owner,manager) is {} unsafeReason)return Rejected(unsafeReason);
+                    if(owner.ActionList.ExternalActionsDisabled)return Rejected("external actions disabled by reaction");
                     using var mutation=manipulation.World.EnterPoseMutation();
-                    string? reason=C2DockReadiness(owner,manipulation,chargerId);
-                    closeIn=C2CanUseCloseInMount(owner,manipulation,chargerId);
-                    if(!closeIn && (attempt>1 || reason is not null))
-                    {
-                        using var viewing=C2CopyViewingGoal(owner,manipulation,chargerId,out var age);
-                        trace.ViewingAgeMs=age;
-                        if(viewing is null)return Fail("no fresh current-origin charger sighting for a viewing approach (memory only or unavailable); drive to view first");
-                        engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: attempt {attempt} viewing approach ({reason??"re-observe after prior failure"})");
-                        if(!Current())return Fail("owner retired before viewing approach",true);
-                        uint tag=AllocateAiTag();
-                        if(tag==0)return Fail("no external action tag for viewing approach");
-                        // Native pre-dock DriveToObject constructs DriveToPose(head=true,
-                        // manual=false) at 0x005592E8..0x005592FE. Use the real runner and
-                        // normal collision/path planner, with our viewing goal.
-                        var drive=new DriveToPoseAction(manipulation,true,false,owner,Current);
-                        drive.SetNativeGoals([viewing]);
-                        viewingOrigin = owner.CurrentOriginId;
-                        viewingGoal = new(viewing.Translation.X, viewing.Translation.Y, viewing.AngleAroundZ);
-                        viewAction=AdmitAiAction(drive,owner,tag,cancel,"C2 charger viewing approach ended",true,Current,profile);
-                    }
-                }
-                if(viewAction is not null)
-                {
-                    var viewed=await viewAction.ConfigureAwait(false);
-                    if(!viewed.Admitted || viewed.EngineResult!=0 || viewed.OwnerRetired)
-                    {
-                        // A completed but slightly short native path (0x0055B056)
-                        // does not authorize blind travel. Only re-use a fresh,
-                        // independently qualifying close-in observation.
-                        using(engine.EnterSynchronousOwner())
-                        {
-                            if(viewed.Admitted && !viewed.OwnerRetired && viewed.EngineResult==0x04000002 &&
-                                Current() && !cancel.IsCancellationRequested && C2DockUnsafe(owner,manager) is null)
-                            {
-                                using var mutation=manipulation.World.EnterPoseMutation();
-                                closeIn=C2CanUseCloseInMount(owner,manipulation,chargerId);
-                            }
-                        }
-                        if(!closeIn)return Fail($"viewing approach failed: {viewed.Detail}, native result {viewed.EngineResult:X8}",viewed.OwnerRetired)
-                            with { DockViewingFailure = viewed.EngineResult is uint code ? (code, viewingOrigin, viewingGoal) : null };
-                    }
-                    {
-                        using(engine.EnterSynchronousOwner())
-                        {
-                            if(!Current())return Fail("owner retired after viewing approach",true);
-                            // Require a new accepted observation after the finished reposition,
-                            // not one from while the robot was driving.
-                            if(owner.CurrentOriginId!=viewingOrigin)return Fail("origin changed during viewing approach");
-                            observedAfter=owner.StoredState?.Timestamp;
-                            if(!observedAfter.HasValue)return Fail("no robot timestamp after viewing approach");
-                        }
-                        string? waitFailure=await C2WaitForDockView(owner,manipulation,manager,chargerId,observedAfter,viewingOrigin,closeIn,cancel,Current).ConfigureAwait(false);
-                        if(waitFailure is not null)return Fail(waitFailure,!Current());
-                    }
-                }
-
-                Task<AiPickupActionResult> mount;
-                using(engine.EnterSynchronousOwner())
-                {
-                    if(!Current())return Fail("robot owner retired before native mount",true);
-                    if(cancel.IsCancellationRequested)return Fail("cancelled before native mount");
-                    if(observedAfter.HasValue && owner.CurrentOriginId!=viewingOrigin)return Fail("origin changed before native mount");
-                    if(C2DockUnsafe(owner,manager) is { } unsafeReason)return Fail(unsafeReason);
-                    using var mutation=manipulation.World.EnterPoseMutation();
-                    closeIn=closeIn && C2CanUseCloseInMount(owner,manipulation,chargerId);
-                    if(!closeIn && C2DockReadiness(owner,manipulation,chargerId) is { } reason)return Fail(reason);
                     var actual=manipulation.World.GetLocatedObjectById(chargerId);
-                    using var live=C2CopyLiveDockPose(owner,actual,observedAfter);
-                    if(live is null || actual is null)return Fail("fresh current-origin native charger pose unavailable");
-                    trace.MountAgeMs=unchecked(owner.StoredState!.Timestamp-actual.LastObservedTimestamp);
-                    // Detached geometry snapshot for this single native compound, never
-                    // inserted into the world. The native camera servo remains live.
+                    using var live=C2CopyLiveDockPose(owner,actual);
+                    if(live is null || actual is null)return Rejected($"no fresh current-origin charger sighting for {stage} (memory only or unavailable); drive to view first");
+                    var age=unchecked(owner.StoredState!.Timestamp-actual.LastObservedTimestamp);
+                    if(drive)
+                    {
+                        trace.ViewingAgeMs=age;
+                        using var pre=ChargerGeometry.PreDockPose(live);
+                        stageOrigin=owner.CurrentOriginId;
+                        goal=new(pre.Translation.X,pre.Translation.Y,pre.AngleAroundZ);
+                    }
+                    if(mount)trace.MountAgeMs=age;
                     var geometry=new ObservableObject(chargerId,ObjectType.Charger_Basic,ChargerGeometry.Markers)
                     { OriginId=owner.CurrentOriginId,PoseState=PoseState.Known,LastObservedTimestamp=actual.LastObservedTimestamp,Pose=live };
-                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: native mount attempt {attempt}/{C2DockMaximumAttempts} using fresh native flat pose (memory only for search/readiness)");
-                    if(closeIn)engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: fresh close-in pose; using native MountCharger without pre-dock drive");
-                    mount=QueueAiMountChargerNativeAsync(chargerId,profile,cancel,owner,geometry,closeIn);
+                    task=QueueAiMountChargerNativeAsync(chargerId,profile,cancel,owner,geometry,c2CloseIn:!drive,
+                        c2DriveOnly:drive,c2AlignOnly:align,c2SkipAlign:mount);
                 }
-                last=await mount.ConfigureAwait(false);
-                // Session 8 G1: native NOT_ON_CHARGER (0x04000006) preceded the
-                // contact report by 57 ms. BackupOntoChargerAction::CheckIfDone
-                // 0x0054E7A8 returns the native result unchanged. Our host policy waits 500 ms before
-                // deciding whether another viewing approach is appropriate.
-                // The native result is retained; contacts are a separate observation.
-                if(last.Admitted && !last.OwnerRetired && last.EngineResult is > 0 and
-                    not (EngineActionResult.Cancelled or EngineActionResult.Interrupted or EngineActionResult.NotStarted or EngineActionResult.TracksLocked)
-                    && !last.Detail.Contains("MISSING:", StringComparison.Ordinal) && !cancel.IsCancellationRequested)
+                var result=await task.ConfigureAwait(false);
+                using(engine.EnterSynchronousOwner())
+                {
+                    using var mutation=manipulation.World.EnterPoseMutation();
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: stage={stage}, result={result.EngineResult:X8}, headingErrorDeg={Heading(mount)}");
+                }
+                return drive && result.EngineResult is uint code && code!=0 && goal is {} g
+                    ? result with {DockViewingFailure=(code,stageOrigin,g)} : result;
+            }
+            async Task<string?> Reobserve(uint origin)
+            {
+                uint? stamp;
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(!Current())return "owner retired before fresh sighting";
+                    if(owner.CurrentOriginId!=origin)return "origin changed during docking stage";
+                    stamp=owner.StoredState?.Timestamp;
+                    if(!stamp.HasValue)return "no robot timestamp after docking stage";
+                }
+                return await C2WaitForDockView(owner,manipulation,manager,chargerId,stamp,origin,false,cancel,Current).ConfigureAwait(false);
+            }
+            while(true)
+            {
+                uint origin;
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(!Current())return Fail("owner retired before drive-to",true);
+                    origin=owner.CurrentOriginId;
+                    if(last is not null && _robot.Sensors.OnChargerContacts)
+                        return last with { ConfirmedDockContactTimestamp=owner.StoredState?.Timestamp };
+                }
+                var drive=await Stage("drive-to",drive:true).ConfigureAwait(false);
+                if(!drive.Admitted || drive.EngineResult!=0 || drive.OwnerRetired)
+                {
+                    last=drive;
+                    if(Retry(drive,ref driveRetries))
+                    {
+                        engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: retry drive-to {driveRetries}/{C2DockStageRetries}");
+                        bool needFresh;
+                        using(engine.EnterSynchronousOwner())
+                        {
+                            if(!Current())return Fail("owner retired before drive retry",true);
+                            using var live=C2CopyLiveDockPose(owner,manipulation.World.GetLocatedObjectById(chargerId));
+                            needFresh=live is null;
+                        }
+                        if(needFresh && await Reobserve(origin).ConfigureAwait(false) is {} freshFailure)return Fail(freshFailure,!Current());
+                        continue;
+                    }
+                    return Fail("drive-to stage ended: "+drive.Detail,drive.OwnerRetired);
+                }
+                string? denied=await Reobserve(origin).ConfigureAwait(false);
+                if(denied is not null)return Fail(denied,!Current());
+                while(true)
+                {
+                    var align=await Stage("turn-to-dock",align:true).ConfigureAwait(false);
+                    if(align.Admitted && align.EngineResult==0 && !align.OwnerRetired)break;
+                    last=align;
+                    if(!Retry(align,ref alignRetries))return Fail("turn-to-dock stage ended: "+align.Detail,align.OwnerRetired);
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: retry turn-to-dock {alignRetries}/{C2DockStageRetries}");
+                    denied=await Reobserve(origin).ConfigureAwait(false);
+                    if(denied is not null)return Fail(denied,!Current());
+                }
+                last=await Stage("mount",mount:true).ConfigureAwait(false);
+                if(last.Admitted && !last.OwnerRetired && last.EngineResult is >0 &&
+                    !last.Detail.Contains("MISSING:",StringComparison.Ordinal) && !cancel.IsCancellationRequested)
                 {
                     await C2WaitForChargerContact(owner,Current,cancel).ConfigureAwait(false);
                     using(engine.EnterSynchronousOwner())
                     {
                         if(!Current())return Fail("owner retired while waiting for charger contacts",true);
-                        if(C2DockUnsafe(owner,manager) is { } unsafeReason)return Fail(unsafeReason);
+                        if(C2DockUnsafe(owner,manager) is {} unsafeReason)return Fail(unsafeReason);
                         if(_robot.Sensors.OnChargerContacts)
-                        {
-                            engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: contacts confirmed after native mount result; no retry");
                             return last with { Detail=last.Detail+"; charger contacts confirmed after native result; no retry",
-                                ConfirmedDockContactTimestamp = owner.StoredState?.Timestamp };
-                        }
+                                ConfirmedDockContactTimestamp=owner.StoredState?.Timestamp };
                         if(_robot.Sensors.OnChargerPlatform)return Fail("on charger platform without confirmed contacts; no retry");
                     }
                 }
-                if(last.Admitted && last.EngineResult==0 && !last.OwnerRetired)
-                {
-                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: native mount succeeded on attempt {attempt}");
-                    return last with { Detail=$"{CozmoC2Settings.ChargerDockName}: mounted on attempt {attempt}; "+
-                        (last.DockSeatAttempts>0?$"seated after {last.DockSeatAttempts} wiggle(s); ":"")+last.Detail };
-                }
-                // Seating is one bounded stage for the entire host mount call.
-                if(last.DockSeatAttempts>0)return Fail($"seating ended after {last.DockSeatAttempts} attempt(s) without contact");
-                if(last.OwnerRetired || !last.Admitted || cancel.IsCancellationRequested ||
-                    last.EngineResult is EngineActionResult.Cancelled or EngineActionResult.Interrupted or EngineActionResult.NotStarted or EngineActionResult.TracksLocked ||
-                    last.Detail.Contains("MISSING:",StringComparison.Ordinal))
-                    return Fail($"native attempt {attempt} ended without a retry",last.OwnerRetired);
-                if(attempt==C2DockMaximumAttempts)
-                    return Fail($"native mount failed after {attempt} attempts");
+                if(last.Admitted && last.EngineResult==0 && !last.OwnerRetired)return last;
+                if(last.DockSeatAttempts>0)return Fail("bounded seating ended without contact");
+                if(!Retry(last,ref mountRetries))return Fail("mount stage ended: "+last.Detail,last.OwnerRetired);
+                engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: retry mount {mountRetries}/{C2DockStageRetries}; re-drive and re-observe");
+                // Forward recovery moves away from the charger. Re-acquire
+                // its marker by turning in place on the native current-origin
+                // located object before the fresh-sighting gate; never drive
+                // to a remembered pose.
+                Task<AiTurnToObjectActionResult>? turn=null;
                 using(engine.EnterSynchronousOwner())
                 {
-                    if(!Current())return Fail("robot owner retired after native mount",true);
-                    if(C2DockUnsafe(owner,manager) is { } unsafeReason)return Fail(unsafeReason);
-                    if(owner.ActionList.ExternalActionsDisabled)return Fail("reaction preempted native mount");
-                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: native attempt {attempt} failed ({last.EngineResult:X8}); re-observe before retry");
+                    if(!Current() || owner.CurrentOriginId!=origin)return Fail("owner/origin changed after mount",true);
+                    if(C2DockUnsafe(owner,manager) is {} unsafeReason)return Fail(unsafeReason);
+                    using var mutation=manipulation.World.EnterPoseMutation();
+                    var actual=manipulation.World.GetLocatedObjectById(chargerId);
+                    if(actual is {IsLocated:true} && actual.OriginId==origin)
+                    {
+                        using var robot=manipulation.NativeMainSnapshot(owner);
+                        if(robot is not null && Math.Abs(Math.IEEERemainder(robot.Value.AngleAroundZ-actual.NativePose.AngleAroundZ,Math.Tau))>Math.PI/2)
+                            turn=QueueAiTurnToObjectAsync(chargerId,(float)Math.PI,cancel);
+                    }
                 }
+                if(turn is not null)
+                {
+                    var turned=await turn.ConfigureAwait(false);
+                    using(engine.EnterSynchronousOwner())
+                    {
+                        using var mutation=manipulation.World.EnterPoseMutation();
+                        engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: stage=reacquire, result={turned.EngineResult:X8}, headingErrorDeg={Heading(false)}");
+                    }
+                    if(!turned.Admitted || turned.EngineResult!=0 || turned.OwnerRetired)return Fail("charger reacquisition turn failed: "+turned.Detail,turned.OwnerRetired);
+                }
+                denied=await Reobserve(origin).ConfigureAwait(false);
+                if(denied is not null)return Fail(denied,!Current());
             }
-            return Fail("retry limit reached");
         }
         catch(OperationCanceledException) when(cancel.IsCancellationRequested)
         { return Fail("cancelled while awaiting a fresh charger observation",!Current()); }
@@ -412,9 +439,7 @@ public sealed partial class CozmoMotion
                 using var live=C2CopyLiveDockPose(owner,m.World.GetLocatedObjectById(chargerId),observedAfter);
                 if(live is not null)
                 {
-                    var denied=closeIn && C2CanUseCloseInMount(owner,m,chargerId) ? null : C2DockReadiness(owner,m,chargerId);
-                    if(denied is null)return null;
-                    reason=denied;
+                    return null;
                 }
             }
             var remaining=C2DockObservationTimeout-elapsed.Elapsed;

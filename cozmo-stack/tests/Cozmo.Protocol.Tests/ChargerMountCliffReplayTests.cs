@@ -566,9 +566,59 @@ public sealed class ChargerMountCliffReplayTests
     }
 
     [Theory]
+    [InlineData(199.0008,8.8197,3.0855255,47.29994,53.40913,2.9192874)]
+    [InlineData(206.1667,-8.38569,2.7394726,56.30598,90.50344,2.4805861)]
+    public void SessionDecemberFourPreActionPoseUsesFifteenDegreesOnlyForC2(double x,double y,double yaw,double cx,double cy,double cyaw)
+    {
+        using var f=new Fixture();
+        Setup(f,true);
+        f.X=(float)x;f.Y=(float)y;f.Yaw=(float)yaw;f.Motors();
+        var owner=f.Robot;var charger=f.M.World.GetLocatedObjectById(4)!;
+        using var pose=new Pose3d(Rotation3d.FromAngleAxis((float)cyaw,new Vec3(0,0,1)),new Vec3(cx,cy,0),parent:owner.GetNativeOrigin(owner.CurrentOriginId));
+        charger.Pose=pose;
+        var native=new DriveToObjectAction(f.M,4,PreActionType.Docking){NativeOwner=owner};
+        bool inPosition=false;
+        Assert.Equal(ActionResult.Success,native.GetPossiblePoses(charger,out _,ref inPosition));
+        Assert.False(inPosition);
+        native.PreActionAngleTolerance=CozmoMotion.C2DockDriveAngleToleranceRad;
+        Assert.Equal(ActionResult.Success,native.GetPossiblePoses(charger,out _,ref inPosition));
+        Assert.True(inPosition,native.LastPreActionCheckForDiagnostics);
+        f.Yaw=(float)(cyaw+20*Math.PI/180);f.Motors();
+        Assert.Equal(ActionResult.Success,native.GetPossiblePoses(charger,out _,ref inPosition));
+        Assert.False(inPosition);
+        Assert.True(CozmoMotion.C2DockRetryResult((uint)ActionResult.DidNotReachPreActionPose));
+        Assert.False(CozmoMotion.C2DockRetryResult((uint)ActionResult.BadPose));
+    }
+
+    [Fact]
+    public async Task C2TwentyDegreeArrivalRetriesDriveTo()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,engineOptions:new CozmoEngineOptions
+        {ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",C2=new CozmoC2Settings {ChargerMemory=true,ChargerDock=true}});
+        Setup(f,true);f.Yaw=(float)(20*Math.PI/180);f.Motors();
+        var owner=f.Robot;var charger=f.M.World.GetLocatedObjectById(4)!;
+        charger.LastObservedTimestamp=owner.StoredState!.Timestamp;
+        owner.Engine.C2ChargerMemory.Observe(owner,charger,4,charger.NativePose);
+        using var cancel=new CancellationTokenSource();
+        var pending=f.Rig.Robot.Motion.QueueAiMountChargerAsync(4,cancel.Token);
+        var first=Assert.IsType<NativeDriveToMountChargerRunner>(owner.ActionList.GetCurrentAction());
+        first.Drive.Initialized=true;
+        try
+        {
+            for(int i=0;i<100&&!f.Rig.Log.Any(l=>l.Contains("retry drive-to 1/2"));i++)
+            {f.Motors();await Task.Delay(1);}
+            Assert.Contains(f.Rig.Log,l=>l.Contains("stage=drive-to, result=04000001"));
+            Assert.Contains(f.Rig.Log,l=>l.Contains("retry drive-to 1/2"));
+            Assert.False(pending.IsCompleted);
+        }
+        finally {cancel.Cancel();f.Rig.Tick();owner.ActionList.Clear();}
+        await pending.WaitAsync(TimeSpan.FromSeconds(3));
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(3)]
-    public async Task C2DockRequiresFusedSightingsAndKeepsOnlyRampReactionLocked(int sightings)
+    public async Task C2DockStartsFromFreshSightingsAndKeepsOnlyRampReactionLocked(int sightings)
     {
         using var f=new Fixture(preloadAnimations:true,pumpAnimations:true,sourceNvEmpty:true,keepNeedsFull:true,
             engineOptions:new CozmoEngineOptions { ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),
@@ -594,15 +644,13 @@ public sealed class ChargerMountCliffReplayTests
         {
             Assert.False(manager.IsReactionTriggerEnabled(ReactionTrigger.UnexpectedMovement));
             Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected));
-            if(sightings==3)
-            {
-                var mount=Assert.IsType<NativeDriveToMountChargerRunner>(owner.ActionList.GetCurrentAction());
-                Assert.NotNull(mount.C2Geometry);
-                Assert.NotSame(charger,mount.C2Geometry);
-                Assert.Equal(0,mount.C2Geometry!.NativePose.Translation.Z);
-            }
-            else
-                Assert.IsType<DriveToPoseAction>(owner.ActionList.GetCurrentAction());
+            var drive=Assert.IsType<NativeDriveToMountChargerRunner>(owner.ActionList.GetCurrentAction());
+            Assert.NotNull(drive.C2Geometry);
+            Assert.NotSame(charger,drive.C2Geometry);
+            Assert.Equal(0,drive.C2Geometry!.NativePose.Translation.Z);
+            Assert.Single(drive.Children);
+            Assert.Same(drive.Drive,drive.Children[0]);
+            Assert.Equal(CozmoMotion.C2DockDriveAngleToleranceRad,drive.Drive.Action.PreActionAngleTolerance);
         }
         finally
         {
@@ -643,9 +691,9 @@ public sealed class ChargerMountCliffReplayTests
         try
         {
             var mount=Assert.IsType<NativeDriveToMountChargerRunner>(owner.ActionList.GetCurrentAction());
-            Assert.True(mount.C2CloseIn);
+            Assert.False(mount.C2CloseIn);
             Assert.Single(mount.Children);
-            Assert.DoesNotContain(mount.Drive,mount.Children);
+            Assert.Same(mount.Drive,mount.Children[0]);
             Assert.True(owner.BehaviorManagerOwner!.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected));
         }
         finally { cancel.Cancel(); f.Rig.Tick(); owner.ActionList.Clear(); }
@@ -833,8 +881,11 @@ public sealed class ChargerMountCliffReplayTests
         Assert.Contains(owner.Engine.RoomMap.Hazards(owner,true),h=>h.Type==MemoryMapContentType.ObstacleCharger);
     }
 
-    [Fact]
-    public async Task C2RampLipSeatNativeMoveStopsAtFirstContact()
+    [Theory]
+    [InlineData(22.2012,10.04535,.1662381,false)]
+    [InlineData(.99454,-13.94067,.2588865,false)]
+    [InlineData(16,0,0,true)]
+    public async Task C2StagedReplayMountsAfterRecordedArrivalOrDrivesForwardOnRetry(double x,double y,double yaw,bool forwardRetry)
     {
         // Explicit firmware model: complete native marker alignment at a known
         // close pose, feed the detector the session-11 reverse wheel/gyro states
@@ -849,6 +900,8 @@ public sealed class ChargerMountCliffReplayTests
             engineOptions:new CozmoEngineOptions {ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),
                 BlockPoolPath="",C2=new CozmoC2Settings {ChargerMemory=true,ChargerDock=true}});
         Setup(f,true);
+        // Recorded end poses are transformed into a charger-at-(180,0), yaw0 frame.
+        f.X=(float)x;f.Y=(float)y;f.Yaw=(float)yaw;f.Motors();
         var owner=f.Robot;
         var origin=owner.GetNativeOrigin(owner.CurrentOriginId);
         var charger=f.M.World.GetLocatedObjectById(4)!;
@@ -861,27 +914,46 @@ public sealed class ChargerMountCliffReplayTests
         using var cancel=new CancellationTokenSource();
         var pending=f.Rig.Robot.Motion.QueueAiMountChargerAsync(4,cancel.Token);
         var root=Assert.IsType<NativeDriveToMountChargerRunner>(owner.ActionList.GetCurrentAction());
-        Assert.True(root.C2CloseIn);
+        Assert.False(root.C2CloseIn);
+        // Supply the recorded drive-end boundary; actual native final pose
+        // check (not a fabricated result) must admit the 9.5/14.8 deg arrivals.
+        root.Drive.Initialized=true;
         int mark=f.Rig.Mark();
         try
         {
-            for(int i=0;i<35&&!f.Rig.SentSince(mark).OfType<DockWithObject>().Any();i++)
+            for(int i=0;i<100&&!f.Rig.SentSince(mark).OfType<DockWithObject>().Any();i++)
             {
                 f.Motors(RobotStatusFlag.IsBodyAccMode);
                 f.Image((uint)(61000+i),cube:true,cubeX:180,markerObjectType:ObjectType.Charger_Basic);
+                charger.LastObservedTimestamp=owner.StoredState!.Timestamp;
+                owner.Engine.C2ChargerMemory.Observe(owner,charger,4,charger.NativePose);
+                await Task.Delay(1);
             }
-            Assert.Single(f.Rig.SentSince(mark).OfType<DockWithObject>());
+            Assert.True(f.Rig.SentSince(mark).OfType<DockWithObject>().Count()==1,string.Join("\n",f.Rig.Log.Where(l=>l.Contains("C2:charger-dock:")||l.Contains("PreActionCheck:")||l.Contains("AlignWithObject")||l.Contains("DriveToObject")||l.Contains("TurnTowardsObject")).TakeLast(100)));
             // The native fixture is initially simulated for marker detection.
             // The same captured physical firmware response enables the native IMU detector.
             var firmware=Assert.IsType<FirmwareVersion>(Assert.Single(RecordedRobotInput.ReadInbound(bundle,
                 _=>true,30000,[0xEE],discardRetries:true)).Message);
             owner.HandleFirmwareVersion(firmware);
             f.X=115;f.Y=0;f.Yaw=0;f.Motors(RobotStatusFlag.IsPickingOrPlacing);
-            using(var alignedPose=new Pose3d(Rotation3d.Identity,new Vec3(180,0,0),parent:origin)) charger.Pose=alignedPose;
+            // The rendered view can update localization; synthesize the successful
+            // firmware marker-alignment endpoint in the *actual* MAIN frame,
+            // not the raw firmware x/y frame (which may now have a correction).
+            charger=f.M.World.GetLocatedObjectById(4)!;
+            var alignedMain=owner.GetCheckedMainPose();
+            // A one-degree residual avoids an exactly pi sign tie in the instantaneous firmware model.
+            double headingAtAlign=alignedMain.AngleAroundZ+Math.PI/180;
+            var alignedPosition=alignedMain.Translation+new Vec3(65*Math.Cos(headingAtAlign),65*Math.Sin(headingAtAlign),0);
+            using(var alignedPose=new Pose3d(Rotation3d.FromAngleAxis((float)headingAtAlign,new Vec3(0,0,1)),alignedPosition,parent:owner.GetNativeOrigin(owner.CurrentOriginId))) charger.Pose=alignedPose;
             charger.LastObservedTimestamp=owner.StoredState!.Timestamp;
+            using(var flat=CozmoMotion.C2CopyLiveDockPose(owner,charger)) Assert.NotNull(flat);
             f.Rig.Data(new PickAndPlaceResult {Field0=owner.StoredState.Timestamp,Field1=true});
             f.Motors();
-            WaitFor(f,mark,sent=>sent.OfType<ExecutePath>().Any());
+            for(int i=0;i<100&&!f.Rig.SentSince(mark).OfType<ExecutePath>().Any();i++)
+            {f.Motors();await Task.Delay(1);}
+            Assert.True(f.Rig.SentSince(mark).OfType<ExecutePath>().Any(),string.Join("\n",f.Rig.Log.TakeLast(180)));
+            root=Assert.IsType<NativeDriveToMountChargerRunner>(owner.ActionList.GetCurrentAction());
+            Assert.True(root.C2CloseIn); // distinct mount-only stage, no second align
             var reverse=Assert.Single(f.Rig.SentSince(mark).OfType<ExecutePath>());
             var backup=Assert.Single(f.Rig.SentSince(mark).OfType<AppendPathSegmentLine>());
             Assert.Equal(-30,backup.Speed.SpeedMmps);
@@ -892,6 +964,23 @@ public sealed class ChargerMountCliffReplayTests
             // not the fixture's assumed world frame.
             var start=owner.GetCheckedMainPose().Translation; var heading=owner.GetCheckedMainPose().AngleAroundZ;
             f.X=(float)(start.X-110*Math.Cos(heading));f.Y=(float)(start.Y-110*Math.Sin(heading));
+            if(forwardRetry)
+            {
+                f.X=(float)(start.X-120*Math.Cos(heading));f.Y=(float)(start.Y-120*Math.Sin(heading));f.Motors();
+                DeliverPath(f,reverse.EventId,PathEventType.Completed);
+                for(int i=0;i<100&&f.Rig.SentSince(mark).OfType<ExecutePath>().Count()<2;i++)
+                {f.Motors();await Task.Delay(1);}
+                var retry=Assert.Single(f.Rig.SentSince(mark).OfType<AppendPathSegmentLine>(),line=>line.Speed.SpeedMmps==100);
+                Assert.InRange(Math.Sqrt(Math.Pow(retry.XEndMm-retry.XStartMm,2)+Math.Pow(retry.YEndMm-retry.YStartMm,2)),119.99,120.01);
+                var retryPath=f.Rig.SentSince(mark).OfType<ExecutePath>().Last();
+                DeliverPath(f,retryPath.EventId,PathEventType.Started);
+                f.X=(float)(start.X);f.Y=(float)(start.Y);f.Motors();
+                DeliverPath(f,retryPath.EventId,PathEventType.Completed);
+                for(int i=0;i<150&&!f.Rig.Log.Any(l=>l.Contains("retry mount 1/2"));i++)
+                {f.Motors();await Task.Delay(5);}
+                Assert.Contains(f.Rig.Log,l=>l.Contains("retry mount 1/2"));
+                return;
+            }
             uint baseStamp=owner.StoredState!.Timestamp;
             for(int i=0;i<states.Length && root.Mount.C2SeatAttempts==0;i++)
             {
@@ -913,6 +1002,9 @@ public sealed class ChargerMountCliffReplayTests
             f.Rig.Tick();
             var result=await pending.WaitAsync(TimeSpan.FromSeconds(3));
             Assert.Equal(0u,result.EngineResult);
+            Assert.Contains(f.Rig.Log,l=>l.Contains("stage=drive-to, result=00000000"));
+            Assert.Contains(f.Rig.Log,l=>l.Contains("stage=turn-to-dock, result=00000000"));
+            Assert.Contains(f.Rig.Log,l=>l.Contains("stage=mount, result=00000000"));
             Assert.Equal(1,result.DockSeatAttempts);
             Assert.True(f.Rig.Robot.Sensors.OnChargerContacts);
             Assert.Equal(2,f.Rig.SentSince(mark).OfType<ExecutePath>().Count());

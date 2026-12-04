@@ -474,6 +474,9 @@ public sealed class DriveToObjectAction
     // fidelity: M12-011
     /// <summary><c>+0x14C</c>: Radians 0x3E060A92 (7.5 degrees), the ctor's <c>GetPossiblePoses</c> angle tolerance (research Q12.6, 0x0055850C).</summary>
     public static readonly double PreActionAngleToleranceRad = BitConverter.UInt32BitsToSingle(0x3E060A92);
+    // Native field +0x14C, initialized at 0x0055850C and read at 0x00558C80.
+    // Only C2 charger drive sets the later-robot 15-degree host policy.
+    internal double PreActionAngleTolerance { get; set; }=PreActionAngleToleranceRad;
     /// <summary>
     /// The ActionType <c>DriveToPlaceCarriedObjectAction</c>'s constructor 0x00559CD4 passes to the 7-arg base: 2 when
     /// its first bool is non-zero (0x00559CDE/0x00559CE4/0x00559CE8); its only caller passes 1 there
@@ -554,7 +557,7 @@ public sealed class DriveToObjectAction
         string inputDiagnostic="MAIN="+NativePoseTrace(robot)+" object="+NativePoseTrace(obj.NativePose);
         _trace.Add("NativePreActionInputs "+inputDiagnostic);
         _m.World.SelectedObjectId=obj.ObjectId;
-        var output = DockPreActionPoses.Get(new PreActionPoseInput(obj, ActionType, FlagA: false, PreActionAngleToleranceRad, DistanceFromMarkerMm, UseApproachAngle, ApproachAngleRad),
+        var output = DockPreActionPoses.Get(new PreActionPoseInput(obj, ActionType, FlagA: false, PreActionAngleTolerance, DistanceFromMarkerMm, UseApproachAngle, ApproachAngleRad),
                                             robot.Value, (NativeOwner??_m.Robot.Engine.Robot)!.CarryingOwner!.CarriedObjectId,
                                             () => _m.NativeObstacles(robot.Value,NativeOwner), _trace);
         if (output.Result != ActionResult.Success) return output.Result;
@@ -569,7 +572,7 @@ public sealed class DriveToObjectAction
         string yaw = output.CheckedYawRad is { } tested
             ? FormattableString.Invariant($"{tested:R}") : "not-tested";
         LastPreActionCheckForDiagnostics = FormattableString.Invariant(
-            $"object={obj.ObjectId} offsetMm=({output.OffsetX:R},{output.OffsetY:R}) thresholdMm=({output.ThresholdX:R},{output.ThresholdY:R}) yawRad={yaw} yawLimitRad={PreActionAngleToleranceRad + DockPreActionPoses.YawSlack:R} inPosition={output.InPosition} {inputDiagnostic}");
+            $"object={obj.ObjectId} offsetMm=({output.OffsetX:R},{output.OffsetY:R}) thresholdMm=({output.ThresholdX:R},{output.ThresholdY:R}) yawRad={yaw} yawLimitRad={PreActionAngleTolerance + DockPreActionPoses.YawSlack:R} inPosition={output.InPosition} {inputDiagnostic}");
         _trace.Add("NativePreActionGoals "+string.Join(";",output.Poses.Select(p=>NativePoseTrace(p.WorldPose))));
         _trace.Add($"GetPreActionPoses: {output.Poses.Count} pose(s), closest #{output.ClosestIndex} at |d|=({output.OffsetX:F1},{output.OffsetY:F1}), threshold=({output.ThresholdX:F1},{output.ThresholdY:F1}), inPosition={output.InPosition}");
         if (alreadyInPosition) _trace.Add("DriveToObjectAction.GetPossiblePoses.UseRobotPose: Robot's current pose is close enough to preAction pose");

@@ -477,7 +477,8 @@ public sealed partial class CozmoMotion
 
     private async Task<AiPickupActionResult> QueueAiMountChargerNativeAsync(uint chargerId,
         Manipulation.PathMotionProfile? motionProfile, CancellationToken cancellationToken,
-        EngineRobot? expectedOwner = null, Vision.ObservableObject? c2Geometry = null, bool c2CloseIn = false)
+        EngineRobot? expectedOwner = null, Vision.ObservableObject? c2Geometry = null, bool c2CloseIn = false,
+        bool c2DriveOnly=false,bool c2AlignOnly=false,bool c2SkipAlign=false)
     {
         AiPickupActionResult Reject(string detail,bool retired=false)
         { c2Geometry?.DisposeC2ChargerGeometry(); return new(false,null,detail,retired); }
@@ -499,7 +500,7 @@ public sealed partial class CozmoMotion
             uint tag=AllocateAiTag();
             if(tag==0)return Reject("No external action tag is available");
             bool Current()=>!owner.Lifetime.Destroying && ReferenceEquals(engine.Robot,owner) && !runtime.IsRetired && ReferenceEquals(owner.NativeBehaviorRuntime,runtime);
-            action=new Manipulation.NativeDriveToMountChargerRunner(manipulation,owner,chargerId,Current,c2Geometry,c2CloseIn);
+            action=new Manipulation.NativeDriveToMountChargerRunner(manipulation,owner,chargerId,Current,c2Geometry,c2CloseIn,c2DriveOnly,c2AlignOnly,c2SkipAlign);
             task=AdmitAiAction(action,owner,tag,cancellationToken,"Native charger mount ended",true,()=>Current() && AiOwnerReady(engine,owner), motionProfile);
         }
         var result=await task.ConfigureAwait(false);

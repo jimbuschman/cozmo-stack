@@ -15,7 +15,7 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
     internal ObservableObject? C2Geometry { get; private set; }
 
     internal NativeDriveToMountChargerRunner(ManipulationSystem m, EngineRobot owner, uint id, Func<bool> current,
-        ObservableObject? c2Geometry = null, bool c2CloseIn = false)
+        ObservableObject? c2Geometry = null, bool c2CloseIn = false, bool c2DriveOnly=false, bool c2AlignOnly=false, bool c2SkipAlign=false)
         : base(() => m.Robot.Engine.Timer.SecondsF)
     {
         SourceLog = (level, channel, key, text) => m.Robot.Engine.EmitSourceLog(level, channel, key, text);
@@ -28,6 +28,11 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         Drive.Unavailable = Unavailable;
         C2Geometry = c2Geometry;
         Drive.C2ChargerGeometry = c2Geometry;
+        if(c2DriveOnly)
+        {
+            Drive.Action.PreActionAngleTolerance=CozmoMotion.C2DockDriveAngleToleranceRad;
+            Drive.C2FreshGeometryAtEnd=true;
+        }
         // 0x0054E856..0x0054E87A: same robot, copied ID, +0x80=false (handler
         // useManualSpeed), +0x81=false (handler literal zero).
         Mount = new(m, id, flag80: false, flag81: false) { C2Geometry = c2Geometry };
@@ -35,7 +40,7 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         C2CloseIn = c2Geometry is not null && c2CloseIn;
         if (!C2CloseIn) AddAction(Drive, false, false);
         else Drive.RetireNeverAdmittedTree(); // C2 uses the handler's MountCharger-only branch (0x0052A2D6).
-        AddAction(new MountRunner(m, owner, Mount, Live), false, false);
+        if(!c2DriveOnly)AddAction(new MountRunner(m, owner, Mount, Live,c2AlignOnly,c2SkipAlign), false, false);
     }
 
     private void Unavailable(NativeActionUnavailable error)
@@ -85,6 +90,7 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
     {
         private readonly MountChargerAction _mount;
         private readonly EngineRobot _owner;
+        private readonly bool _c2AlignOnly,_c2SkipAlign;
         private CompoundActionSequential? _stage;
         private Stage _phase;
 
@@ -116,12 +122,13 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         public override string? NativeName => ActionName;
         public override byte? GetCompletionVariant() => 6;
 
-        internal MountRunner(ManipulationSystem m, EngineRobot owner, MountChargerAction mount, Func<bool> current)
+        internal MountRunner(ManipulationSystem m, EngineRobot owner, MountChargerAction mount, Func<bool> current,bool c2AlignOnly=false,bool c2SkipAlign=false)
             : base(m, 0x11, 7) // IAction constructor at 0x0054E046.
         {
             ScopedOwner = _owner = owner;
             ScopedParentCurrent = current;
             _mount = mount;
+            _c2AlignOnly=c2AlignOnly;_c2SkipAlign=c2SkipAlign;
         }
 
         public override int Init()
@@ -130,6 +137,7 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             if (!Live()) return unchecked((int)EngineActionResult.Cancelled);
             var result = _mount.Initialize(); // 0x0054E106..0x0054E126, includes the charger ID store.
             if (result != ActionResult.Success) return unchecked((int)result);
+            if(_c2SkipAlign)return unchecked((int)StartTurnAndMount());
 
             SetStage(Stage.Align,
                 new AlignRunner(M, _owner, _mount.CreateAlignAction(), Live, _mount.C2Geometry),
@@ -152,19 +160,9 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
 
             if (_phase == Stage.Align && result == 0)
             {
-                // 0x0054E2FA then 0x0054E314: configure and tick the next compound in the same update.
-                using var mutation = M.World.EnterPoseMutation();
-                var (configured, angle, liftBelow) = _mount.ConfigureTurnAndMount(_owner);
-                if (configured != 0) return configured;
-                var turn = new NativeTurnInPlaceRunner(M, _owner, angle,
-                    MountChargerAction.TurnMaxSpeedRadPerSec, MountChargerAction.TurnAccelRadPerSec2, 0, true)
-                    { ScopedParentCurrent = Live };
-                var backup = _backup = new BackupRunner(M, _owner, _mount);
-                if (liftBelow)
-                    SetStage(Stage.Mount, turn,
-                        M.Robot.Motion.CreateNativeLiftChild(MountChargerAction.LiftHeightForMountMm,
-                            MountChargerAction.LiftToleranceMm, _owner, Live), backup);
-                else SetStage(Stage.Mount, turn, backup);
+                if(_c2AlignOnly)return 0;
+                uint configured=StartTurnAndMount();
+                if(configured!=0)return configured;
                 return CheckIfDone();
             }
 
@@ -177,7 +175,15 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
                     if(_backup?.StallAtLip==true && SeatSafe() &&
                         result is (uint)ActionResult.RetryDriveDone or (uint)ActionResult.FailedTraversingPath)
                         return StartSeat();
-                    return result;
+                    // Vector-style C2 stages use the original Cozmo forward
+                    // recovery only on category-4 and only when safe/facing away.
+                    if(!_c2SkipAlign || !CozmoMotion.C2DockRetryResult(result) || !SeatSafe() || M.Robot.Sensors.OnChargerContacts || M.Robot.Sensors.OnChargerPlatform)return result;
+                    using var currentPose=M.World.EnterPoseMutation();
+                    var target=M.World.GetLocatedObjectById(_mount.ChargerId);
+                    // The original 0x0054E374 checks charger yaw vs robot yaw.
+                    // Use the native located object in the same origin, never
+                    // historical memory. Fresh sighting required for next approach.
+                    if(target is null || target.OriginId!=_owner.CurrentOriginId || !target.IsLocated || _mount.InsideRetryWindow(_owner))return result;
                 }
                 using var mutation = M.World.EnterPoseMutation();
                 if (!_mount.InsideRetryWindow(_owner))
@@ -194,6 +200,24 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             if(_phase==Stage.Seat && result is (uint)ActionResult.RetryDriveDone or (uint)ActionResult.FailedTraversingPath)
                 return StartSeat();
             return _phase == Stage.Retry && result == 0 ? (uint)MountChargerAction.RetryDriveResult : result;
+        }
+
+        private uint StartTurnAndMount()
+        {
+        // 0x0054E458 configures the original turn/lift/backup compound.
+            using var mutation = M.World.EnterPoseMutation();
+            var (configured, angle, liftBelow) = _mount.ConfigureTurnAndMount(_owner);
+            if (configured != 0) return configured;
+            var turn = new NativeTurnInPlaceRunner(M, _owner, angle,
+                MountChargerAction.TurnMaxSpeedRadPerSec, MountChargerAction.TurnAccelRadPerSec2, 0, true)
+                { ScopedParentCurrent = Live };
+            var backup = _backup = new BackupRunner(M, _owner, _mount);
+            if (liftBelow)
+                SetStage(Stage.Mount, turn,
+                    M.Robot.Motion.CreateNativeLiftChild(MountChargerAction.LiftHeightForMountMm,
+                        MountChargerAction.LiftToleranceMm, _owner, Live), backup);
+            else SetStage(Stage.Mount, turn, backup);
+            return 0;
         }
 
         private void SetStage(Stage phase, params ActionRunner[] children)
@@ -328,7 +352,8 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             if(c2Geometry is not null && !PoseTreeNode.HasSameRoot(c2Geometry.NativePose.Node,owner.GetNativeOrigin(owner.CurrentOriginId).Node))
                 return 0x03000005;
             var pre = DockPreActionPoses.GetNative(new(geometry, (PreActionType)align.AlignmentPreActionType,
-                true, DockActionBase.PreActionAngleToleranceRad, 0, false, 0), main,
+                // IDockAction GetPreActionPoses 0x005508C8 / threshold 0x005513B0: reuse the approved C2 arrival corridor for its staged align entry; native mount retains 7.5 degrees.
+                true, c2Geometry is null ? DockActionBase.PreActionAngleToleranceRad : CozmoMotion.C2DockDriveAngleToleranceRad, 0, false, 0), main,
                 owner.CarryingOwner!.CarriedObjectId, () => M.NativeObstacles(main, owner), M.World);
             if (!Live()) return unchecked((int)EngineActionResult.Cancelled);
             if (pre.Result != ActionResult.Success) return unchecked((int)pre.Result);
