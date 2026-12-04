@@ -23,6 +23,11 @@ public sealed partial class CozmoBridge
     private bool? motionMoving;
     private DateTimeOffset motionStateReceived;
     private const int SettledCameraTimeoutMs = 2000;
+    // Host presentation only: a processed still exposure may lag the newest
+    // received exposure by up to 500 ms. Never pair observations from one
+    // frame with pixels from another or use an older/moving exposure.
+    private const int ProcessedStillLagMs=500;
+    private readonly Dictionary<CameraFrame,ProcessedCameraCapture> cameraCommits = new();
 
     // M11-004 WasCameraMoving (0x00642802) uses HeadInPos and AreWheelsMoving.
     // MovementComponent::Update 0x0063E30A..31A stores IsMoving; add LiftInPos
@@ -42,6 +47,7 @@ public sealed partial class CozmoBridge
                 motionEndStamp = null;
                 motionMoving = null;
                 recentCameraFrames.Clear();
+                cameraCommits.Clear();
             }
             bool moving = CaptureMoving(state);
             if (!moving && motionMoving != false) motionEndStamp = state.Timestamp;
@@ -99,14 +105,15 @@ public sealed partial class CozmoBridge
                             unchecked((int)(stamp-end)) <= 0 || after is { } floor && unchecked((int)(stamp-floor)) <= 0 ||
                             unchecked((int)(motionStateStamp-stamp)) < 0) continue;
                         if (MovingAtCapture(owner, stamp) != false) continue;
-                        // An annotated read may use the immediately preceding eligible
-                        // image if it has an actual vision commit (0x00654A14). Pair the
-                        // report under this lock; don't chase an older frame for boxes.
-                        if (processedCamera is { } reports && ReferenceEquals(reports.Frame, frame.Frame))
-                            return frame with { MatchingReports = reports };
+                        // The engine emits the real per-frame commit at 0x006549A2..0x00654A1C.
+                        // MCP's newest received frame is often one or several exposures
+                        // ahead of that commit. Prefer the newest matching processed
+                        // still frame within the bounded lag; never relabel raw pixels.
+                        if(newest is not null && unchecked((int)(newest.Frame.Timestamp-stamp))>ProcessedStillLagMs)break;
+                        if(cameraCommits.TryGetValue(frame.Frame,out var reports))
+                            return frame with { MatchingReports=reports };
                         if (!preferReports || firstFresh) return frame;
-                        if (newest is not null) break;
-                        newest = frame;
+                        newest ??= frame;
                     }
                     if (newest is not null) return newest;
                 }
@@ -130,7 +137,7 @@ public sealed partial class CozmoBridge
             owner = Robot.Engine.Robot ?? throw new InvalidOperationException("Robot is not connected.");
             origin = owner.CurrentOriginId;
         }
-        var frame = await WaitSettledCamera(owner, origin, null, null, token, preferReports: annotate).ConfigureAwait(false);
+        var frame = await WaitSettledCamera(owner, origin, null, null, token, preferReports: true).ConfigureAwait(false);
         return GetCameraImageCore(annotate, true, out _, frame);
     }
     // One-shot color requests are MCP-session host policy. We don't use
@@ -295,7 +302,7 @@ public sealed partial class CozmoBridge
         Robot.Sensors.RobotHiccupsStarted -= OnHiccupsStarted;
         Robot.State.StateUpdated -= PowerState;
         Robot.State.StateUpdated -= CaptureMotionState;
-        lock (cameraGate) { receivedCamera = null; processedCamera = null; returnedImages.Clear(); recentCameraFrames.Clear(); cameraChanged.TrySetResult(); }
+        lock (cameraGate) { receivedCamera = null; processedCamera = null; returnedImages.Clear(); recentCameraFrames.Clear(); cameraCommits.Clear(); cameraChanged.TrySetResult(); }
     }
     private void CameraReceived(CameraFrame frame)
     {
@@ -309,10 +316,12 @@ public sealed partial class CozmoBridge
             if (!ReferenceEquals(owner, Robot.Engine.Robot) || owner?.Lifetime.Destroying == true) return;
             if (receivedCamera is { } previous && (!ReferenceEquals(previous.Owner, owner) ||
                 frame.Timestamp < previous.Frame.Timestamp))
-                processedCamera = null;
+            {
+                processedCamera=null;recentCameraFrames.Clear();cameraCommits.Clear();
+            }
             receivedCamera = new(owner, frame, head);
             recentCameraFrames.Enqueue(receivedCamera);
-            while (recentCameraFrames.Count > 24) recentCameraFrames.Dequeue();
+            while (recentCameraFrames.Count > 24) cameraCommits.Remove(recentCameraFrames.Dequeue().Frame);
             SignalCameraChange();
         }
     }
@@ -326,8 +335,13 @@ public sealed partial class CozmoBridge
                 !ReferenceEquals(capture.Owner, Robot.Engine.Robot) || !ReferenceEquals(capture.Owner, received.Owner) ||
                 capture.Frame.Timestamp > received.Frame.Timestamp)
                 return;
-            processedCamera = capture;
-            processedCameraHead = result.PoseData.HeadAngleRad;
+            if(recentCameraFrames.Any(item=>ReferenceEquals(item.Frame,capture.Frame)))
+                cameraCommits[capture.Frame]=capture;
+            if(processedCamera is null || capture.Frame.Timestamp>=processedCamera.Frame.Timestamp)
+            {
+                processedCamera=capture;processedCameraHead=result.PoseData.HeadAngleRad;
+            }
+            SignalCameraChange();
         }
     }
 
@@ -446,14 +460,16 @@ public sealed partial class CozmoBridge
                     if (!ReferenceEquals(motionOwner,owner) || motionMoving != false || motionEndStamp is not { } end ||
                         unchecked((int)(selected.Frame.Timestamp-end)) <= 0 || MovingAtCapture(owner,selected.Frame.Timestamp) != false)
                         throw new InvalidOperationException("Motion resumed before the still frame could be returned.");
-                    reports = ReferenceEquals(selected.MatchingReports?.Frame, selected.Frame) ? selected.MatchingReports
-                        : ReferenceEquals(reports?.Frame, selected.Frame) ? reports : null;
+                    reports = cameraCommits.GetValueOrDefault(selected.Frame)
+                        ?? (ReferenceEquals(selected.MatchingReports?.Frame,selected.Frame)?selected.MatchingReports:null)
+                        ?? (ReferenceEquals(reports?.Frame,selected.Frame)?reports:null);
                     frame = selected.Frame;
                     head = selected.Head;
                 }
                 else
                 {
-                    if (!annotate && !ReferenceEquals(reports?.Frame, newest)) reports = null;
+                    if(!annotate)reports=cameraCommits.GetValueOrDefault(newest)
+                        ?? (ReferenceEquals(reports?.Frame,newest)?reports:null);
                     frame = reports?.Frame ?? newest;
                     head = reports is null ? received.Head : processedCameraHead;
                 }
@@ -467,8 +483,7 @@ public sealed partial class CozmoBridge
         }
         var (liftInView, liftRegion) = Robot.Vision.GetLiftImageCoverage(owner, frame.Timestamp);
         var faces = reports?.Faces ?? [];
-        var objects = reports?.Objects.Where(o => o.Family == (uint)ObjectFamily.LightCube ||
-            o.Type == (uint)ObjectType.Charger_Basic).ToArray() ?? [];
+        var objects=reports?.Objects.ToArray()??[];
         if (!frame.TryDecodeRgb(out var decoded, out var error))
             throw new InvalidOperationException("Camera frame could not be decoded: " + error);
         byte[] rgb = (byte[])decoded!.Clone();
@@ -489,7 +504,10 @@ public sealed partial class CozmoBridge
             faces = faces.Select(f => new { f.FaceId, f.Name, f.Rect }),
             objects = objects.Select(o => new { worldObjectId = o.ObjectId, type = ((ObjectType)o.Type).ToString(),
                 rect = new FaceRect(o.ImageX,o.ImageY,o.ImageWidth,o.ImageHeight) }),
-            observationReportsAvailable = faces.Count != 0 || objects.Length != 0,
+            observationReportsAvailable = reports is not null,
+            hasObservations = faces.Count != 0 || objects.Length != 0,
+            processedModes=reports?.Modes,
+            visionReportReason=reports is null?"no matching vision commit for returned exposure":null,
             liftInView, liftRegion,
         }, Json);
         lock (cameraGate)
