@@ -158,7 +158,7 @@ internal sealed class NativeLatticePlannerRuntime : INativePathPlanner,IDisposab
         }
         finally{Monitor.Exit(ContextMutex);}
     }
-    internal (LatticeState State,float Penalty) NativeApplyAction(LatticeState state,MotionPrimitive primitive,bool check)=>_backend.Env.ApplyAction(state,primitive.ActionIndex,check);
+    internal (LatticeState State,float Penalty) NativeApplyAction(LatticeState state,MotionPrimitive primitive,bool check)=>_backend.Env.ApplyAction(state,primitive.ActionIndex,check,includeVisualCost:false);
     // LatticePlanner slot 0x1C (0x004FF936) forwards to the context's current obstacle buckets.
     // IPathPlanner 0x00509202 discards the safe prefix and returns only the boolean to PathComponent.
     internal bool CheckIsPathSafe(IReadOnlyList<PathSegment> path, float heading)
