@@ -535,6 +535,17 @@ public sealed class DriveToObjectAction
     // fidelity: M12-029, M12-031
     public ActionResult GetPossiblePoses(ObservableObject obj, out IReadOnlyList<PreActionPose> posesOut, ref bool alreadyInPosition)
     {
+        // Host diagnostic only (2026-12-04 robot session: six NO_PREACTION_POSES with no reason in the session log):
+        // every trace line this pre-action check adds is also written to the stack log. No behaviour change.
+        int traceStart=_trace.Count;
+        try { return GetPossiblePosesCore(obj, out posesOut, ref alreadyInPosition); }
+        finally
+        {
+            for(int i=traceStart;i<_trace.Count;i++)_m.Robot.Engine.EmitStackLog("PreActionCheck: "+_trace[i]);
+        }
+    }
+    private ActionResult GetPossiblePosesCore(ObservableObject obj, out IReadOnlyList<PreActionPose> posesOut, ref bool alreadyInPosition)
+    {
         LastPreActionCheckForDiagnostics = null;
         posesOut = Array.Empty<PreActionPose>();
         // Q6 (RETIRE-LEGACY-DRIVE-API-1): only the native inputs remain; the legacy CopyPreActionRobotPose/GetObstacles branch had no caller left.
