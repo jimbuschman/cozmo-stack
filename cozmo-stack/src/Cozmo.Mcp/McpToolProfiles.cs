@@ -63,7 +63,8 @@ internal static class McpToolProfiles
             """ "name":{"type":"string"},"durationS":{"type":"number","minimum":0,"maximum":300} """+","+Detail,"[\"name\"]"),
         S("get_context","Read what Cozmo knows, in his own words. Success: current facts. Failure: unavailable.",
             """ "narrate":{"type":"boolean","default":true} """+","+Detail),
-        S("get_image","See a fresh still camera PNG. Success: image and ID. Failure: no still view.",Detail)
+        S("get_image","See a fresh still camera PNG; color:true requests a one-shot color view. Success: image and ID. Failure: unavailable or marker-gray hold.",
+            """ "color":{"type":"boolean","default":false} """+","+Detail)
     ];
 
     internal static string SkillsGuide => "# Cozmo skills profile\nUse get_context (narration by default) and get_image for fresh views. Never assume physical success from an engine result. Stop on safety interruptions. Use detail:true for evidence.\n\n"+

@@ -703,9 +703,8 @@ public sealed partial class CameraSettings
     /// </summary>
     public void EnableColorImages(bool enable)
     {
-        using var execution=_robot.Engine.Options.C2.MarkerGray ? _robot.Engine.EnterSynchronousOwner() : null;
-        Interlocked.Increment(ref _colorRequestGeneration);
-        SendColorMode(enable);
+        using var execution=_robot.Engine.EnterSynchronousOwner();
+        ApplyColorRequest(enable);
     }
 
     // Native 0x006582CC..0x00658314 writes the color byte and sends 0x66.
@@ -952,6 +951,7 @@ public sealed partial class CameraSettings
             AutoExposureEnabled = true;
             ColorImagesEnabled = false;
             ResetMarkerGrayScope();
+            InvalidateOneShotColor("camera owner retired");
             VisionEnabled = false;
             Calibration = null;
         }

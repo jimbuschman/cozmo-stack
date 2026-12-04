@@ -67,7 +67,7 @@ public sealed partial class CozmoBridge
         cameraSessionEnabled = mcpCameraSession;
         if (cameraSessionEnabled)
         {
-            desiredColor = true;
+            desiredColor = false;
             Robot.State.StateUpdated += RestoreCameraSession;
             RestoreCameraSession(Robot.State.Latest);
         }

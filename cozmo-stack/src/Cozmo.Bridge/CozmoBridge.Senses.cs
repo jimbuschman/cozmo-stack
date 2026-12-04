@@ -72,7 +72,7 @@ public sealed partial class CozmoBridge
 
     // Wait on actual delivered camera and state observations, never a synthetic sleep.
     private async Task<ReceivedCameraFrame> WaitSettledCamera(EngineRobot owner, uint origin, uint? after,
-        CameraFrame? previous, CancellationToken token, bool preferReports = false)
+        CameraFrame? previous, CancellationToken token, bool preferReports = false, bool requireColor = false, bool firstFresh = false)
     {
         using var deadline = new CancellationTokenSource(SettledCameraTimeoutMs);
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
@@ -91,10 +91,11 @@ public sealed partial class CozmoBridge
                     // not the oldest entry of the 24-frame retention queue. Keep the native
                     // exposure-state query (WasCameraMoving 0x00642802).
                     ReceivedCameraFrame? newest = null;
-                    foreach (var frame in recentCameraFrames.Reverse())
+                    foreach (var frame in firstFresh ? recentCameraFrames : recentCameraFrames.Reverse())
                     {
                         uint stamp = frame.Frame.Timestamp;
                         if (!ReferenceEquals(frame.Owner, owner) || ReferenceEquals(frame.Frame, previous) ||
+                            (requireColor && !frame.Frame.IsColor) ||
                             unchecked((int)(stamp-end)) <= 0 || after is { } floor && unchecked((int)(stamp-floor)) <= 0 ||
                             unchecked((int)(motionStateStamp-stamp)) < 0) continue;
                         if (MovingAtCapture(owner, stamp) != false) continue;
@@ -103,7 +104,7 @@ public sealed partial class CozmoBridge
                         // report under this lock; don't chase an older frame for boxes.
                         if (processedCamera is { } reports && ReferenceEquals(reports.Frame, frame.Frame))
                             return frame with { MatchingReports = reports };
-                        if (!preferReports) return frame;
+                        if (!preferReports || firstFresh) return frame;
                         if (newest is not null) break;
                         newest = frame;
                     }
@@ -118,8 +119,9 @@ public sealed partial class CozmoBridge
         }
     }
 
-    internal async Task<BridgeCameraImage> GetCameraImageAsync(bool annotate, bool waitForStill, CancellationToken token)
+    internal async Task<BridgeCameraImage> GetCameraImageAsync(bool annotate, bool waitForStill, CancellationToken token, bool color = false)
     {
+        if(color) return await GetOneShotColorImage(annotate,token).ConfigureAwait(false);
         if (!waitForStill) return GetCameraImage(annotate);
         EngineRobot owner;
         uint origin;
@@ -130,6 +132,63 @@ public sealed partial class CozmoBridge
         }
         var frame = await WaitSettledCamera(owner, origin, null, null, token, preferReports: annotate).ConfigureAwait(false);
         return GetCameraImageCore(annotate, true, out _, frame);
+    }
+    // One-shot color requests are MCP-session host policy. We don't use
+    // the last received frame or merely the last sent mode as a color ACK.
+    // 0x006582CC sends the mode byte; decoding determines color per frame
+    // (0x004F2184, 0x00870486). Wait for a newer exposure, same owner/origin,
+    // and the native capture-motion check plus the host lift-still check.
+    private async Task<BridgeCameraImage> GetOneShotColorImage(bool annotate,CancellationToken token)
+    {
+        var engine=Robot.Engine;
+        EngineRobot owner;uint origin,stamp;CameraFrame? previous;
+        CameraSettings.OneShotColorLease lease;
+        token.ThrowIfCancellationRequested();
+        using(engine.EnterSynchronousOwner())
+        {
+            if(!cameraSessionEnabled)throw new InvalidOperationException("One-shot color is disabled in baseline; use set_camera_color to choose the stream mode.");
+            owner=engine.Robot??throw new InvalidOperationException("Robot is not connected.");
+            if(owner.StoredState is not {} state)throw new InvalidOperationException("No robot state for a fresh color exposure.");
+            origin=owner.CurrentOriginId;stamp=state.Timestamp;
+            lock(cameraGate)previous=receivedCamera?.Frame;
+            lease=Robot.CameraSettings.BeginOneShotColor(owner,out var reason)??
+                throw new InvalidOperationException(reason??"Color capture refused.");
+        }
+        BridgeCameraImage image;ReturnedImagePose? aim;
+        try
+        {
+            using var linked=CancellationTokenSource.CreateLinkedTokenSource(token,lease.Token);
+            var selected=await WaitSettledCamera(owner,origin,stamp,previous,linked.Token,
+                preferReports:annotate,requireColor:true,firstFresh:true).ConfigureAwait(false);
+            linked.Token.ThrowIfCancellationRequested();
+            image=GetCameraImageCore(annotate,false,out aim,selected);
+            linked.Token.ThrowIfCancellationRequested();
+        }
+        catch(OperationCanceledException) when(!token.IsCancellationRequested && lease.Reason is {} reason)
+        {
+            throw new InvalidOperationException(reason);
+        }
+        catch(InvalidOperationException error) when(lease.Reason is null && error.Message.StartsWith("No verified still camera image",StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"No fresh verified color frame within {SettledCameraTimeoutMs} ms; restoring prior camera mode.",error);
+        }
+        finally{lease.Dispose();}
+        if(!lease.Restored)throw new InvalidOperationException(lease.Reason??"Color frame captured but prior camera mode could not be restored.");
+        using(engine.EnterSynchronousOwner())
+        {
+            if(disposed||owner.Lifetime.Destroying||!ReferenceEquals(engine.Robot,owner)||owner.CurrentOriginId!=origin)
+                throw new InvalidOperationException("Robot or origin changed during color capture.");
+            lock(cameraGate)
+            {
+                var now=timeProvider.GetUtcNow();CullReturnedImages(now);
+                if(aim is not null)returnedImages[image.Metadata.GetProperty("imageId").GetUInt32()]=aim with {DeliveredAt=now};
+            }
+        }
+        if(aim is not null)RecordLookedImage(aim);
+        var metadata=System.Text.Json.Nodes.JsonNode.Parse(image.Metadata.GetRawText())!.AsObject();
+        metadata["colorRequested"]=true;metadata["oneShotColorCapture"]=lease.Temporary;
+        metadata["restoredGrayscale"]=lease.Temporary;metadata["colorTimeoutMs"]=SettledCameraTimeoutMs;
+        return image with {Metadata=JsonSerializer.SerializeToElement(metadata,Json)};
     }
     // Host-side delivery cache, not an extension to RobotStateHistory (native
     // 3000 ms: ctor 0x005308BE, cull 0x00530A02..0x00530A0E). Only retain
@@ -306,7 +365,9 @@ public sealed partial class CozmoBridge
         Robot.CameraSettings.EnableColorImages(enabled);
         if (owner.Lifetime.Destroying || !ReferenceEquals(engine.Robot, owner))
             return Task.FromResult(CommandResult.Action(false, null, "Robot owner retired during the camera request", true));
-        return Task.FromResult(CommandResult.Confirmed(new { enabled }));
+        return Task.FromResult(Robot.CameraSettings.IsMarkerGrayHeld(owner)&&enabled
+            ? CommandResult.Confirmed(new {enabled,deferred=true,effectiveColor=false,reason="C2:marker-gray holds grayscale until marker-critical step ends"})
+            : CommandResult.Confirmed(new { enabled }));
     }
 
     private Task<CommandResult> SetHeadlight(bool enabled, CancellationToken token)

@@ -89,9 +89,9 @@ public sealed class ColorCameraMcpTests
         using var bridge = new CozmoBridge(rig.Robot, mcpCameraSession: mcp);
         await using var client = new Client(bridge);
         await client.Initialize();
-        if (mcp) Assert.True(Assert.Single(rig.SentSince(mark).OfType<EnableColorImages>()).Enable);
+        if (mcp) Assert.False(Assert.Single(rig.SentSince(mark).OfType<EnableColorImages>()).Enable);
         else Assert.Empty(rig.SentSince(mark).OfType<EnableColorImages>());
-        Assert.Equal(mcp ? "color" : "engine-default",
+        Assert.Equal(mcp ? "grayscale" : "engine-default",
             Data(await client.Tool("get_context", new { })).GetProperty("current").GetProperty("camera").GetProperty("colorMode").GetString());
         await client.Tool("set_camera_color", new { enabled = false });
         await client.Tool("set-headlight", new { enabled = true });
@@ -120,6 +120,114 @@ public sealed class ColorCameraMcpTests
             Assert.Empty(rig.SentSince(mark).OfType<EnableColorImages>());
             Assert.Empty(rig.SentSince(mark).OfType<SetHeadlight>());
         }
+    }
+
+    private static Fixture ColorFixture()=>new(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:new CozmoEngineOptions
+    {
+        ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",
+        C2=CozmoC2Settings.Baseline with {MarkerGray=true}
+    });
+
+    [Fact]
+    public async Task OneShotWaitsForFreshStillColorAndRestoresGray()
+    {
+        using var f=ColorFixture();f.Rig.Robot.SetEnableFreeplayActivity(false);
+        using var bridge=new CozmoBridge(f.Rig.Robot,mcpCameraSession:true);
+        await using var client=new Client(bridge);await client.Initialize();
+        f.Motors();f.Image(600,color:true); // old color frame must not satisfy a new request
+        int mark=f.Rig.Mark();
+        int call=await client.Send("tools/call",new {name="get_camera_image",arguments=new {color=true,waitForStill=false}});
+        var pending=client.Receive(call);
+        Assert.True(Assert.Single(f.Rig.SentSince(mark).OfType<EnableColorImages>()).Enable);
+        f.Motors();f.Image(601);await Task.Delay(10);
+        Assert.False(pending.IsCompleted); // newer grayscale rejected
+        f.Motors(RobotStatusFlag.AreWheelsMoving);f.Image(602,color:true);
+        await Task.Delay(10);Assert.False(pending.IsCompleted); // moving colour rejected
+        f.Motors();
+        for(uint i=603;i<620&&!pending.IsCompleted;i++){f.Motors();f.Image(i,color:true);await Task.Delay(10);}
+        var reply=await pending.WaitAsync(TimeSpan.FromSeconds(5));var data=Data(reply);
+        Assert.True(data.GetProperty("isColor").GetBoolean());
+        Assert.True(data.GetProperty("oneShotColorCapture").GetBoolean());
+        Assert.True(data.GetProperty("restoredGrayscale").GetBoolean());
+        Assert.Equal(2000,data.GetProperty("colorTimeoutMs").GetInt32());
+        Assert.InRange(data.GetProperty("imageId").GetUInt32(),603u,619u);
+        Assert.False(data.GetProperty("movingAtCapture").GetBoolean());
+        Assert.Equal(new byte[]{200,150,150},Png(reply).Data[..3]);
+        Assert.Equal(new[]{true,false},f.Rig.SentSince(mark).OfType<EnableColorImages>().Select(x=>x.Enable));
+        Assert.False(f.Rig.Robot.CameraSettings.ColorImagesEnabled);
+        Assert.Equal("grayscale",Data(await client.Tool("get_state",new {})).GetProperty("camera").GetProperty("colorMode").GetString());
+        Assert.DoesNotContain(f.Rig.SentSince(mark),x=>x is ImageRequest);
+    }
+
+    [Fact]
+    public async Task PersistentColorAndMarkerHoldHavePriorityOverOneShot()
+    {
+        using var f=ColorFixture();f.Rig.Robot.SetEnableFreeplayActivity(false);f.Motors();
+        using var bridge=new CozmoBridge(f.Rig.Robot,mcpCameraSession:true);
+        await using var client=new Client(bridge);await client.Initialize();
+        var camera=f.Rig.Robot.CameraSettings;
+        var pending=bridge.GetCameraImageAsync(false,true,CancellationToken.None,color:true);
+        Assert.True(camera.ColorImagesEnabled);
+        using(var held=camera.BeginC2MarkerGray(f.Robot))
+        {
+            Assert.False(camera.ColorImagesEnabled);
+            var preempt=await Assert.ThrowsAsync<InvalidOperationException>(async()=>await pending);
+            Assert.Contains("marker-gray",preempt.Message);
+            int mark=f.Rig.Mark();
+            var refusal=await client.Tool("get_camera_image",new {color=true});
+            Assert.True(refusal.GetProperty("result").GetProperty("isError").GetBoolean());
+            Assert.Contains("marker-gray",refusal.GetRawText());
+            var report=Data(await client.Tool("set_camera_color",new {enabled=true})).GetProperty("report");
+            Assert.True(report.GetProperty("deferred").GetBoolean());
+            Assert.False(camera.ColorImagesEnabled);
+            Assert.Empty(f.Rig.SentSince(mark).OfType<EnableColorImages>());
+        }
+        Assert.True(camera.ColorImagesEnabled);
+        int persistentMark=f.Rig.Mark();
+        var persistent=bridge.GetCameraImageAsync(false,true,CancellationToken.None,color:true);
+        for(uint id=700;id<725&&!persistent.IsCompleted;id++){f.Motors();f.Image(id,color:true);await Task.Delay(7);}
+        var image=await persistent.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(image.Metadata.GetProperty("isColor").GetBoolean());
+        Assert.False(image.Metadata.GetProperty("oneShotColorCapture").GetBoolean());
+        Assert.True(camera.ColorImagesEnabled);
+        Assert.Empty(f.Rig.SentSince(persistentMark).OfType<EnableColorImages>());
+        using(var held=camera.BeginC2MarkerGray(f.Robot))Assert.False(camera.ColorImagesEnabled);
+        Assert.True(camera.ColorImagesEnabled);
+    }
+
+    [Fact]
+    public async Task CancellationAndTimeoutRestoreGrayAndExplicitModeSupersedesTemporary()
+    {
+        using var f=ColorFixture();f.Rig.Robot.SetEnableFreeplayActivity(false);f.Motors();
+        using var bridge=new CozmoBridge(f.Rig.Robot,mcpCameraSession:true);
+        var camera=f.Rig.Robot.CameraSettings;
+        using(var cancel=new CancellationTokenSource())
+        {
+            int mark=f.Rig.Mark();var pending=bridge.GetCameraImageAsync(false,true,cancel.Token,color:true);
+            cancel.Cancel();await Assert.ThrowsAnyAsync<OperationCanceledException>(async()=>await pending);
+            Assert.Equal(new[]{true,false},f.Rig.SentSince(mark).OfType<EnableColorImages>().Select(x=>x.Enable));
+        }
+        int timedMark=f.Rig.Mark();
+        var timeout=await Assert.ThrowsAsync<InvalidOperationException>(async()=>await bridge.GetCameraImageAsync(false,true,CancellationToken.None,color:true));
+        Assert.Contains("2000 ms",timeout.Message);
+        Assert.Equal(new[]{true,false},f.Rig.SentSince(timedMark).OfType<EnableColorImages>().Select(x=>x.Enable));
+        int explicitMark=f.Rig.Mark();
+        var temporary=bridge.GetCameraImageAsync(false,true,CancellationToken.None,color:true);
+        camera.EnableColorImages(true);
+        var replaced=await Assert.ThrowsAsync<InvalidOperationException>(async()=>await temporary);
+        Assert.Contains("persistent camera mode changed",replaced.Message);
+        Assert.Equal(new[]{true,true},f.Rig.SentSince(explicitMark).OfType<EnableColorImages>().Select(x=>x.Enable));
+        Assert.True(camera.ColorImagesEnabled);
+    }
+
+    [Fact]
+    public async Task BaselineDoesNotStartOrTemporarilySwitchCameraMode()
+    {
+        using var f=new Fixture(sourceNvEmpty:true);using var bridge=new CozmoBridge(f.Rig.Robot);
+        int mark=f.Rig.Mark();
+        var error=await Assert.ThrowsAsync<InvalidOperationException>(async()=>await bridge.GetCameraImageAsync(false,true,CancellationToken.None,color:true));
+        Assert.Contains("baseline",error.Message);
+        Assert.Empty(f.Rig.SentSince(mark).OfType<EnableColorImages>());
     }
 
     [Fact]
