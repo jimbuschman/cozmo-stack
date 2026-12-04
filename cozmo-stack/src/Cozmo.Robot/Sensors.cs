@@ -1237,6 +1237,9 @@ public sealed class CozmoSensors
                             }
                         }
                     }
+                    if(er is not null && er.Engine.Options.C2.HeadingScale)
+                        er.C2ObserveHeadingState(s,!treadsChanged && er.LastFullStateResult==0 && er.OriginAccepted(s) &&
+                            OffTreads.Current==OffTreadsState.OnTreads && !s.Has(RobotStatusFlag.IsOnCharger) && !s.Has(RobotStatusFlag.CliffDetected));
                     if(runTail)
                     {
                         DetectGyroDriftAndBias(s);

@@ -1498,6 +1498,7 @@ public sealed partial class EngineRobot
             // in its constructor and removes it only on disposal.
             else Behavior.SteppedBehavior.ReportMissing("M11-035 detached UpdateAllResults status hook at Robot::Update 0x00513C6E..0x00513C9A; the bound VisionSystem normally supplies the FIFO aggregate");
         }
+        if(Engine.Options.C2.HeadingScale) C2ApplyHeadingScale(); // C2 native pose update, before the existing send.
         SendPendingVisionLocalization(); // 0x00513CBE..CC, after successful vision and before map.
         if (Lifetime.Destroying || !ReferenceEquals(Engine.Robot, this)) return;
         // fidelity: M11-074 - Robot::Update 0x00513CD4, before the platform step.

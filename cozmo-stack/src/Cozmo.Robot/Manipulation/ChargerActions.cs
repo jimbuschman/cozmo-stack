@@ -661,7 +661,9 @@ public sealed class MountChargerAction
         }
         public void RemoveEyeShift(byte tag, int duration) { if(OwnerCurrent)_m.Robot.Animations.WithTrackLayers(layers => { if(OwnerCurrent)layers.RemoveEyeShift(tag,duration); }); }
         public bool OnTreads => _m.Robot.Sensors.OffTreadsState == OffTreadsState.OnTreads;
-        public uint OriginId => _owner is null ? _m.Robot.Engine.Robot?.PoseFrameId ?? 0 : CheckedOwner().PoseFrameId;
+        // C2 scale corrections are odometry, not landmark relocalizations.
+        // Preserve the native 0x005464C6 frame-change behavior for all other updates.
+        public uint OriginId => _owner is null ? _m.Robot.Engine.Robot?.C2TurnPoseFrameId ?? 0 : CheckedOwner().C2TurnPoseFrameId;
         public float PoseAngleAroundZ
         {
             get
