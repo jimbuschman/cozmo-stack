@@ -10,7 +10,7 @@ public sealed partial class VisionSystem
     // fidelity: M11-080, M11-057
     internal readonly ImageQualityProcessor QualityProcessor=new();
     internal Func<IReadOnlyList<ImageQualityRectangle>>? QualityRectangleInput;
-    private bool TryCheckFrameQuality(GrayImage image,IReadOnlyList<ImageQualityRectangle> frameRectangles,LifetimeProfiler profiler,Func<bool> current,out uint status,out ImageQualityProposal proposal)
+    private bool TryCheckFrameQuality(GrayImage image,IReadOnlyList<ImageQualityRectangle> frameRectangles,LifetimeProfiler profiler,Func<bool> current,out uint status,out ImageQualityProposal proposal,bool stationary=false)
     {
         status=0;proposal=default;
         if(!current())return false;
@@ -22,6 +22,9 @@ public sealed partial class VisionSystem
         // 0x006B560E precedes the check of the returned Result (0x006B5612).
         // A host-only unavailable/retired path has no completed native Result.
         if (available) profiler.TocCheckingImageQuality(start);
+        if(available && status==0 && current() && _robot.Engine.Options.C2.ExposureMarkers && _robot.CameraSettings.AutoExposureEnabled)
+            proposal=C2ExposureMarkers.Adjust(image,rectangles,QualityProcessor,_robot.CameraSettings.QualityState,
+                ModeEnableMask,proposal,stationary,message=>_robot.Engine.EmitStackLog(CozmoC2Settings.ExposureMarkersName+": "+message));
         return available;
     }
 

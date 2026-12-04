@@ -54,6 +54,50 @@ public sealed class VisionStill3RecordedTests
         Assert.Contains(actual.Charger,t=>t> (roughPickup?1542000u:29300u));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExposurePolicyUsesRecordedPixelsAndNeverExceedsReportedLimits(bool pickup)
+    {
+        string? bundle=Environment.GetEnvironmentVariable(pickup?"COZMO_SESSION13_PICKUP_BUNDLE":"COZMO_SESSION13_VISION_BUNDLE");
+        if(string.IsNullOrEmpty(bundle))return;
+        uint[] ids=pickup?[39095,39305,39620,39795,39820,39830]:[40565,40572,40586,40607,40614,47295,53186,53215,53241,53261,53280,53298];
+        var input=Read(bundle,pickup?1480000:22000,pickup?1540000:906000,ids);
+        var pipe=new ExposurePipeline((_,_,_,_)=>{});pipe.SetExposureParameters(115,.5f,.8f,2);
+        var processor=new ImageQualityProcessor {Pipeline=pipe,Settings=new ImageQualitySettings()};
+        var settings=new List<(double At,float Gain,int Exposure)>();
+        foreach(string line in File.ReadLines(Path.Combine(bundle,"messages.jsonl")))
+        {
+            if(!line.Contains("\"tag\":\"0x57\"",StringComparison.Ordinal))continue;
+            using var json=JsonDocument.Parse(line);
+            if(!json.RootElement.GetProperty("outbound").GetBoolean())continue;
+            var bytes=Convert.FromHexString(json.RootElement.GetProperty("payloadHex").GetString()!);
+            if(bytes.Length==8 && bytes[7]==0)
+                settings.Add((json.RootElement.GetProperty("atMs").GetDouble(),
+                    BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(1))),
+                    BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(5))));
+        }
+        int changed=0;
+        foreach(var id in ids)
+        {
+            Assert.True(input.Frames[id].TryDecodeGray(out var gray,out var error),error);
+            var sent=settings.Last(x=>x.At<=input.At[id]);
+            var state=new CameraSettings.QualityCameraState(sent.Exposure,sent.Gain,1,67,.1f,3.984375f);
+            if(pickup && id<=39795)Assert.Equal(67,sent.Exposure);
+            Assert.True(processor.TryCheck(gray!,[],state,0,out uint status,out var native));
+            Assert.Equal(0u,status);
+            var c2=C2ExposureMarkers.Adjust(gray!,[],processor,state,0,native,true);
+            Assert.Equal(native.Quality,c2.Quality);
+            Assert.InRange(c2.Exposure,1,67);
+            Assert.InRange(c2.Gain,.1f,3.984375f);
+            Assert.True(c2.Exposure*c2.Gain>=native.Exposure*native.Gain);
+            Assert.Equal(native,C2ExposureMarkers.Adjust(gray!,[],processor,state,0,native,false));
+            if(pickup && id<=39795)Assert.Equal(native,c2); // dark already at both ceilings
+            if(c2!=native)changed++;
+        }
+        if(!pickup)Assert.True(changed>0);
+    }
+
     [Fact]
     public void ActualUnseenFaceAndScanAgreeWithStockDetectorThenPositiveStillFacesReturn()
     {
