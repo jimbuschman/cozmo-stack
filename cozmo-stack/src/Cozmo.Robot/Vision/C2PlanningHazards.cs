@@ -56,6 +56,7 @@ internal sealed record C2PlanningFootprint(string Key,Vec2[] Polygon,bool Visual
     {
         var old=previous.Select(h=>h.Key).ToHashSet();var now=current.Select(h=>h.Key).ToHashSet();
         var changed=current.Where(h=>!old.Contains(h.Key)).Concat(previous.Where(h=>!now.Contains(h.Key)));
-        return changed.Any(h=>!(h.VisualEdge&&h.Near(robot)) && path.Skip(Math.Max(0,first)).Any(h.Along));
+        // Visual edges influence new plan cost, never invalidate an executing path.
+        return changed.Any(h=>!h.VisualEdge && path.Skip(Math.Max(0,first)).Any(h.Along));
     }
 }

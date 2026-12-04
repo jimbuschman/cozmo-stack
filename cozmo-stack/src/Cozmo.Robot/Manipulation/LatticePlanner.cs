@@ -782,7 +782,7 @@ public sealed class LatticeEnvironment
 
     // fidelity: M13-034
     // xythetaEnvironment::ApplyAction 0x00850478..0x0085060C; distinct from SuccessorIterator.
-    internal (LatticeState State,float Penalty) ApplyAction(LatticeState state,int actionIndex,bool check)
+    internal (LatticeState State,float Penalty) ApplyAction(LatticeState state,int actionIndex,bool check,bool includeVisualCost=true)
     {
         if(state.Theta>=Primitives.ByAngle.Count || actionIndex<0 || actionIndex>=Primitives.ByAngle[state.Theta].Count)
             return(state,EngineF.Bits(0x447A4000));
@@ -790,7 +790,7 @@ public sealed class LatticeEnvironment
         if(check)
         {
             float x=Primitives.ResolutionMm*state.X,y=Primitives.ResolutionMm*state.Y;
-            var escape=StartingVisualEdges(state.Theta,x,y);
+            var escape=includeVisualCost?StartingVisualEdges(state.Theta,x,y):null;
             foreach(var sample in primitive.Intermediate)
             {
                 float edgeCost=escape is null?0:VisualEdgeCost(sample.ThetaIndex,x+sample.X,y+sample.Y,escape);

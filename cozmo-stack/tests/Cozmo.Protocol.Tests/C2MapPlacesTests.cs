@@ -205,9 +205,10 @@ public sealed class C2MapPlacesTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task NativeReplayReturnsFromOneMetreAndFacesPlaceAtRequestedStopShort(bool floorRing)
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(true,true)]
+    public async Task NativeReplayReturnsFromOneMetreAndFacesPlaceAtRequestedStopShort(bool floorRing,bool session13)
     {
         using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(),preloadAnimations:true);
         var noAnimation=(AnimationTrigger)0x23F;
@@ -215,8 +216,20 @@ public sealed class C2MapPlacesTests
         f.Rig.Robot.SetEnableFreeplayActivity(false);f.X=300;f.Motors();
         using var bridge=new CozmoBridge(f.Rig.Robot);
         Assert.Equal("confirmed",(await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Desk"}""")).GetProperty("status").GetString());
-        f.X=floorRing?170:-700;f.Y=150;f.Yaw=MathF.PI/2;f.Motors();f.Y=0;f.Yaw=0;f.Motors();
-        if(floorRing) f.M.World.Maps.Current!.ReadC2Hazards=()=>SessionEightPlanningTests.FloorRing(170);
+        f.X=session13?40:floorRing?170:-700;f.Y=150;f.Yaw=MathF.PI/2;f.Motors();f.Y=0;f.Yaw=0;f.Motors();
+        var seamHazards=new List<MappedHazard>();
+        if(session13)
+        {
+            // Reconstructed from session 13's P1 floorboard-seam report, not
+            // an exact captured polygon dump: parallel lines across a 20cm path.
+            foreach(int x in new[]{85,135,185})
+            {
+                Vec2[] polygon=[new(x,-100),new(x,100)];
+                seamHazards.Add(new(default,MemoryMapContentType.InterestingEdge,null,polygon,polygon,0));
+            }
+            f.M.World.Maps.Current!.ReadC2Hazards=()=>seamHazards.ToArray();
+        }
+        else if(floorRing) f.M.World.Maps.Current!.ReadC2Hazards=()=>SessionEightPlanningTests.FloorRing(170);
         var mark=f.Rig.Mark();
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var pending=BridgeCommandTests.Invoke(bridge,"go-to-place","""{"name":"Desk"}""",timeout.Token);
@@ -228,6 +241,13 @@ public sealed class C2MapPlacesTests
         // Replay each sent wire segment, including the firmware's current
         // segment index so the native doler can send any subsequent segments.
         f.Rig.Data(new PathFollowingEvent{EventId=path.EventId,EventType=(byte)PathEventType.Started});f.Motors();
+        if(session13)
+        {
+            Vec2[] fresh=[new(155,-100),new(155,100)];
+            seamHazards.Add(new(default,MemoryMapContentType.InterestingEdge,null,fresh,fresh,0));
+            f.Motors();f.Motors();
+            Assert.Single(f.Rig.SentSince(mark).OfType<ExecutePath>());
+        }
         int count=(int)f.Rig.Robot.Motion.Path.DoleSegmentCount;
         for(int segment=0;segment<count;segment++)
         {

@@ -25,6 +25,18 @@ internal sealed partial class PathComponent
     internal uint DoleSegmentCount;
     private PathPlannerModelResult? _plan;
     private Vision.MemoryMap? _c2PlanningMap;
+    // C2 policy, not native: limit accepted replans within one drive admission.
+    internal const int C2MaximumReplans=3;
+    private int _c2Replans;
+    internal bool AdmitC2Replan(string cause)
+    {
+        if(!_robot.Engine.Options.C2.ObstacleMemory)return true;
+        _c2Replans++;
+        _robot.Engine.EmitStackLog($"{CozmoC2Settings.ObstacleMemoryName}: replan {_c2Replans}/{C2MaximumReplans}, cause={cause}");
+        if(_c2Replans<=C2MaximumReplans)return true;
+        _robot.Engine.EmitStackLog($"{CozmoC2Settings.ObstacleMemoryName}: replan limit reached, aborting path; cause={cause}");
+        return false;
+    }
     private Vision.C2PlanningFootprint[] _c2PlanningFootprints=[];
     private void PrimeC2PlanningHazards()
     {
@@ -50,6 +62,12 @@ internal sealed partial class PathComponent
         var current=_scopedCurrent;var send=_scopedSend;
         bool IsCurrent()=>current?.Invoke()??true;
         if(!IsCurrent()||!C2HazardsChangedAlong(owner,path,first))return false;
+        if(!AdmitC2Replan("changed non-visual hazard along remaining path"))
+        {
+            if(IsCurrent())Abort(send??SendNative,current);
+            if(IsCurrent())SetStatus(6,current);
+            return true;
+        }
         _robot.Engine.EmitStackLog(CozmoC2Settings.ObstacleMemoryName+": changed hazard along remaining path; replanning");
         if(!IsCurrent())return true;
         if(DriveToPoseStatus is 2 or 3 && ClearPath(send??SendNative,current)!=0)
@@ -136,6 +154,7 @@ internal sealed partial class PathComponent
         if(scopedGuard is not null&&!scopedGuard())return 1;
         if(IsActive)Abort(send??SendNative,scopedGuard);
         if(scopedGuard is not null&&!scopedGuard())return 1;
+        _c2Replans=0;
         Field46=manual;_goalIndex=index;SharedPath=index;ParamsOrigin=owner.CurrentOriginId;
         if(!owner.TryGetNativeOriginOwner(ParamsOrigin,out var currentOrigin)||currentOrigin is null)
             throw new NativeActionUnavailable("M12-032 actual current origin owner unavailable");
@@ -287,6 +306,8 @@ internal sealed partial class PathComponent
     internal bool ReplanWithFallbackPlanner()
     {
         if(_nativePlanners?.Current is null)return false;
+        if(_robot.Engine.Options.C2.ObstacleMemory && _nativePlanners.Fallback is null)return false;
+        if(!AdmitC2Replan("fallback planner"))return false;
         bool ok=_nativePlanners.UseFallback();if(ok){Field47=true;PlannerSlot10=_nativePlanners.Stop;}return ok;
     }
     internal void UpdatePlanning()
@@ -453,6 +474,8 @@ internal sealed partial class PathComponent
         if(!IsCurrent())return;
         if(!PlannerSelected)return; // R1 0x006499D6..0x006499DA
         if(_nativePlanners is not {Current:not null} planners)return; // R1 above already required the selected planner; this only binds it.
+        if(!AdmitC2Replan("origin change"))
+        {if(IsCurrent())Abort(_scopedSend??SendNative,current);if(IsCurrent())SetStatus(6,current);return;}
         ParamsOrigin=owner.CurrentOriginId; // R2 0x006499DE..0x006499E8, before anything can fail
         if(Field47){PlannerSlot10?.Invoke();if(!IsCurrent())return;Field47=false;} // R3 0x006499EA..0x006499FA: planner vt+0x10 StopPlanning
         Info("PathComponent.Update.Replan.RejiggeringPlanner","Our goal is in another coordinate frame, but we are updating to current frame"); // R4
@@ -496,6 +519,8 @@ internal sealed partial class PathComponent
         {
             int code=_nativePlanners.Restart(owner.GetCheckedForwardPose());
             if(!IsCurrent())return;
+            if(code==1 && !AdmitC2Replan("native object-change/path safety"))
+            {if(IsCurrent())Abort(send??SendNative,current);if(IsCurrent())SetStatus(6,current);return;}
             if(code==1){_robot.Engine.EmitSourceLog(EngineLogLevel.Debug,"Planner","PathComponent.Replan.Running","ComputeNewPathIfNeeded running");if(IsCurrent())Field47=true;}
             else if(code==0)
             {
