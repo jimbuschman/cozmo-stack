@@ -85,7 +85,10 @@ public sealed partial class CozmoBridge
                     headAngleRad=item.Pose.Head,robotPose=new { xMm=item.Pose.Position!.Value.X,yMm=item.Pose.Position.Value.Y,
                         zMm=item.Pose.Position.Value.Z,headingRad=item.Pose.Body,originId=item.Pose.Origin },
                     contentIndex=index+1,width=EncodedImageDecoder.Columns,height=EncodedImageDecoder.Rows,
-                    isColor=item.Image.Metadata.GetProperty("isColor").GetBoolean() }) },Json);
+                    isColor=item.Image.Metadata.GetProperty("isColor").GetBoolean(),
+                    visionProcessed=item.Image.Metadata.GetProperty("visionProcessed").GetBoolean(),
+                    observationReportsAvailable=item.Image.Metadata.GetProperty("observationReportsAvailable").GetBoolean(),
+                    hasObservations=item.Image.Metadata.GetProperty("hasObservations").GetBoolean() }) },Json);
             if(carryView is not null)
             {
                 var node=System.Text.Json.Nodes.JsonNode.Parse(metadata.GetRawText())!.AsObject();
@@ -187,7 +190,7 @@ public sealed partial class CozmoBridge
             {
                 try
                 {
-                    var selected = await WaitSettledCamera(owner!,origin,stamp,previous,stop.Token).ConfigureAwait(false);
+                    var selected = await WaitSettledCamera(owner!,origin,stamp,previous,stop.Token,preferReports:true).ConfigureAwait(false);
                     var image = GetCameraImageCore(false,false,out var pose,selected);
                     using (engine.EnterSynchronousOwner())
                         return Block() is null && pose is { Failure:null, Position:not null } && ReferenceEquals(pose.Owner,owner) && pose.Origin==origin

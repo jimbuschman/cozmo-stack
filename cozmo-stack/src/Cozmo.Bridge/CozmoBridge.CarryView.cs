@@ -109,7 +109,7 @@ public sealed partial class CozmoBridge
                     if(owner.StoredState is not {} state)return Finish("no state after head move");
                     stamp=state.Timestamp;lock(cameraGate)previous=receivedCamera?.Frame;
                 }
-                var selected=await WaitSettledCamera(owner,origin,stamp,previous,scope.Token).ConfigureAwait(false);
+                var selected=await WaitSettledCamera(owner,origin,stamp,previous,scope.Token,preferReports:true).ConfigureAwait(false);
                 var image=GetCameraImageCore(false,true,out var pose,selected);
                 using(engine.EnterSynchronousOwner())
                 {

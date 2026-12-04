@@ -9,7 +9,7 @@ namespace Cozmo.Robot.Vision;
 // Host presentation carries the capture itself through the vision mailbox. The engine
 // keys RobotProcessedImage with the result timestamp (0x006549A2..0x00654A1C).
 internal sealed record ProcessedCameraCapture(EngineRobot Owner, CameraFrame Frame,
-    IReadOnlyList<RobotObservedFaceReport> Faces, IReadOnlyList<RobotObservedObjectReport> Objects);
+    IReadOnlyList<RobotObservedFaceReport> Faces, IReadOnlyList<RobotObservedObjectReport> Objects, IReadOnlyList<uint>? Modes=null);
 
 /// <summary>What one frame produced.</summary>
 public sealed record VisionFrameResult(uint ImageId, uint Timestamp, VisionPoseData PoseData, IReadOnlyList<ObservedMarker> Markers,
@@ -2818,7 +2818,8 @@ public sealed partial class VisionSystem : IDisposable
                 OverheadEdges = overheadEdges,
                 ImageQuality = quality,
                 CameraCapture = sourceFrame is not null && sourceOwner is not null
-                    ? new(sourceOwner, sourceFrame, cameraFaces!.Values.ToArray(), cameraObjects!.Values.ToArray())
+                    ? new(sourceOwner,sourceFrame,cameraFaces!.Values.ToArray(),cameraObjects!.Values.ToArray(),
+                        Enumerable.Range(0,16).Where(mode=>(processedMask&(1<<mode))!=0).Select(mode=>(uint)mode).ToArray())
                     : null,
             };
             if (rawTimestamp is { } raw) LastRawFrameTimestamp = raw;

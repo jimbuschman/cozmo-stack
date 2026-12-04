@@ -515,6 +515,57 @@ public sealed class ChargerMountCliffReplayTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task C2ViewingUsesLivePoseRatherThanMemory(bool stale)
+    {
+        using var f=new Fixture(preloadAnimations:true,pumpAnimations:true,sourceNvEmpty:true,keepNeedsFull:true,
+            engineOptions:new CozmoEngineOptions { ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),
+                BlockPoolPath="",C2=new CozmoC2Settings { ChargerMemory=true,ChargerDock=true,MarkerGray=true } });
+        Setup(f,true);
+        f.Motors();
+        var owner=f.Robot;
+        var origin=owner.GetNativeOrigin(owner.CurrentOriginId);
+        var charger=f.M.World.GetLocatedObjectById(4)!;
+        uint stamp=owner.StoredState!.Timestamp;
+        using var remembered=new Pose3d(Rotation3d.Identity,new Vec3(180,0,0),parent:origin);
+        using var live=new Pose3d(Rotation3d.Identity,new Vec3(250,0,0),parent:origin);
+        for(int i=0;i<3;i++)
+        {
+            charger.LastObservedTimestamp=stamp-(uint)(3-i);
+            owner.Engine.C2ChargerMemory.Observe(owner,charger,4,remembered);
+        }
+        charger.Pose=live;
+        charger.LastObservedTimestamp=stale ? unchecked(stamp-CozmoMotion.C2DockFreshnessMs-1) : stamp;
+        using var goal=CozmoMotion.C2CopyViewingGoal(owner,f.M,4,out var age);
+        if(stale)
+        {
+            Assert.Null(goal);
+            Assert.Null(age);
+            var refused=await f.Rig.Robot.Motion.QueueAiMountChargerAsync(4).WaitAsync(System.TimeSpan.FromSeconds(2));
+            Assert.False(refused.Admitted);
+            Assert.Contains("fresh current-origin",refused.Detail);
+            Assert.Contains(f.Rig.Log,x=>x.Contains("dock summary id=4")&&x.Contains("viewingSource=none")&&x.Contains("camera="));
+            return;
+        }
+        using var expected=ChargerGeometry.PreDockPose(live);
+        Assert.NotNull(goal);
+        Assert.Equal(expected.Translation.X,goal!.Translation.X,3);
+        Assert.Equal((uint?)0,age);
+        Assert.Null(CozmoMotion.C2CopyLiveDockPose(owner,charger,stamp));
+        using var fresh=CozmoMotion.C2CopyLiveDockPose(owner,charger,stamp-1);
+        Assert.NotNull(fresh);
+        Assert.Equal(250,fresh!.Translation.X,3);
+        using var cancel=new CancellationTokenSource();
+        var pending=f.Rig.Robot.Motion.QueueAiMountChargerAsync(4,cancel.Token);
+        cancel.Cancel();
+        f.Rig.Tick();
+        owner.ActionList.Clear();
+        await pending.WaitAsync(System.TimeSpan.FromSeconds(3));
+        Assert.Contains(f.Rig.Log,x=>x.Contains("dock summary id=4")&&x.Contains("camera=")&&x.Contains("live-native"));
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(3)]
     public async Task C2DockRequiresFusedSightingsAndKeepsOnlyRampReactionLocked(int sightings)
