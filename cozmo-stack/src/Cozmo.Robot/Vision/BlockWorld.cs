@@ -4239,7 +4239,8 @@ internal sealed class PotentialObjectsForLocalizingTo
         _computedPose = computedPose;
         _cameraMovingAt = cameraMovingAt;
         bool localized = _w.LocalizedToObjectId is not null;
-        Gate = localized ? _w.RobotMovedSinceLocalized : true;
+        Gate = (localized ? _w.RobotMovedSinceLocalized : true) &&
+            _w.NativeSnapshotOwner?.Invoke()?.C2HeadingCalibrating!=true; // C2 calibration measures raw yaw; do not relocalize on its marker frames.
     }
 
     /// <summary>this+0x10: "the robot is not localized, or has moved since it last localized".</summary>

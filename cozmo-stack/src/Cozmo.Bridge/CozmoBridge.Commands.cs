@@ -71,6 +71,8 @@ public sealed partial class CozmoBridge : IDisposable
              Boolean("shouldPlayAnimation", "Play the native driving animation. Set false for a quick drive without it.", true)],
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiDriveStraightAsync(a.Number("distanceMm"), a.Number("speedMmps"), a.Flag("shouldPlayAnimation"), ct))),
         // TurnInPlace.cs packs four floats and isAbsolute. The factory at 0x0052AE74Ã¢â‚¬â€œ0x0052AEBA consumes those five fields.
+        new("calibrate-heading", "Measure and save the per-robot C2:heading-scale factor. Put Cozmo on level clear ground with a fixed charger or cube marker centred in view. Requires a fresh stationary sighting; turns twice 360 degrees at 0.5 rad/s and re-observes the same marker. Success: confirmed with report.factor and residualDegrees (measured before correction). Failure: read detail, no new factor saved. Cliff and pickup protection remain enabled.", NoArguments,
+            (b,a,ct)=>b.CalibrateHeading(ct)),
         new("turn-in-place", "Turn the body using radians. Success: native engineResult=0; report.relocalizationCount records relocalizations. Failure: nonzero engineResult, not-admitted or owner-retired; inspect why and during.",
             [Angle, Number("speedRadPerSec", "Speed in radians per second."),
              Number("accelRadPerSec2", "Acceleration in radians per second squared."),

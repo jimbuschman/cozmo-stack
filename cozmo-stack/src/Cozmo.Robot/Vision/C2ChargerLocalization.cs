@@ -37,7 +37,7 @@ public sealed partial class BlockWorld
 
     private bool C2ChargerFrameStable(EngineRobot owner,uint stamp,bool cameraMovingAtFrame,Func<uint,bool>? nativeCameraMovingAt)
     {
-        if(!owner.Engine.Options.C2.ChargerLocalize || !OnTreadsNow() ||
+        if(!owner.Engine.Options.C2.ChargerLocalize || owner.C2HeadingCalibrating || !OnTreadsNow() ||
             owner.Lifetime.Destroying || !ReferenceEquals(NativeSnapshotOwner?.Invoke(),owner) ||
             !ReferenceEquals(owner.Engine.Robot,owner) ||
             (LocalizedToObjectId is not null && !RobotMovedSinceLocalized) || cameraMovingAtFrame)return false;
