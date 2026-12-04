@@ -1258,7 +1258,7 @@ public sealed partial class BlockWorld
     /// After S10, an existing object under another root takes the cross-origin branch (<see cref="LocalizeAcrossOrigins"/>, 0x00515854..0x005159B2), then S12..S15.
     /// </summary>
     // fidelity: M11-044
-    internal uint LocalizeToObject(ObservableObject? observed, ObservableObject? existing)
+    internal uint LocalizeToObject(ObservableObject? observed, ObservableObject? existing, bool c2Charger = false)
     {
         using var frameMutation=EnterPoseMutation();
         if (existing is null) { EmitPublicLog("Robot.LocalizeToObject.ExistingObjectPieceNullPointer"); return 1; }
@@ -1267,7 +1267,8 @@ public sealed partial class BlockWorld
         if (existing.ObjectId != localizedTo)
             Source(EngineLogLevel.Debug, "Unnamed", "Robot.LocalizeToObject",
                 FormattableString.Invariant($"Robot attempting to localize to {CubeConnections.ObjectTypeName(existing.Type)} object {unchecked((int)existing.ObjectId)}"));
-        if (!CanBeUsedForLocalization(existing) || (ShouldIgnoreMovementDueToDoubleTap?.Invoke(existing.ObjectId) ?? false))
+        if (!(CanBeUsedForLocalization(existing) || (c2Charger && C2CanLocalizeChargerPair(observed, existing))) ||
+            (ShouldIgnoreMovementDueToDoubleTap?.Invoke(existing.ObjectId) ?? false))
         {
             EmitPublicLog($"Robot.LocalizeToObject.UnlocalizedObject: Refusing to localize to object {existing.ObjectId}, which claims not to be localizable.");
             return 1;
@@ -2252,8 +2253,11 @@ public sealed partial class BlockWorld
     // fidelity: M11-013, M11-004, M11-007, M11-044
     private uint AddAndUpdateObjects(List<ObservableObject> instances, CameraModel camera, uint timestamp, VisionPoseData pd, List<ObjectObservation> observations, Action<ObservableObject,NativeObservedObject>? nativeObjectReport, Func<uint,Pose3d?>? nativeComputedPose, Func<uint,bool>? nativeCameraMovingAt,IReadOnlyList<ObservedMarker> observedMarkers)
     {
-        var robotPos = (CurrentRobotPose?.Invoke() ?? pd.RobotPose).Translation;
         var c2Owner = NativeSnapshotOwner?.Invoke();
+        // C2 prepass uses the previous located anchor before the native confirmer can update it.
+        bool chargerCorrected = c2Owner is { } chargerOwner && chargerOwner.Engine.Options.C2.ChargerLocalize &&
+            C2LocalizeChargerFrame(chargerOwner, instances, pd.CameraMoving, nativeCameraMovingAt, camera);
+        var robotPos = (CurrentRobotPose?.Invoke() ?? pd.RobotPose).Translation;
         var potentials = new PotentialObjectsForLocalizingTo(this,nativeComputedPose,nativeCameraMovingAt); // 0x00620B0C
         foreach (var instance in instances)
         {
@@ -2263,6 +2267,12 @@ public sealed partial class BlockWorld
             float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);                  // 0x00620BF4..0x00620C18
 
             bool confirmed = IsObjectConfirmedAtObservedPose(instance, out var match);
+            // C2 accepted the fixed matched charger before confirmation; do
+            // not let this frame's native discarded-observation path re-pose
+            // or dirty our localization anchor. Other objects run normally.
+            bool correctedCharger = chargerCorrected && instance.Type==ObjectType.Charger_Basic &&
+                match is {PoseState:PoseState.Known} && match.OriginId==CurrentOriginId;
+            if(correctedCharger)confirmed=true;
             if (match is not null) instance.ObjectId = match.ObjectId; else instance.SetID();   // 0x00620C4E..0x00620C5A
 
             var before = GetLocatedObjectByIdHelper(instance.ObjectId);
@@ -2303,7 +2313,10 @@ public sealed partial class BlockWorld
                 }
             if (c2Owner is { } roomOwner && roomOwner.Engine.Options.C2.MapReanchor)
                 roomOwner.Engine.RoomMap.Observe(roomOwner, instance, located);
-            if (potentials.Insert(instance, located, dist, flag, pd.CameraMoving) == 1)   // 0x0062115E
+            if (c2Owner is { } anchorOwner && before is null && instance.Type==ObjectType.Charger_Basic &&
+                anchorOwner.Engine.Options.C2.ChargerLocalize)
+                C2EstablishChargerAnchor(anchorOwner,located,pd.CameraMoving,nativeCameraMovingAt);
+            if (!correctedCharger && potentials.Insert(instance, located, dist, flag, pd.CameraMoving) == 1)   // 0x0062115E
                 foreach (var kv in byOrigin.OrderBy(k => k.Key))
                     if (!ReferenceEquals(kv.Value, located)) potentials.Insert(instance, kv.Value, dist, true, pd.CameraMoving);   // 0x00621182
             AddObservedMarkerOccluders(camera, located, instance.LastObservedMarkers);   // 0x006211CC
