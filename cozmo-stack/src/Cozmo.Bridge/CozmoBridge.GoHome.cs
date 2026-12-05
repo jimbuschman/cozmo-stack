@@ -182,6 +182,7 @@ public sealed partial class CozmoBridge
         if (Robot.Sensors.OnChargerContacts) { Stage("already on charger"); return CommandResult.Confirmed(new { stages }); }
         // The outer lease covers the low-head search and remembered approach;
         // the nested native mount lease does not restore color between stages.
+        using var exposure=Robot.CameraSettings.BeginC2Exposure(owner,docking:true);
         using var markerGray=Robot.CameraSettings.BeginC2MarkerGray(owner);
         if(!Current())return Fail("robot owner retired before charger search");
         if (GoHomeGoal(owner) is null && await Scan(() => GoHomeGoal(owner) is not null).ConfigureAwait(false) is { } failure)

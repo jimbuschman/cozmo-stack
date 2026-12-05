@@ -44,3 +44,54 @@ internal static class C2ExposureMarkers
         return adjusted;
     }
 }
+
+/// <summary>Host C2 policy, not native behaviour. One proposal per native mode-7
+/// update; uses native max-change and Propose (0x006B2F5A..0x006B30FC).</summary>
+internal sealed class C2ExposureCycle
+{
+    internal const uint HoldMs=2000;
+    private static readonly byte[] Targets=[115,70,160,90,135]; // shipped 115 plus approved C2 sweep
+    private int _next;
+    private uint? _lastDetection;
+    private bool? _docking;
+
+    internal void Observe(uint timestamp,bool detected,bool docking)
+    {
+        if(_docking!=docking){_lastDetection=null;_next=0;_docking=docking;}
+        if(detected){_lastDetection=timestamp;_next=0;}
+    }
+
+    internal ImageQualityProposal Adjust(uint timestamp,GrayImage image,IReadOnlyList<ImageQualityRectangle> regions,
+        ImageQualityProcessor processor,CameraSettings.QualityCameraState state,int modes,ImageQualityProposal native,
+        bool eligible,bool docking,Action<string>? log=null)
+    {
+        Observe(timestamp,regions.Count>0,docking);
+        if(processor.Pipeline is not ExposurePipeline {Configured:true} pipeline)return native;
+        if(regions.Count!=0)
+        {
+            // Preserve the native quality report; when docking the host proposal
+            // uses marker regions only (no face/pet contribution).
+            var proposal=native;
+            if(processor.TryCheck(image,regions,state,modes,out var status,out var markerProposal) && status==0)
+                proposal=markerProposal with {Quality=native.Quality};
+            return C2ExposureMarkers.Adjust(image,regions,processor,state,modes,proposal,eligible,log);
+        }
+        if(_lastDetection is uint last && unchecked(timestamp-last)<HoldMs)
+        {
+            log?.Invoke($"hold exposure: detection last seen {unchecked(timestamp-last)}ms ago");
+            return native with {Exposure=state.Exposure,Gain=state.Gain};
+        }
+        if(!eligible)return native;
+        // No detection: whole-frame native histogram, with a host-selected target.
+        // The low targets must be allowed to darken the image, not overridden by p25.
+        var histogram=new ImageBrightnessHistogram();
+        histogram.Fill(BrightnessImage.From(image),pipeline.SubSample);
+        if(histogram.Total==0)return native;
+        var target=Targets[_next];_next=(_next+1)%Targets.Length;
+        uint median=histogram.Percentile(pipeline.MidPercentile);
+        float factor=median==0?1+pipeline.MaxChange:Math.Clamp(target/(float)median,1-pipeline.MaxChange,1+pipeline.MaxChange);
+        var result=processor.Propose(factor,state,modes,histogram.Percentile) with {Quality=native.Quality};
+        log?.Invoke(FormattableString.Invariant($"cycle target={target} median={median}, exposure={result.Exposure}ms/{result.Gain:F3}"));
+        return result;
+    }
+}

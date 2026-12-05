@@ -438,12 +438,12 @@ public sealed partial class CozmoMotion
         Task<AiPickupActionResult> Mount() => trace is not null
             ? QueueC2MountChargerAsync(chargerId,motionProfile,cancellationToken,trace)
             : QueueAiMountChargerNativeAsync(chargerId,motionProfile,cancellationToken);
-        if(!_robot.Engine.Options.C2.MarkerGray && trace is null)return Mount();
+        if(!_robot.Engine.Options.C2.MarkerGray && !_robot.Engine.Options.C2.ExposureMarkers && trace is null)return Mount();
         return WithMarkerGray();
         async Task<AiPickupActionResult> WithMarkerGray()
         {
             var engine=_robot.Engine;
-            IDisposable? scope=null;
+            IDisposable? scope=null,exposure=null;
             bool? before=null,during=null;
             string Mode(bool? mode)=>mode is true?"color":mode is false?"gray":"unknown";
             try
@@ -455,7 +455,7 @@ public sealed partial class CozmoMotion
                     if(chargerId<=int.MaxValue && !cancellationToken.IsCancellationRequested &&
                         engine.Robot is { } owner && AiOwnerReady(engine,owner) && !owner.ActionList.ExternalActionsDisabled)
                     {
-                        scope=_robot.CameraSettings.BeginC2MarkerGray(owner);
+                        exposure=_robot.CameraSettings.BeginC2Exposure(owner,docking:true); scope=_robot.CameraSettings.BeginC2MarkerGray(owner);
                         if(!AiOwnerReady(engine,owner))return new(false,null,"Robot owner retired before mounting",true);
                     }
                     during=engine.LastSentColorImages;
@@ -467,7 +467,7 @@ public sealed partial class CozmoMotion
             {
                 using(engine.EnterSynchronousOwner())
                 {
-                    scope?.Dispose();
+                    scope?.Dispose(); exposure?.Dispose();
                     if(trace is not null)
                         engine.EmitStackLog($"C2:charger-dock: dock summary id={chargerId} camera={Mode(before)}->{Mode(during)}->{Mode(engine.LastSentColorImages)} {trace.Describe()}");
                 }

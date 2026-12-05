@@ -99,6 +99,32 @@ public sealed class VisionStill3RecordedTests
     }
 
     [Fact]
+    public void ExposureCycleReplaysDarkStillWindowToRecordedRecoveryLevel()
+    {
+        string? bundle=Environment.GetEnvironmentVariable("COZMO_SESSION13_VISION_BUNDLE");
+        if(string.IsNullOrEmpty(bundle))return;
+        uint[] ids=[40565,40586,40607,40614];
+        var input=Read(bundle,22000,36000,ids);
+        var pipe=new ExposurePipeline((_,_,_,_)=>{});pipe.SetExposureParameters(115,.5f,.8f,2);
+        var proc=new ImageQualityProcessor{Pipeline=pipe,Settings=new ImageQualitySettings()};
+        var state=new CameraSettings.QualityCameraState(25,3.984375f,1,67,.1f,3.984375f);
+        var cycle=new C2ExposureCycle();var logs=new List<string>();
+        // Counterfactual proposal replay only: uninterrupted no-detection sweep,
+        // using captured pixels as observations, not simulating sensor response.
+        // Source capture recovered at 40614 with commanded 67ms/3.984375 gain.
+        for(int i=0;i<3;i++)
+        {
+            var f=input.Frames[ids[i]];Assert.True(f.TryDecodeGray(out var gray,out var error),error);
+            Assert.True(proc.TryCheck(gray!,[],state,0,out var status,out var native));Assert.Equal(0u,status);
+            var proposed=cycle.Adjust(f.Timestamp,gray!,[],proc,state,0,native,true,false,logs.Add);
+            Assert.InRange(proposed.Exposure,1,67);Assert.InRange(proposed.Gain,.1f,3.984375f);
+            state=state with{Exposure=proposed.Exposure,Gain=proposed.Gain};
+        }
+        Assert.Equal(67,state.Exposure);Assert.Equal(3.984375f,state.Gain);
+        Assert.Equal(3,logs.Count);
+    }
+
+    [Fact]
     public void ActualUnseenFaceAndScanAgreeWithStockDetectorThenPositiveStillFacesReturn()
     {
         string? bundle=Environment.GetEnvironmentVariable("COZMO_SESSION13_VISION_BUNDLE");
