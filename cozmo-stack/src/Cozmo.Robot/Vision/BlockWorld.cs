@@ -2198,7 +2198,15 @@ public sealed partial class BlockWorld
                 var prepared=PrepareObservedCluster(pose);
                 using var rootPose=prepared.RootPose;
                 double key=prepared.Key;
-                var placed = instance.IsActive ? ClampPoseToFlat(rootPose, CreationFlatClampAngleRad) : rootPose;   // 0x00625578
+                // Native cube symmetry 0x004EF904..0x004EF9BA; the C2
+                // representation selects an equivalent upright rotation after
+                // solve/cluster, without changing the measured centre.
+                var priorCube=customDefinition?.Kind=="cube"
+                    ? FindLocatedMatchingObjects(new BlockWorldFilter{AllowedTypes={group.Key}}).FirstOrDefault():null;
+                using var uprightCube=customDefinition?.Kind=="cube"
+                    ? new Pose3d(CustomObjectDefinition.UprightCubeRotation(rootPose.Quaternion,priorCube?.Pose.Quaternion),
+                        rootPose.Translation,parent:GetNativeOrigin(CurrentOriginId)):null;
+                var placed = uprightCube ?? (instance.IsActive ? ClampPoseToFlat(rootPose, CreationFlatClampAngleRad) : rootPose);   // 0x00625578
                 // The solver/clamp adapter returns root-relative coordinates; bind the existing native origin owner.
                 // Native CreateObjectsFromMarkers passes an origin-parented pose to InitPose (0x00625578..0x00625580).
                 if(!placed.HasParent)placed.SetParent(GetNativeOrigin(CurrentOriginId));
@@ -2910,6 +2918,21 @@ public sealed partial class BlockWorld
             DeliverPublic(LocatedObjectDeleted,n.Clone.ObjectId); // RobotDeletedLocatedObject, uint32/Size 4 API view
         }
         return deleted;
+    }
+
+    // Host C2 selective undefine: native 0x0061DC94 first deletes custom
+    // marker objects; native DefineObject 0x0061C1BC..1DE removes all
+    // locations of the replaced type. Reuse that same deletion owner.
+    internal void C2RemoveCustomType(ObjectType type)
+    {
+        using var mutation=EnterPoseMutation();
+        var filter=new BlockWorldFilter{OriginMode=OriginMode.InAnyFrame,AllowedTypes={type}};
+        DeleteLocatedObjects(filter);
+        lock(_gate)
+        {
+            foreach(var id in _forgotten.Where(p=>p.Value.Type==type).Select(p=>p.Key).ToArray())
+            {_forgotten.Remove(id);_confirmations.Remove(unchecked((int)id));}
+        }
     }
 
     internal void ClearLocatedObjectHelper(ObservableObject? obj)

@@ -41,6 +41,40 @@ internal sealed record CustomObjectDefinition(ObjectType Type,string Label,strin
             _=>false,
         });
 
+    // CustomObject cube constructor 0x004EF904..0x004EF9BA supplies six
+    // unsigned permutation matrices at 0x00C48710..0x00C487C4 and abs=true.
+    // RotationAmbiguities::IsRotationSame 0x0084B4D6..0x0084B504 takes
+    // the absolute rotation matrix before comparison. Its 24 proper signed
+    // permutations all represent the same cube; choose the upright member
+    // for C2 presentation, not a native active-object flat clamp.
+    private static readonly Rotation3d[] CubeSymmetries=BuildCubeSymmetries();
+    private static Rotation3d[] BuildCubeSymmetries()
+    {
+        int[][] permutations=[[0,1,2],[1,0,2],[1,2,0],[2,1,0],[2,0,1],[0,2,1]];
+        var result=new List<Rotation3d>();
+        foreach(var perm in permutations)
+        {
+            int parity=((perm[0]>perm[1]?1:0)+(perm[0]>perm[2]?1:0)+(perm[1]>perm[2]?1:0))%2==0?1:-1;
+            foreach(int a in new[]{1,-1})foreach(int b in new[]{1,-1})
+            {
+                int c=parity*a*b;
+                double[] matrix=new double[9];matrix[perm[0]]=a;matrix[3+perm[1]]=b;matrix[6+perm[2]]=c;
+                result.Add(Rotation3d.FromMatrix(new Mat3(matrix)));
+            }
+        }
+        return result.ToArray();
+    }
+
+    internal static Rotation3d UprightCubeRotation(Rotation3d observed,Rotation3d? prior=null)
+    {
+        var up=new Vec3(0,0,1);
+        // Retain the observed translation and measured tilt: this only changes
+        // the equivalent choice of object axes. Prior pose breaks a yaw tie;
+        // otherwise choose the least rotation from the solved pose.
+        return CubeSymmetries.Select(s=>observed*s)
+            .OrderByDescending(r=>Math.Round(r.Rotate(up).Z,3))
+            .ThenBy(r=>(prior??observed).AngleDiff(r)).First();
+    }
     // Native CreateBox 0x004F0054 verifies six distinct face markers;
     // CreateCube 0x004F0286 repeats one, CreateWall 0x004F0200 uses front/back
     // and fixed 10 mm depth. Constructor 0x004EF83A..0x004EF872 inserts

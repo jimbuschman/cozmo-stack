@@ -1,4 +1,5 @@
 using Cozmo.Robot.Vision;
+using Cozmo.Protocol;
 
 namespace Cozmo.Robot;
 
@@ -30,11 +31,21 @@ public sealed partial class EngineRobot
     private readonly Dictionary<uint,CustomMemory> _customMemory=new();
     internal CustomObjectSighting[] C2CustomSightings=>_customMemory.Values.Select(m=>m.Last).ToArray();
 
+    // Definition removal is a host C2 single-type adapter around native
+    // UndefineAllCustomMarkerObjects 0x0061DC8C (all custom definitions).
+    // Native same-type DefineObject deletes located instances 0x0061C1BC..1DE.
+    internal void C2RetireCustomType(ObjectType type,BlockWorld world)
+    {
+        foreach(var id in _customMemory.Where(p=>p.Value.Last.Definition.Type==type).Select(p=>p.Key).ToArray())
+            _customMemory.Remove(id);
+        world.C2RemoveCustomType(type);
+    }
+
     // Called under the world pose gate on actual confirmed object observation
     // 0x006211DC. This novelty policy is host-only; no extra localization.
     internal void C2ObserveCustom(ObservableObject obj)
     {
-        if(obj.CustomDefinition is not {} definition||!Engine.Options.C2.CustomObjects||Lifetime.Destroying)return;
+        if(obj.CustomDefinition is not {} definition||!Engine.Options.C2.CustomObjects||Lifetime.Destroying||!C2CustomObjectDefinitions.Any(d=>ReferenceEquals(d,definition)))return;
         using var world=obj.NativePose.GetWithRespectToRoot();
         var p=world.Translation;uint timestamp=obj.LastObservedTimestamp;
         var sighting=new CustomObjectSighting(obj.ObjectId,definition,obj.OriginId,new(p.X,p.Y,world.AngleAroundZ),p.Z,world.Quaternion,timestamp,false);

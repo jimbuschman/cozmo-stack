@@ -125,6 +125,37 @@ public sealed class VisionStill3RecordedTests
     }
 
     [Fact]
+    public void Session13CustomLightUsesCapturedMarkerAndCorrectSize()
+    {
+        var bundle=Environment.GetEnvironmentVariable("COZMO_SESSION13_VISION_BUNDLE");
+        if(string.IsNullOrEmpty(bundle))return;
+        uint[] ids=[60124,60130,60135,60140,60145];
+        var input=Read(bundle,1341500,1344500,ids);
+        (double z,double up) Replay(float size)
+        {
+            using var f=Create(input,new CozmoEngineOptions
+            {
+                ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",
+                C2=CozmoC2Settings.Baseline with{CustomObjects=true}
+            });
+            f.Robot.C2CustomObjectDefinitions=[new CustomObjectDefinition((ObjectType)17,"light","cube",
+                [MarkerType.Sdk2Diamonds],37,37,37,size,size,true)];
+            foreach(uint id in ids)
+            {
+                Deliver(f,input,id);
+                Assert.Contains(f.M.Vision.LastResult!.Markers,m=>m.Code==MarkerType.Sdk2Diamonds);
+            }
+            var obj=Assert.Single(f.M.World.LocatedObjects.Where(o=>o.CustomDefinition is not null));
+            return (obj.Pose.Translation.Z,obj.Pose.Quaternion.Rotate(new Vec3(0,0,1)).Z);
+        }
+        var wrong=Replay(26);var corrected=Replay(22);
+        // Physical marker size is operator-measured approximately 22mm,
+        // original capture used 26. Correcting scale should bring the centre
+        // closer to half the 37mm cube height; do not fabricate exact truth.
+        Assert.True(Math.Abs(corrected.z-18.5)<Math.Abs(wrong.z-18.5),$"26mm z={wrong.z}; 22mm z={corrected.z}");
+        Assert.InRange(corrected.up,.95,1.001);
+    }
+    [Fact]
     public void ActualUnseenFaceAndScanAgreeWithStockDetectorThenPositiveStillFacesReturn()
     {
         string? bundle=Environment.GetEnvironmentVariable("COZMO_SESSION13_VISION_BUNDLE");
@@ -209,10 +240,10 @@ public sealed class VisionStill3RecordedTests
         Assert.Equal(chunks.Keys.Order(),frames.Keys.Order());Assert.NotNull(calibration);Assert.NotNull(body);
         return new(chunks,frames,at,states,imus,calibration!,body!.Value);
     }
-    private static Fixture Create(Input input)
+    private static Fixture Create(Input input,CozmoEngineOptions? options=null)
     {
         var f=new Fixture(sourceNvEmpty:true,bodyHwVersion:input.Body,keepNeedsFull:true,
-            sourceNvRaw:tag=>tag==CameraCalibration.NvEntryTag?input.Calibration:null);
+            sourceNvRaw:tag=>tag==CameraCalibration.NvEntryTag?input.Calibration:null,engineOptions:options);
         f.Rig.Robot.SetEnableFreeplayActivity(false);
         f.M.Vision.ModeEnableMask=1<<(int)VisionMode.DetectingMarkers;
         f.M.Vision.Schedules=AllVisionModesSchedule.InitDefaultSchedules();

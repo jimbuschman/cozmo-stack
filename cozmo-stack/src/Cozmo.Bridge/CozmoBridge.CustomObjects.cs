@@ -9,6 +9,7 @@ public sealed partial class CozmoBridge
 {
     private CustomObjectDefinition[] customDefinitions=[];
     private EngineRobot? customDefinitionOwner;
+    private readonly HashSet<(EngineRobot Owner,ObjectType Type)> customNavigation=new();
     private string CustomConfigPath=>Path.Combine(Robot.Engine.Options.FilesPath,"custom-objects.json");
     private static string[] CustomMarkerNames=>Enumerable.Range(22,16).Select(i=>((MarkerType)i).ToString()).ToArray();
 
@@ -64,7 +65,13 @@ public sealed partial class CozmoBridge
         if(!Robot.Engine.Options.C2.CustomObjects||Volatile.Read(ref disposed))return;
         if(Robot.Engine.Robot is not {Lifetime.Destroying:false} owner||ReferenceEquals(customDefinitionOwner,owner))return;
         customDefinitionOwner=owner;
+        // A newly attached bridge may share an already-live engine. Fresh
+        // config records are a new definition generation, so its old
+        // located poses must not survive and block subsequent observations.
+        var retired=owner.C2CustomObjectDefinitions.Where(old=>!customDefinitions.Any(d=>ReferenceEquals(d,old)))
+            .Select(old=>old.Type).Distinct().ToArray();
         owner.C2CustomObjectDefinitions=customDefinitions.ToArray();
+        foreach(var type in retired)owner.C2RetireCustomType(type,Robot.LocalizationWorld);
         Robot.Engine.EmitStackLog($"{CozmoC2Settings.CustomObjectsName}: installed {customDefinitions.Length} definitions for current robot");
     }
 
@@ -72,6 +79,7 @@ public sealed partial class CozmoBridge
     {
         if(notice.Owner.Lifetime.Destroying||!ReferenceEquals(notice.Owner,Robot.Engine.Robot))return;
         var s=notice.Sighting;var d=s.Definition;
+        if(!notice.Owner.C2CustomObjectDefinitions.Any(active=>ReferenceEquals(active,d)))return;
         Add(notice.Type,new {s.ObjectId,label=d.Label,objectType=d.Type.ToString(),d.Source,d.Confidence,s.OriginId,s.Pose,
             s.LastSeenTimestamp,s.Missing,notice.DistanceMm,notice.BearingRad},notice.Timestamp);
     }
@@ -82,12 +90,13 @@ public sealed partial class CozmoBridge
         using var engine=Robot.Engine.EnterSynchronousOwner();using var world=Robot.LocalizationWorld.EnterPoseMutation();
         if(!Robot.Engine.Options.C2.CustomObjects)return Task.FromResult(Refused("C2:custom-objects disabled"));
         string label=args.Text("label").Trim(),kind=args.Text("kind");
-        if(customDefinitions.Any(d=>string.Equals(d.Label,label,StringComparison.OrdinalIgnoreCase)))
-            return Task.FromResult(Refused("Custom object label already defined"));
-        int slot=Enumerable.Range(17,20).FirstOrDefault(i=>customDefinitions.All(d=>(int)d.Type!=i));
+        var previous=customDefinitions.FirstOrDefault(d=>string.Equals(d.Label,label,StringComparison.OrdinalIgnoreCase));
+        if(previous is not null && CustomDefinitionBusy(previous.Type))
+            return Task.FromResult(Refused("Custom object has an active navigation or carried load"));
+        int slot=previous is null?Enumerable.Range(17,20).FirstOrDefault(i=>customDefinitions.All(d=>(int)d.Type!=i)):(int)previous.Type;
         if(slot==0)return Task.FromResult(Refused("20 native custom object type slots already used"));
         var markers=args.Value("markers").EnumerateArray().Select(m=>Enum.Parse<MarkerType>(m.GetString()!)).ToArray();
-        if(customDefinitions.Any(d=>d.Markers.Intersect(markers).Any()))
+        if(customDefinitions.Any(d=>!ReferenceEquals(d,previous)&&d.Markers.Intersect(markers).Any()))
             return Task.FromResult(Refused("Marker already belongs to another definition"));
         if(MarkerLibrary.EmbeddedOrNull is not {} library||markers.Any(m=>!library.LabelsForCode(m).Any(l=>library.RowsForLabel(l).Any())))
             return Task.FromResult(Refused("MISSING: SDK marker classifier data unavailable"));
@@ -97,11 +106,43 @@ public sealed partial class CozmoBridge
         float width=kind=="cube"?depth:Read("widthMm"),height=kind=="cube"?depth:Read("heightMm");
         string? placeLabel=args.OptionalText("placeLabel")?.Trim();
         if(placeLabel is not null&&!Robot.Engine.Options.C2.MapPlaces)return Task.FromResult(Refused("Place linking requires C2:map-places"));
-        if(placeLabel is not null&&customDefinitions.Any(d=>string.Equals(d.PlaceLabel,placeLabel,StringComparison.OrdinalIgnoreCase)))
+        if(placeLabel is not null&&customDefinitions.Any(d=>!ReferenceEquals(d,previous)&&string.Equals(d.PlaceLabel,placeLabel,StringComparison.OrdinalIgnoreCase)))
             return Task.FromResult(Refused("Place is already linked to a custom object"));
         var definition=new CustomObjectDefinition((ObjectType)slot,label,kind,markers,depth,width,height,Read("markerWidthMm"),Read("markerHeightMm"),args.Flag("unique"),PlaceLabel:placeLabel);
         if(!definition.Valid)return Task.FromResult(Refused("Invalid dimensions or markers for shape: box needs six distinct markers, cube/wall one; markers must fit the printed face"));
-        var all=customDefinitions.Append(definition).ToArray();
+        var all=previous is null?customDefinitions.Append(definition).ToArray():
+            customDefinitions.Select(d=>ReferenceEquals(d,previous)?definition:d).ToArray();
+        if(!TrySaveCustomDefinitions(all,out var failure))return Task.FromResult(Refused(failure!));
+        InstallCustomDefinitions(all,previous?.Type);
+        string change=previous is null?"defined":"redefined";
+        Robot.Engine.EmitStackLog($"{CozmoC2Settings.CustomObjectsName}: {change} {label} as {definition.Type}");
+        return Task.FromResult(CommandResult.Confirmed(new {definition,change,installed=ReferenceEquals(customDefinitionOwner,Robot.Engine.Robot)&&customDefinitionOwner is not null}));
+    }
+
+    private Task<CommandResult> ForgetCustomObject(string label,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var engine=Robot.Engine.EnterSynchronousOwner();using var world=Robot.LocalizationWorld.EnterPoseMutation();
+        if(!Robot.Engine.Options.C2.CustomObjects)return Task.FromResult(Refused("C2:custom-objects disabled"));
+        var previous=customDefinitions.FirstOrDefault(d=>string.Equals(d.Label,label.Trim(),StringComparison.OrdinalIgnoreCase));
+        if(previous is null)return Task.FromResult(Refused("Custom object label not found"));
+        if(CustomDefinitionBusy(previous.Type))return Task.FromResult(Refused("Custom object has an active navigation or carried load"));
+        var all=customDefinitions.Where(d=>!ReferenceEquals(d,previous)).ToArray();
+        if(!TrySaveCustomDefinitions(all,out var failure))return Task.FromResult(Refused(failure!));
+        InstallCustomDefinitions(all,previous.Type);
+        Robot.Engine.EmitStackLog($"{CozmoC2Settings.CustomObjectsName}: forgot {previous.Label} ({previous.Type}); live engine definition and sightings retired");
+        return Task.FromResult(CommandResult.Confirmed(new {label=previous.Label,definition=previous.Type.ToString(),change="forgotten",effective="immediate host engine; no robot firmware definition"}));
+    }
+
+    private bool CustomDefinitionBusy(ObjectType type)
+    {
+        if(Robot.Engine.Robot is not {Lifetime.Destroying:false} owner)return false;
+        return customNavigation.Contains((owner,type)) ||
+            owner.CarryingOwner?.CarriedObjectId is uint carried&&Robot.LocalizationWorld.GetLocatedObjectByIdHelper(carried)?.Type==type;
+    }
+
+    private bool TrySaveCustomDefinitions(CustomObjectDefinition[] all,out string? failure)
+    {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(CustomConfigPath)!);
@@ -114,11 +155,16 @@ public sealed partial class CozmoBridge
             finally{if(File.Exists(temp))File.Delete(temp);}
         }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
-        {return Task.FromResult(Refused("Custom object config could not be saved: "+ex.Message));}
+        {failure="Custom object config could not be saved: "+ex.Message;return false;}
+        failure=null;return true;
+    }
+
+    private void InstallCustomDefinitions(CustomObjectDefinition[] all,ObjectType? retire)
+    {
         customDefinitions=all;EnsureCustomObjectOwner();
-        if(Robot.Engine.Robot is {Lifetime.Destroying:false} owner)owner.C2CustomObjectDefinitions=all;
-        Robot.Engine.EmitStackLog($"{CozmoC2Settings.CustomObjectsName}: defined {label} as {definition.Type}");
-        return Task.FromResult(CommandResult.Confirmed(new {definition,installed=ReferenceEquals(customDefinitionOwner,Robot.Engine.Robot)&&customDefinitionOwner is not null}));
+        if(Robot.Engine.Robot is not {Lifetime.Destroying:false} owner)return;
+        owner.C2CustomObjectDefinitions=all; // update the classifier's current definition array first
+        if(retire is {} old)owner.C2RetireCustomType(old,Robot.LocalizationWorld);
     }
 
     private bool IsCustomSighting(EngineRobot owner,uint id)
@@ -168,6 +214,8 @@ public sealed partial class CozmoBridge
         var engine=Robot.Engine;
         Task<CommandResult> action;WorldPose? here;
         EngineRobot? owner;uint origin;
+        ObjectType? activeType=null;
+        object? customGoal=null;
         using(engine.EnterSynchronousOwner())
         using(Robot.LocalizationWorld.EnterPoseMutation())
         {
@@ -182,23 +230,59 @@ public sealed partial class CozmoBridge
                 return Refused("Robot is not safe to navigate now");
             if(owner.ActionList.ExternalActionsDisabled)return Refused("External actions are disabled by a reaction");
             origin=here.OriginId;
-            if(turnOnly)action=FromAction(Robot.Motion.QueueAiTurnToObjectAsync(id,maximumTurnRadians,token));
+            CustomObjectSighting? latest=null;
+            if(obj.CustomDefinition is {} definition)
+            {
+                // Native observed-object commit 0x00621146..0x006211DC supplies
+                // LastObservedTimestamp and pose. A C2 navigation starts only
+                // from a currently installed, fresh confirmed sighting.
+                latest=owner.C2CustomSightings.FirstOrDefault(s=>s.ObjectId==id&&s.OriginId==origin&&!s.Missing&&ReferenceEquals(s.Definition,definition));
+                if(latest is null||!owner.C2CustomObjectDefinitions.Any(d=>ReferenceEquals(d,definition))||
+                    latest.LastSeenTimestamp!=obj.LastObservedTimestamp||owner.StoredState is not {} state||
+                    unchecked((int)(state.Timestamp-latest.LastSeenTimestamp)) is <0 or >2000)
+                    return Refused("Custom object needs a fresh current-origin sighting within 2 s");
+                if(customNavigation.Contains((owner,definition.Type)))return Refused("Custom object navigation already active");
+                activeType=definition.Type;
+            }
+            if(activeType is {} type)customNavigation.Add((owner,type));
+            try
+            {
+                if(turnOnly)action=FromAction(Robot.Motion.QueueAiTurnToObjectAsync(id,maximumTurnRadians,token));
             else
             {
                 using var flat=obj.NativePose.GetWithRespectToRoot();
+                // The located pose is the current transformed copy of this
+                // exact observation, so native origin corrections stay applied.
                 double dx=flat.Translation.X-here.XMm,dy=flat.Translation.Y-here.YMm;
                 double distance=Math.Sqrt(dx*dx+dy*dy),heading=distance<1e-6?here.HeadingRad:Math.Atan2(dy,dx);
                 double travel=Math.Max(0,distance-stopShortMm);
-                action=FromAction(Robot.Motion.QueueAiGotoPoseAsync((float)(here.XMm+travel*Math.Cos(heading)),
-                    (float)(here.YMm+travel*Math.Sin(heading)),(float)heading,token));
+                float x=(float)(here.XMm+travel*Math.Cos(heading)),y=(float)(here.YMm+travel*Math.Sin(heading));
+                if(latest is not null)customGoal=new {observationTimestamp=latest.LastSeenTimestamp,
+                    target=new {xMm=flat.Translation.X,yMm=flat.Translation.Y},goal=new {xMm=x,yMm=y,headingRadians=heading},stopShortMm};
+                action=FromAction(Robot.Motion.QueueAiGotoPoseAsync(x,y,(float)heading,token));
+                }
+            }
+            catch
+            {
+                if(activeType is {} failedType)customNavigation.Remove((owner,failedType));
+                throw;
             }
         }
-        var result=await action.ConfigureAwait(false);
-        using(engine.EnterSynchronousOwner())
+        try
         {
-            if(!ReferenceEquals(owner,engine.Robot)||owner!.Lifetime.Destroying)return result with {Status="owner-retired",OwnerRetired=true};
-            if(owner.CurrentOriginId!=origin)return result with {Status="unknown",Detail="Pose origin changed during navigation"};
+            var result=await action.ConfigureAwait(false);
+            if(customGoal is not null)result=result with {Report=customGoal};
+            using(engine.EnterSynchronousOwner())
+            {
+                if(!ReferenceEquals(owner,engine.Robot)||owner!.Lifetime.Destroying)return result with {Status="owner-retired",OwnerRetired=true};
+                if(owner.CurrentOriginId!=origin)return result with {Status="unknown",Detail="Pose origin changed during navigation"};
+            }
+            return result;
         }
-        return result;
+        finally
+        {
+            if(activeType is {} type)
+                using(engine.EnterSynchronousOwner())customNavigation.Remove((owner!,type));
+        }
     }
 }
