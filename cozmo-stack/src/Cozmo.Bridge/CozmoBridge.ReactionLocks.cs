@@ -128,8 +128,8 @@ public sealed partial class CozmoBridge
                 if(Robot.Engine.Options.C2.CustomObjects&&owner is not null&&
                     command.Name is ("pickup" or "roll" or "stack" or "flip" or "wheelie")&&
                     args.OptionalUInt("objectId") is uint id&&
-                    IsCustomSighting(owner,id))
-                    pending=Task.FromResult(Refused("Custom marker objects are navigation-only; manipulation is not supported"));
+                    IsCustomSighting(owner,id)&&!(command.Name=="pickup"&&Robot.LocalizationWorld.GetLocatedObjectByIdHelper(id)?.C2Pickable(owner)==true))
+                    pending=Task.FromResult(Refused("Custom marker object is navigation-only unless pickable with C2:custom-pickup enabled; only pickup and ground placement are supported"));
                 else pending = command.Execute(this, args, token);
                 capture.AfterAdmission();
                 if (budget > 0 && blockingReaction is null && owner?.ActionList.ExternalActionsDisabled == true)

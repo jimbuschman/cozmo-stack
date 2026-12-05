@@ -23,7 +23,7 @@ internal sealed class NativeDriveToPickupBeaconRunner : CompoundActionSequential
         if(!current())return;
         if(m.Robot.Engine.Robot!.CarryingOwner!.CarriedObjectId!=target)
         {
-            Drive=owner is null ? new(m,target,PreActionType.Docking) : new(m,owner,target,PreActionType.Docking,Live);Drive.Unavailable=e=>Unavailable?.Invoke(e);
+            Drive=owner is null ? new(m,target,PreActionType.Docking) : new(m,owner,target,PreActionType.Docking,Live);Drive.Unavailable=e=>Unavailable?.Invoke(e);Drive.C2CustomPickup=owner is not null&&m.World.GetLocatedObjectByIdHelper(target)?.C2Pickable(owner)==true;
             if(!current()){Drive.RetireNeverAdmittedTree();return;}
             DriveAndWait=new(()=>m.Robot.Engine.Timer.SecondsF){SourceLog=SourceLog};DriveAndWait.SeedNativeEmptyCompletion();
             if(!current()){Drive.RetireNeverAdmittedTree();DriveAndWait.RetireNeverAdmittedTree();return;}

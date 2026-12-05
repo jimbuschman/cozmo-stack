@@ -237,7 +237,7 @@ public static class RotatedParentAxis
     /// <summary><c>ObservableObject::GetDimInParentFrame&lt;'X'/'Y'/'Z'&gt;</c> 0x00557794 (M12-033): +-3 gives size.z, +-2 size.y, else size.x.</summary>
     public static double DimInParentFrame(ObservableObject o, int parentAxis)
     {
-        var size = CubeGeometry.SizeOf(o.Type);
+        var size = o.CustomDefinition is {ValidGrip:true} grip?grip.Size:CubeGeometry.SizeOf(o.Type);
         return Math.Abs(Get(o.Pose.Rotation, parentAxis)) switch { 3 => size.Z, 2 => size.Y, _ => size.X };
     }
 }
@@ -804,12 +804,12 @@ public sealed class PickupObjectAction : DockActionBase, IDisposable
         if(raw==uint.MaxValue){_trace.Add("PickupObjectAction.Verify.ExpectedCarryingObject");return ActionResult.PickupRetry;}
         var carried=M.World.GetLocatedObjectByIdHelper(raw);
         if(carried is null)return ActionResult.BadObject;
-        if(!CubeGeometry.IsCube(carried.Type))
+        if(!CubeGeometry.IsCube(carried.Type)&&!carried.C2Pickable(ScopedOwner))
         {Cozmo.Robot.Behavior.SteppedBehavior.ReportMissing("Pickup Verify passive virtual30/34/38 tolerances/ambiguities unavailable; no empty ambiguity fallback");return ActionResult.Running;}
         var main=(ScopedOwner??M.Robot.Engine.Robot!).GetCheckedMainPose();Pose3d parent=null!;
         if(!main.TryGetParent(ref parent))return ActionResult.BadObject;
         using(parent)_savedPose!.SetParent(parent); //00553EB2..EC8, AFTER the stored-pose turn and carried lookup.
-        var size=CubeGeometry.SizeOf(carried.Type);
+        var size=carried.CustomDefinition is {ValidGrip:true} grip?grip.Size:CubeGeometry.SizeOf(carried.Type);
         float T(double dim){float scaled=(float)dim*BitConverter.UInt32BitsToSingle(0x3F4CCCCD);return scaled*.5f;}
         var tolerance=new Vec3(T(size.X),T(size.Y),T(size.Z));
         var filter=new BlockWorldFilter();filter.AllowedTypes.Add(carried.Type);

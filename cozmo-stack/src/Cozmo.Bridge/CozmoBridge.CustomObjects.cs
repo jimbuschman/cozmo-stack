@@ -108,7 +108,11 @@ public sealed partial class CozmoBridge
         if(placeLabel is not null&&!Robot.Engine.Options.C2.MapPlaces)return Task.FromResult(Refused("Place linking requires C2:map-places"));
         if(placeLabel is not null&&customDefinitions.Any(d=>!ReferenceEquals(d,previous)&&string.Equals(d.PlaceLabel,placeLabel,StringComparison.OrdinalIgnoreCase)))
             return Task.FromResult(Refused("Place is already linked to a custom object"));
-        var definition=new CustomObjectDefinition((ObjectType)slot,label,kind,markers,depth,width,height,Read("markerWidthMm"),Read("markerHeightMm"),args.Flag("unique"),PlaceLabel:placeLabel);
+        bool pickable=args.Flag("pickable");
+        if(pickable&&!Robot.Engine.Options.C2.CustomPickup)return Task.FromResult(Refused("C2:custom-pickup disabled"));
+        if(pickable&&!Enum.TryParse<BlockFace>(args.OptionalText("gripFace"),true,out _))return Task.FromResult(Refused("Pickable objects require a gripFace"));
+        var gripFace=Enum.TryParse<BlockFace>(args.OptionalText("gripFace"),true,out var parsedFace)?parsedFace:BlockFace.Front;
+        var definition=new CustomObjectDefinition((ObjectType)slot,label,kind,markers,depth,width,height,Read("markerWidthMm"),Read("markerHeightMm"),args.Flag("unique"),PlaceLabel:placeLabel,Pickable:pickable,GripFace:gripFace,CarryLiftMm:args.Number("carryLiftMm"));
         if(!definition.Valid)return Task.FromResult(Refused("Invalid dimensions or markers for shape: box needs six distinct markers, cube/wall one; markers must fit the printed face"));
         var all=previous is null?customDefinitions.Append(definition).ToArray():
             customDefinitions.Select(d=>ReferenceEquals(d,previous)?definition:d).ToArray();
@@ -116,7 +120,13 @@ public sealed partial class CozmoBridge
         InstallCustomDefinitions(all,previous?.Type);
         string change=previous is null?"defined":"redefined";
         Robot.Engine.EmitStackLog($"{CozmoC2Settings.CustomObjectsName}: {change} {label} as {definition.Type}");
-        return Task.FromResult(CommandResult.Confirmed(new {definition,change,installed=ReferenceEquals(customDefinitionOwner,Robot.Engine.Robot)&&customDefinitionOwner is not null}));
+        // 0x006220F0 passes 40px to the native marker visibility gate. This
+        // nominal front-on pinhole estimate is advisory, not a detection guarantee.
+        var calibration=CameraCalibration.Nominal();
+        double? markerReadRangeMm=definition.Pickable?Math.Min(calibration.FocalLengthX*definition.MarkerWidthMm,calibration.FocalLengthY*definition.MarkerHeightMm)/40:null;
+        const double dockPrePoseRangeMm=65+75; // native 0x004E5938, 0x004E5A36
+        string? warning=markerReadRangeMm<dockPrePoseRangeMm?"Nominal front-on marker range is shorter than maximum dock pre-pose pushout; camera offset/tilt matter. Use a larger marker or start closer.":null;
+        return Task.FromResult(CommandResult.Confirmed(new {definition,change,markerReadRangeMm,dockPrePoseRangeMm=definition.Pickable?(double?)dockPrePoseRangeMm:null,warning,installed=ReferenceEquals(customDefinitionOwner,Robot.Engine.Robot)&&customDefinitionOwner is not null}));
     }
 
     private Task<CommandResult> ForgetCustomObject(string label,CancellationToken token)

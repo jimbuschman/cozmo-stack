@@ -356,6 +356,8 @@ public sealed partial class CozmoMotion
             uint tag=AllocateAiTag();
             if(tag==0)return new(false,null,"No external action tag is available");
             bool Current()=>!owner.Lifetime.Destroying && ReferenceEquals(engine.Robot,owner) && !runtime.IsRetired && ReferenceEquals(owner.NativeBehaviorRuntime,runtime);
+            if(manipulation.World.GetLocatedObjectByIdHelper(objectId) is {CustomDefinition:not null} custom&&!custom.C2FreshGrip(owner))
+                return new(false,null,"Custom object requires enabled pickable grip and fresh grip-marker observation");
             action=driveToObject
                 ? new Manipulation.NativeDriveToPickupBeaconRunner(manipulation,objectId,Current,owner)
                 : new Manipulation.NativePickupObjectRunner(manipulation,owner,objectId,false,true);

@@ -16,10 +16,10 @@ public sealed class C2CustomObjectsTests
         {"label":"Desk box","kind":"box","markers":["Sdk2Circles","Sdk3Circles","Sdk4Circles","Sdk5Circles","Sdk2Diamonds","Sdk3Diamonds"],
          "sizes":{"depthMm":60,"widthMm":80,"heightMm":60,"markerWidthMm":32,"markerHeightMm":32},"unique":true}
         """;
-    private static CozmoEngineOptions Options(string path,bool enabled=true,bool mapPlaces=false)=>new()
+    private static CozmoEngineOptions Options(string path,bool enabled=true,bool mapPlaces=false,bool pickup=false)=>new()
     {
         ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",FilesPath=path,
-        C2=CozmoC2Settings.Baseline with {CustomObjects=enabled,MapImage=enabled,MapPlaces=mapPlaces}
+        C2=CozmoC2Settings.Baseline with {CustomObjects=enabled,MapImage=enabled,MapPlaces=mapPlaces,CustomPickup=pickup,CarryGuard=pickup}
     };
     private sealed class TempFolder:IDisposable
     {
@@ -279,5 +279,59 @@ public sealed class C2CustomObjectsTests
         var staleResult=await BridgeCommandTests.Invoke(bridge,"go-to-object",JsonSerializer.Serialize(new {objectId=obj.ObjectId,stopShortMm=100}));
         Assert.Equal("not-admitted",staleResult.GetProperty("status").GetString());
         Assert.Contains("fresh",staleResult.GetProperty("detail").GetString());
+    }
+    [Fact]
+    public async Task CustomGripPickupUsesRealDockAndKeepsFullLift()
+    {
+        using var dir=new TempFolder();
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path,pickup:true));
+        Prepare(f);using var bridge=new CozmoBridge(f.Rig.Robot);
+        var defined=await BridgeCommandTests.Invoke(bridge,"define-custom-object","""
+            {"label":"Lamp","kind":"box","markers":["Sdk2Circles"],"pickable":true,"gripFace":"front",
+            "sizes":{"depthMm":27,"widthMm":44,"heightMm":44,"markerWidthMm":26,"markerHeightMm":26}}
+            """);
+        Assert.Equal("confirmed",defined.GetProperty("status").GetString());
+        var d=Assert.Single(f.Robot.C2CustomObjectDefinitions);
+        Assert.True(d.ValidGrip);Assert.Equal(92,d.CarryLiftMm);
+        for(uint i=0;i<4;i++){f.Motors();Frame(f,d,900+i,130);}
+        var obj=Assert.Single(f.M.World.LocatedObjects.Where(o=>o.Type==d.Type));
+        Assert.False(obj.IsActive);Assert.True(obj.C2FreshGrip(f.Robot));
+        var pre=Assert.Single(CubePreActionPoses.GenerateStored(obj,PreActionType.Docking));
+        Assert.Equal(BlockFace.Front,pre.Marker.Face);Assert.Equal(75,pre.DistanceMm);
+        Assert.Equal(new Vec3(0,-65,-22),pre.BuiltTranslation);
+        Assert.Equal(-13.5,pre.Marker.PoseOnObject.Translation.X,3);
+        int mark=f.Rig.Mark();
+        var task=BridgeCommandTests.Invoke(bridge,"pickup",$"{{\"objectId\":{obj.ObjectId},\"driveToObject\":false}}");
+        bool dock=false;uint frame=1000;int carriedMark=0;
+        try
+        {
+            for(int i=0;i<180&&!task.IsCompleted;i++)
+            {
+                f.Motors();
+                if(!dock&&f.Rig.SentSince(mark).OfType<DockWithObject>().Any())
+                {
+                    f.Motors(RobotStatusFlag.IsPickingOrPlacing);
+                    f.Rig.Data(new LiftLoad{Field0=true});
+                    f.Rig.Data(new PickAndPlaceResult{Field1=true,Field3=2});
+                    f.Lift=RobotState.LiftAngleRadFromHeight(92);carriedMark=f.Rig.Mark();f.Motors();dock=true;
+                }
+                var action=f.Robot.ActionList.GetCurrentAction() as NativePickupObjectRunner;
+                if(!dock)Frame(f,d,frame++,action?.Prepared?.Children.OfType<NativeTurnTowardsObjectRunner>().Any(c=>c.Initialized)==true?130:null);
+                else Frame(f,d,frame++,null);
+                await Task.Yield();
+            }
+            var result=await task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(dock,result.GetRawText());Assert.Equal(0u,result.GetProperty("engineResult").GetUInt32());
+            Assert.Equal(obj.ObjectId,f.Robot.CarryingOwner!.CarriedObjectId);
+            Assert.DoesNotContain(f.Rig.SentSince(carriedMark).OfType<SetLiftHeight>(),l=>l.HeightMm<90);
+            Assert.True(result.GetProperty("report").GetProperty("holdConfirmed").GetBoolean());
+            f.M.Vision.World.SetPhysicalRobot(true);
+            f.M.Vision.SetNativeOuterCalibration(f.M.Vision.Calibration!);
+            f.Motors();
+            var head=BridgeCommandTests.Invoke(bridge,"head","""{"radians":0.75}""");
+            for(int i=0;i<80&&!head.IsCompleted;i++){f.Motors();await Task.Yield();}
+            Assert.True((await head.WaitAsync(TimeSpan.FromSeconds(5))).GetProperty("report").GetProperty("clamped").GetBoolean());
+        }
+        finally{f.Robot.ActionList.Clear();}
     }
 }

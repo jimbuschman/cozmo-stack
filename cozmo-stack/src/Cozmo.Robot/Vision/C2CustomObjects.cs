@@ -16,7 +16,7 @@ namespace Cozmo.Robot.Vision;
 // CLAD type range 17..36 (IsValidCustomType 0x004EFF9C..0x004EFFA0).
 internal sealed record CustomObjectDefinition(ObjectType Type,string Label,string Kind,MarkerType[] Markers,
     float DepthMm,float WidthMm,float HeightMm,float MarkerWidthMm,float MarkerHeightMm,bool Unique,
-    string Source="marker",double Confidence=1.0,string? PlaceLabel=null)
+    string Source="marker",double Confidence=1.0,string? PlaceLabel=null,bool Pickable=false,BlockFace GripFace=BlockFace.Front,float CarryLiftMm=92)
 {
     internal static bool IsCustomType(ObjectType type)=>(uint)type is >=17 and <=36;
     internal static bool IsSdkMarker(MarkerType marker)=>(ushort)marker is >=22 and <=37;
@@ -28,13 +28,22 @@ internal sealed record CustomObjectDefinition(ObjectType Type,string Label,strin
         new Vec3(-DepthMm/2,-WidthMm/2,-HeightMm/2),new Vec3(DepthMm/2,-WidthMm/2,-HeightMm/2),
         new Vec3(-DepthMm/2,WidthMm/2,HeightMm/2),new Vec3(DepthMm/2,WidthMm/2,HeightMm/2),
         new Vec3(-DepthMm/2,WidthMm/2,-HeightMm/2),new Vec3(DepthMm/2,WidthMm/2,-HeightMm/2)};
-    internal bool Valid => IsCustomType(Type)&&!string.IsNullOrWhiteSpace(Label)&&Label==Label.Trim()&&Label.Length<=32&&
+    // C2 grip contract: the native engine rejects CustomObject as non-actionable
+    // (IDockAction dynamic_cast 0x005515C0..0x005515CA). Only an explicitly
+    // configured prong-compatible face borrows the native cube geometry.
+    internal float GripWidthMm=>GripFace is BlockFace.Front or BlockFace.Back?WidthMm:DepthMm;
+    internal bool ValidGrip=>Pickable && Kind is "box" or "cube" &&
+        GripFace is BlockFace.Front or BlockFace.Back or BlockFace.Left or BlockFace.Right &&
+        GripWidthMm is >=42 and <=46 && HeightMm is >=42 and <=46 &&
+        CarryLiftMm is >=45 and <=92 && float.IsFinite(CarryLiftMm) &&
+        MarkerWidthMm<=GripWidthMm && MarkerHeightMm<=HeightMm;
+    internal bool Valid => (!Pickable||ValidGrip)&& IsCustomType(Type)&&!string.IsNullOrWhiteSpace(Label)&&Label==Label.Trim()&&Label.Length<=32&&
         !Label.Any(char.IsControl)&&(PlaceLabel is null||Unique&&new RoomPlace(PlaceLabel,null,default,default).Valid)&&Source=="marker"&&Confidence is >=0 and <=1&&
         Markers is not null&&Markers.All(IsSdkMarker)&&
         new[]{DepthMm,WidthMm,HeightMm,MarkerWidthMm,MarkerHeightMm}.All(n=>float.IsFinite(n)&&n>0&&n<=1000)&&
         (Kind switch
         {
-            "box"=>Markers.Length==6&&Markers.Distinct().Count()==6&&
+            "box"=>((Pickable&&Markers.Length==1)||(Markers.Length==6&&Markers.Distinct().Count()==6))&&
                 MarkerWidthMm<=Math.Min(DepthMm,WidthMm)&&MarkerHeightMm<=Math.Min(HeightMm,Math.Min(DepthMm,WidthMm)),
             "cube"=>Markers.Length==1&&DepthMm==WidthMm&&DepthMm==HeightMm&&MarkerWidthMm<=DepthMm&&MarkerHeightMm<=DepthMm,
             "wall"=>Markers.Length==1&&DepthMm==10&&MarkerWidthMm<=WidthMm&&MarkerHeightMm<=HeightMm,
@@ -94,6 +103,11 @@ internal sealed record CustomObjectDefinition(ObjectType Type,string Label,strin
             (BlockFace.Top,angle,new(-axis,axis,-axis),new(0,0,HeightMm/2)),
             (BlockFace.Bottom,angle,new(axis,-axis,-axis),new(0,0,-HeightMm/2)),
         };
+        if(Pickable&&Markers.Length==1)
+        {
+            var f=faces.Single(x=>x.Face==GripFace);
+            return [new KnownMarker(Markers[0],f.Face,new Pose3d(f.Angle,f.Axis,f.At),MarkerWidthMm){HeightMm=MarkerHeightMm}];
+        }
         return faces.Take(Kind=="wall"?2:6).Select((f,i)=>new KnownMarker(
             Markers[Kind=="box"?i:0],f.Face,new Pose3d(f.Angle,f.Axis,f.At),MarkerWidthMm){HeightMm=MarkerHeightMm}).ToArray();
     }
@@ -102,6 +116,13 @@ internal sealed record CustomObjectDefinition(ObjectType Type,string Label,strin
 public sealed partial class ObservableObject
 {
     internal CustomObjectDefinition? CustomDefinition {get;init;}
+    internal bool C2Pickable(EngineRobot? owner)=>owner is not null&&owner.Engine.Options.C2 is {CustomObjects:true,CustomPickup:true}&&
+        CustomDefinition is {ValidGrip:true};
+    internal bool C2FreshGrip(EngineRobot owner)=>C2Pickable(owner)&&
+        C2GripMarker?.LastObservedTimestamp is uint seen&&owner.StoredState is {} state&&
+        unchecked((int)(state.Timestamp-seen)) is >=0 and <=2000 &&
+        owner.C2CustomSightings.Any(s=>s.ObjectId==ObjectId&&s.OriginId==owner.CurrentOriginId&&!s.Missing&&ReferenceEquals(s.Definition,CustomDefinition));
+    internal KnownMarker? C2GripMarker=>CustomDefinition is {ValidGrip:true} d?Markers.SingleOrDefault(m=>m.Face==d.GripFace):null;
     internal static ObservableObject FromCustomDefinition(CustomObjectDefinition definition)
     {
         var markers=definition.MakeMarkers();
