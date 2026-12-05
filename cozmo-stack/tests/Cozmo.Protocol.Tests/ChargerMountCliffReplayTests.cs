@@ -885,7 +885,8 @@ public sealed class ChargerMountCliffReplayTests
     [InlineData(22.2012,10.04535,.1662381,false)]
     [InlineData(.99454,-13.94067,.2588865,false)]
     [InlineData(16,0,0,true)]
-    public async Task C2StagedReplayMountsAfterRecordedArrivalOrDrivesForwardOnRetry(double x,double y,double yaw,bool forwardRetry)
+    [InlineData(16,0,0,true,true)]
+    public async Task C2StagedReplayMountsAfterRecordedArrivalOrDrivesForwardOnRetry(double x,double y,double yaw,bool forwardRetry,bool pitchFailure=false)
     {
         // Explicit firmware model: complete native marker alignment at a known
         // close pose, feed the detector the session-11 reverse wheel/gyro states
@@ -966,8 +967,20 @@ public sealed class ChargerMountCliffReplayTests
             f.X=(float)(start.X-110*Math.Cos(heading));f.Y=(float)(start.Y-110*Math.Sin(heading));
             if(forwardRetry)
             {
-                f.X=(float)(start.X-120*Math.Cos(heading));f.Y=(float)(start.Y-120*Math.Sin(heading));f.Motors();
-                DeliverPath(f,reverse.EventId,PathEventType.Completed);
+                if(pitchFailure)
+                {
+                    // 20261204-112646 F0 at 341054ms: -15.92deg at 81.4mm.
+                    f.X=(float)(start.X-81.4*Math.Cos(heading));f.Y=(float)(start.Y-81.4*Math.Sin(heading));f.Motors();
+                    var state=f.Rig.MakeState(RobotStatusFlag.HeadInPos|RobotStatusFlag.LiftInPos,origin:owner.CurrentOriginId,frame:owner.PoseFrameId,x:f.X,y:f.Y,head:f.Head,liftAngle:f.Lift);
+                    state.Pose.Angle=f.Yaw;state.Pose.Pitch=-.2779092f;
+                    f.Rig.Data(state);f.Rig.Tick();
+                    charger.LastObservedTimestamp=unchecked(owner.StoredState!.Timestamp-CozmoMotion.C2DockFreshnessMs-1);
+                }
+                else
+                {
+                    f.X=(float)(start.X-120*Math.Cos(heading));f.Y=(float)(start.Y-120*Math.Sin(heading));f.Motors();
+                    DeliverPath(f,reverse.EventId,PathEventType.Completed);
+                }
                 for(int i=0;i<100&&f.Rig.SentSince(mark).OfType<ExecutePath>().Count()<2;i++)
                 {f.Motors();await Task.Delay(1);}
                 var retry=Assert.Single(f.Rig.SentSince(mark).OfType<AppendPathSegmentLine>(),line=>line.Speed.SpeedMmps==100);
@@ -979,6 +992,25 @@ public sealed class ChargerMountCliffReplayTests
                 for(int i=0;i<150&&!f.Rig.Log.Any(l=>l.Contains("retry mount 1/2"));i++)
                 {f.Motors();await Task.Delay(5);}
                 Assert.Contains(f.Rig.Log,l=>l.Contains("retry mount 1/2"));
+                if(pitchFailure)
+                {
+                    Assert.True(root.Mount.C2ReverseRecoveryCompleted);
+                    Assert.Contains(f.Rig.Log,l=>l.Contains("nativeReverseResult=0400000A"));
+                    for(int i=0;i<100&&!f.Rig.Log.Any(l=>l.Contains("stage=ramp-recovery-turn, result=00000000"));i++)
+                    {f.Motors();await Task.Delay(5);}
+                    Assert.Contains(f.Rig.Log,l=>l.Contains("stage=ramp-recovery-turn, result=00000000"));
+                    Assert.Equal(2,f.Rig.SentSince(mark).OfType<ExecutePath>().Count());
+                    for(int i=0;i<100&&!f.Rig.Log.Any(l=>l.Contains("stage=drive-to, result=")&&f.Rig.Log.Count(x=>x.Contains("stage=drive-to, result="))>=2);i++)
+                    {
+                        f.Motors();f.Image((uint)(72000+i),cube:true,cubeX:180,markerObjectType:ObjectType.Charger_Basic);
+                        charger.LastObservedTimestamp=owner.StoredState!.Timestamp;
+                        owner.Engine.C2ChargerMemory.Observe(owner,charger,4,charger.NativePose);
+                        await Task.Delay(5);
+                        if(owner.ActionList.GetCurrentAction() is NativeDriveToMountChargerRunner next&&!ReferenceEquals(next,root)&&!next.C2CloseIn)
+                        {Assert.False(next.C2CloseIn);return;}
+                    }
+                    Assert.True(false,"no new drive-to after fresh observation: "+string.Join("\n",f.Rig.Log.TakeLast(70)));
+                }
                 return;
             }
             uint baseStamp=owner.StoredState!.Timestamp;

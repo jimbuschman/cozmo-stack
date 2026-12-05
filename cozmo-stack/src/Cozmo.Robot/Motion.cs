@@ -73,6 +73,8 @@ public sealed record AiPickupActionResult(bool Admitted, uint? EngineResult, str
     internal (uint Result, uint Origin, Vision.RoomPose Goal)? DockViewingFailure { get; init; }
     internal uint? ConfirmedDockContactTimestamp { get; init; }
     internal int DockSeatAttempts { get; init; }
+    internal bool DockReverseRecoveryStarted {get;init;}
+    internal bool DockReverseRecoveryCompleted {get;init;}
 }
 
 /// <summary>Result of an outside-AI straight-drive request; OwnerRetired is captured when its original action ends.</summary>
@@ -506,7 +508,7 @@ public sealed partial class CozmoMotion
             task=AdmitAiAction(action,owner,tag,cancellationToken,"Native charger mount ended",true,()=>Current() && AiOwnerReady(engine,owner), motionProfile);
         }
         var result=await task.ConfigureAwait(false);
-        return new(result.Admitted,result.EngineResult,action.HostUnavailable is null ? result.Detail : "MISSING: " + action.HostUnavailable,result.OwnerRetired) { DockSeatAttempts=action.Mount.C2SeatAttempts };
+        return new(result.Admitted,result.EngineResult,action.HostUnavailable is null ? result.Detail : "MISSING: " + action.HostUnavailable,result.OwnerRetired) { DockSeatAttempts=action.Mount.C2SeatAttempts,DockReverseRecoveryStarted=action.Mount.C2ReverseRecoveryStarted,DockReverseRecoveryCompleted=action.Mount.C2ReverseRecoveryCompleted };
     }
 
     /// <summary>Queues the app's drive-and-flip action for the given cube.</summary>
