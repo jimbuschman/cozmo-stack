@@ -122,6 +122,7 @@ public sealed partial class CozmoBridge
         }
         using var scope=BeginPersonSkill(token,out var blocked);
         if(scope is null)return Finish("not-admitted",blocked??"robot unavailable",false,true);
+        using var exposure=Robot.CameraSettings.BeginC2Exposure(scope.Owner);
         var engine=Robot.Engine;uint start;
         using(engine.EnterSynchronousOwner())start=scope.Owner.StoredState?.Timestamp??0;
         try

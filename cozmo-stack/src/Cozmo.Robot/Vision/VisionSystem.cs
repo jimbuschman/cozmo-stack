@@ -2201,6 +2201,7 @@ public sealed partial class VisionSystem : IDisposable
                 return null;
             }
             foreach(var marker in markers)qualityRectangles.Add(NativeQualityRectangles.Marker(marker)); // raw quad, before correction
+            int markerQualityCount=qualityRectangles.Count;
             if(queueForEngine && physical && markerMode && shifts is not null)
             {
                 var corrected=new List<ObservedMarker>(markers.Count);
@@ -2282,6 +2283,7 @@ public sealed partial class VisionSystem : IDisposable
                 SteppedBehavior.ReportMissing("M11-016/M11-080 attached face detector returned null; its detection and quality rectangles are omitted");
             if(StaleFrame())return null;
             if(detectedFaces is not null)foreach(var face in detectedFaces)qualityRectangles.Add(NativeQualityRectangles.Detection(face.Rect));
+            int markerFaceQualityCount=qualityRectangles.Count;
             bool petMode=ShouldProcessVisionMode((int)VisionMode.DetectingPets);
             IPetDetector petDetector;bool ownerStock;
             lock (_groundGate)
@@ -2397,9 +2399,19 @@ public sealed partial class VisionSystem : IDisposable
             ImageQualityProposal? quality=null;
             NativeQualityRectanglesObservedForTest?.Invoke(Array.AsReadOnly(qualityRectangles.ToArray()));
             if(StaleFrame())return null;
+            var exposureScope=_robot.Engine.Options.C2.ExposureMarkers?_robot.CameraSettings.C2ExposureScope(sourceOwner):default;
+            IReadOnlyList<ImageQualityRectangle>? c2Regions=null;
+            if(queueForEngine && sourceOwner is not null && _robot.Engine.Options.C2.ExposureMarkers)
+            {
+                c2Regions=qualityRectangles.Take(exposureScope.Docking?markerQualityCount:markerFaceQualityCount).ToArray();
+                if(_robot.CameraSettings.AutoExposureEnabled)
+                    ExposureCycleFor(sourceOwner).Observe(timestamp,c2Regions.Count>0,exposureScope.Docking);
+                else
+                    _c2ExposureOwner=null;
+            }
             if(ShouldProcessVisionMode((int)VisionMode.CheckingQuality))
             {
-                bool available=TryCheckFrameQuality(gray,qualityRectangles,frameProfiler,()=>!StaleFrame(),out uint qualityStatus,out var proposed,stationary:queueForEngine && !pd.CameraMoving && !pd.Moving && !pd.RotatingTooFast);
+                bool available=TryCheckFrameQuality(gray,qualityRectangles,frameProfiler,()=>!StaleFrame(),out uint qualityStatus,out var proposed,stationary:queueForEngine && !pd.CameraMoving && !pd.Moving && !pd.RotatingTooFast,exposureOwner:queueForEngine?sourceOwner:null,timestamp:timestamp,c2Regions:c2Regions,critical:exposureScope.Critical,docking:exposureScope.Docking);
                 if(StaleFrame())return null;
                 if(!available)
                 {

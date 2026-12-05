@@ -96,6 +96,42 @@ public sealed class ExposureCheckedRowsTests:IDisposable
         Assert.True(proc.TryCheck(image,[],state,0,out _,out native));
         Assert.Equal(native,C2ExposureMarkers.Adjust(image,[],proc,state,0,native,true));
     }
+    [Fact]
+    public void CycleTargetsHoldAndDetectionResetAtNativeQualityUpdates()
+    {
+        var p=Pipeline();p.SetExposureParameters(115,.5f,.8f,2);
+        var proc=new ImageQualityProcessor{Pipeline=p,Settings=new ImageQualitySettings()};
+        var image=new GrayImage(32,32);image.Fill(100);
+        var state=new CameraSettings.QualityCameraState(25,3.984375f,1,67,.1f,3.984375f);
+        Assert.True(proc.TryCheck(image,[],state,0,out _,out var native));
+        var cycle=new C2ExposureCycle();var logs=new List<string>();
+        ImageQualityProposal Step(uint t,bool eligible=true,IReadOnlyList<ImageQualityRectangle>? regions=null,bool docking=false)
+            => cycle.Adjust(t,image,regions??[],proc,state,0,native,eligible,docking,logs.Add);
+        Assert.Equal(native,Step(0,false));Assert.Empty(logs);
+        foreach(uint t in new uint[]{1,1001,2001,3001,4001})Assert.Equal(native.Quality,Step(t).Quality);
+        Assert.Equal(new[]{"115","70","160","90","135"},logs.Select(x=>x.Split(' ')[1].Split('=')[1]));
+        logs.Clear();
+        cycle.Observe(4100,true,false); // positive on a different mode frame, no quality update
+        var held=Step(6099);Assert.Equal(state.Exposure,held.Exposure);Assert.Equal(state.Gain,held.Gain);
+        Assert.StartsWith("hold exposure",Assert.Single(logs));
+        logs.Clear();Step(6100);Assert.Contains("target=115",Assert.Single(logs));
+        logs.Clear();Step(6200,regions:[new(4,4,16,16)]);Assert.DoesNotContain(logs,x=>x.Contains("cycle target"));
+        logs.Clear();Step(8300);Assert.Contains("target=115",Assert.Single(logs));
+        logs.Clear();Step(8400,docking:true);Assert.Contains("target=115",Assert.Single(logs));
+    }
+
+    [Fact]
+    public void CycleUsesReportedBoundsAndNativeQualityEvenAtCeiling()
+    {
+        var p=Pipeline();p.SetExposureParameters(115,.5f,.8f,2);
+        var proc=new ImageQualityProcessor{Pipeline=p,Settings=new ImageQualitySettings()};
+        var image=new GrayImage(32,32);image.Fill(0);
+        var state=new CameraSettings.QualityCameraState(67,3.984375f,1,67,.1f,3.984375f);
+        Assert.True(proc.TryCheck(image,[],state,0,out _,out var native));
+        var cycle=new C2ExposureCycle();
+        for(uint i=0;i<5;i++)Assert.Equal(native,cycle.Adjust(i*1000,image,[],proc,state,0,native,true,false));
+    }
+
     [Fact] public void ActualVisionWrapperLogsOnlySuccessAndOwnsTheConnectedPipeline()
     {
         using var robot=CozmoRobot.CreateOffline();var vision=robot.Vision;var logs=new List<EngineLogEntry>();robot.Engine.LogEntry+=logs.Add;

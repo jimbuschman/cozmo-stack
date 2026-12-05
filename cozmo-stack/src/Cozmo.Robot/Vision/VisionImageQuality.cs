@@ -10,7 +10,14 @@ public sealed partial class VisionSystem
     // fidelity: M11-080, M11-057
     internal readonly ImageQualityProcessor QualityProcessor=new();
     internal Func<IReadOnlyList<ImageQualityRectangle>>? QualityRectangleInput;
-    private bool TryCheckFrameQuality(GrayImage image,IReadOnlyList<ImageQualityRectangle> frameRectangles,LifetimeProfiler profiler,Func<bool> current,out uint status,out ImageQualityProposal proposal,bool stationary=false)
+    private EngineRobot? _c2ExposureOwner;
+    private C2ExposureCycle _c2ExposureCycle=new();
+    private C2ExposureCycle ExposureCycleFor(EngineRobot owner)
+    {
+        if(!ReferenceEquals(_c2ExposureOwner,owner)){_c2ExposureOwner=owner;_c2ExposureCycle=new();}
+        return _c2ExposureCycle;
+    }
+    private bool TryCheckFrameQuality(GrayImage image,IReadOnlyList<ImageQualityRectangle> frameRectangles,LifetimeProfiler profiler,Func<bool> current,out uint status,out ImageQualityProposal proposal,bool stationary=false,EngineRobot? exposureOwner=null,uint timestamp=0,IReadOnlyList<ImageQualityRectangle>? c2Regions=null,bool critical=false,bool docking=false)
     {
         status=0;proposal=default;
         if(!current())return false;
@@ -22,9 +29,9 @@ public sealed partial class VisionSystem
         // 0x006B560E precedes the check of the returned Result (0x006B5612).
         // A host-only unavailable/retired path has no completed native Result.
         if (available) profiler.TocCheckingImageQuality(start);
-        if(available && status==0 && current() && _robot.Engine.Options.C2.ExposureMarkers && _robot.CameraSettings.AutoExposureEnabled)
-            proposal=C2ExposureMarkers.Adjust(image,rectangles,QualityProcessor,_robot.CameraSettings.QualityState,
-                ModeEnableMask,proposal,stationary,message=>_robot.Engine.EmitStackLog(CozmoC2Settings.ExposureMarkersName+": "+message));
+        if(available && status==0 && current() && exposureOwner is not null && _robot.Engine.Options.C2.ExposureMarkers && _robot.CameraSettings.AutoExposureEnabled)
+            proposal=ExposureCycleFor(exposureOwner).Adjust(timestamp,image,c2Regions??rectangles,QualityProcessor,_robot.CameraSettings.QualityState,
+                ModeEnableMask,proposal,stationary||critical,docking,message=>_robot.Engine.EmitStackLog(CozmoC2Settings.ExposureMarkersName+": "+message));
         return available;
     }
 
