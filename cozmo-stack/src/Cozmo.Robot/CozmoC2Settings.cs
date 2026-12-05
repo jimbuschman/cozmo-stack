@@ -51,6 +51,9 @@ public sealed record CozmoC2Settings
     public bool FaceRequests { get; init; }
     public const string MapExploreName = "C2:map-explore";
     public bool MapExplore { get; init; }
+    // C2 host policy, millimetres. Not native engine parameters.
+    public float ExploreMinimumLegMm {get;init;}=150;
+    public float ExplorePreferredFrontierMm {get;init;}=600;
     public bool GoHome { get; init; }
     public const string MapImageName = "C2:map-image";
     public bool MapImage { get; init; }

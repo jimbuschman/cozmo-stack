@@ -4,6 +4,7 @@ using Cozmo.Protocol;
 using Cozmo.Robot;
 using Cozmo.Robot.Behavior;
 using Cozmo.Robot.Manipulation;
+using Cozmo.Robot.Vision;
 using Xunit;
 using Fixture=Cozmo.Protocol.Tests.PickupPyramidNativeExecutionTests.Fixture;
 using Client=Cozmo.Protocol.Tests.McpServerTests.Client;
@@ -53,8 +54,10 @@ public sealed class C2ExploreLowHeadTests
         }
     }
 
-    [Fact]
-    public async Task SixtySecondExploreCapsLowHeadScanAndReturnsFourActualLegImages()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SixtySecondExploreCapsLowHeadScanAndReturnsFourActualLegImages(bool nearArrival)
     {
         using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:new CozmoEngineOptions
         {ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",C2=CozmoC2Settings.McpDefaults});
@@ -87,7 +90,7 @@ public sealed class C2ExploreLowHeadTests
                     f.X=(float)goal.Translation.X;f.Y=(float)goal.Translation.Y;f.Yaw=(float)goal.AngleAroundZ;
                     f.Motors();
                     if(ReferenceEquals(f.Robot.ActionList.GetCurrentAction(),drive))
-                    {drive.State=0;f.Robot.ActionList.Update();completed++;}
+                    {drive.State=nearArrival&&completed==0?0x04000002u:0;f.Robot.ActionList.Update();completed++;}
                 }
             }
             f.Image(imageId++);
@@ -104,6 +107,8 @@ public sealed class C2ExploreLowHeadTests
         Assert.Equal(0f,f.Head,2);
         Assert.True(report.GetProperty("completedLegs").GetInt32()>=4,report.GetRawText());
         Assert.Equal(completed,report.GetProperty("completedLegs").GetInt32());
+        Assert.Equal(nearArrival?1:0,report.GetProperty("nearArrivals").GetInt32());
+        Assert.True(report.GetProperty("distanceCoveredMm").GetDouble()>1000,report.GetRawText());
         Assert.Equal(4,report.GetProperty("images").GetArrayLength());
         Assert.Equal(4,report.GetProperty("imageIds").EnumerateArray().Select(id=>id.GetUInt32()).Distinct().Count());
         Assert.Equal(5,reply.GetProperty("content").GetArrayLength());
@@ -116,5 +121,54 @@ public sealed class C2ExploreLowHeadTests
         Assert.DoesNotContain(manager.GetReactionLocks(),l=>l.Id.StartsWith(CozmoC2Settings.MapExploreName+":scan:"));
         Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.FacePositionUpdated));
         Assert.NotEmpty(f.Rig.Engine.RoomMap.LookedLayers(f.Robot));
+    }
+    [Fact]
+    public void ChooserUsesFarUnlookedFrontierAndSkipsBlockedOrVisited()
+    {
+        var map=new MemoryMap();
+        var looked=new HashSet<LookedCell>{LookedCell.At(150,0),LookedCell.At(300,0)};
+        var goal=CozmoBridge.ChooseExploreLeg(map,new(0,0),0,[],looked:looked);
+        Assert.NotNull(goal);Assert.Equal(600,goal.Value.XMm,3);
+        var skipped=CozmoBridge.ChooseExploreLeg(map,new(0,0),0,[new(600,0)],looked:looked);
+        Assert.NotNull(skipped);Assert.NotEqual(goal,skipped);
+        Assert.InRange(Math.Sqrt(skipped.Value.XMm*skipped.Value.XMm+skipped.Value.YMm*skipped.Value.YMm),400,1000);
+        Assert.True(CozmoBridge.ExploreLegReached(0x04000002,50));
+        Assert.False(CozmoBridge.ExploreLegReached(0x04000002,50.01));
+        Assert.False(CozmoBridge.ExploreLegReached(0x03000018,0));
+    }
+
+    [Fact]
+    public async Task ThreeConsecutiveFailuresStopAndSkipEachFrontier()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:new CozmoEngineOptions
+        {ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",C2=CozmoC2Settings.McpDefaults});
+        f.Rig.Robot.SetEnableFreeplayActivity(false);
+        f.M.Vision.SetNativeOuterCalibration(f.M.Vision.Calibration!);
+        var clock=new ExploreClock();using var bridge=new CozmoBridge(f.Rig.Robot,timeProvider:clock);
+        var pending=BridgeCommandTests.Invoke(bridge,"explore","""{"maxSeconds":60}""");
+        var goals=new HashSet<(double X,double Y)>();
+        DriveToPoseAction? previous=null;uint image=1900;
+        try
+        {
+            for(int i=0;i<500&&!pending.IsCompleted;i++)
+            {
+                f.Motors();f.Image(image++);
+                if(f.Robot.ActionList.GetCurrentAction() is DriveToPoseAction drive&&drive.Goal is {} goal&&!ReferenceEquals(previous,drive))
+                {
+                    previous=drive;
+                    Assert.True(goals.Add((goal.Translation.X,goal.Translation.Y)));
+                    drive.State=0x03000018;
+                    f.Robot.ActionList.Update();
+                }
+                clock.Advance(100);await Task.Delay(5);
+            }
+            var result=await pending.WaitAsync(TimeSpan.FromSeconds(4));
+            var report=result.GetProperty("report");
+            Assert.Equal(3,goals.Count);
+            Assert.Equal("three failed legs in a row",report.GetProperty("reason").GetString());
+            Assert.Equal(3,report.GetProperty("failedLegs").GetInt32());
+            Assert.Equal(0,report.GetProperty("completedLegs").GetInt32());
+        }
+        finally{f.Robot.ActionList.Clear();}
     }
 }

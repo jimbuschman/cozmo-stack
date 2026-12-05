@@ -36,46 +36,51 @@ public sealed partial class CozmoBridge
         finally { exploreDelivery.Value=prior; }
     }
 
-    // Our C2 policy chooses 90 mm legs. Prefer an unknown endpoint, then a
-    // clear endpoint not yet visited. Native collision rays 0x0068176E include
-    // the anchored C2 hazard overlay; the actual drive still runs DriveToPose.
+    // C2 host policy: sample radial frontier candidates, favor the nearest to
+    // the configured preferred distance (default 600mm) within 400..1000mm.
+    // Unknown/unlooked is not safe floor; native collision rays 0x0068176E
+    // and footprint 0x008515F8 prefilter, then native DriveToPose plans.
     internal static RoomPose? ChooseExploreLeg(MemoryMap map, Vec2 start, double heading, List<Vec2> visited,
-        LatticeEnvironment? obstacles = null)
+        LatticeEnvironment? obstacles = null,double minimum=150,double preferred=600,HashSet<LookedCell>? looked=null)
     {
-        const double length = 90;
-        var cells = map.Tree.CaptureCells(start.X, start.Y, length).Cells;
-        RoomPose? clear = null;
-        foreach (int degrees in new[] { 0, 45, -45, 90, -90, 135, -135, 180 })
+        if(!double.IsFinite(minimum)||minimum<90||minimum>400||!double.IsFinite(preferred)||preferred<400||preferred>1000)
+            return null;
+        var cells=map.Tree.CaptureCells(start.X,start.Y,1000).Cells;
+        var lengths=Enumerable.Range(4,7).Select(i=>i*100d).Append(preferred)
+            .Distinct().OrderBy(d=>Math.Abs(d-preferred)).Concat(new[]{300d,200d,minimum}).Where(d=>d>=minimum).Distinct().ToArray();
+        RoomPose? clear=null;
+        foreach(double length in lengths)
+        foreach(int degrees in new[]{0,45,-45,90,-90,135,-135,180})
         {
-            double direction = heading + degrees * Math.PI / 180;
-            var forward = new Vec2(Math.Cos(direction), Math.Sin(direction));
-            var left = new Vec2(-forward.Y, forward.X);
-            var end = start + forward * length;
-            if (visited.Any(v => (v - end).Length < length / 2)) continue;
-            // Native continuous footprint test (0x008515F8). Sample the proposed
-            // straight corridor at the resolution shipped with the lattice.
-            if (obstacles is not null)
+            double direction=heading+degrees*Math.PI/180;
+            var forward=new Vec2(Math.Cos(direction),Math.Sin(direction));
+            var left=new Vec2(-forward.Y,forward.X);
+            var end=start+forward*length;
+            // Failed or visited frontier neighborhoods are skipped for this call.
+            if(visited.Any(v=>(v-end).Length<minimum/2))continue;
+            if(obstacles is not null)
             {
-                int steps = (int)Math.Ceiling(length / obstacles.Primitives.ResolutionMm);
-                bool blocked = false;
-                for (int step = 0; step <= steps && !blocked; step++)
+                int steps=(int)Math.Ceiling(length/obstacles.Primitives.ResolutionMm);
+                bool blocked=false;
+                for(int step=0;step<=steps&&!blocked;step++)
                 {
-                    var point = start + forward * (step * length / steps);
-                    blocked = obstacles.IsInCollision((float)point.X, (float)point.Y, (float)direction);
+                    var point=start+forward*(step*length/steps);
+                    blocked=obstacles.IsInCollision((float)point.X,(float)point.Y,(float)direction);
                 }
-                if (blocked) continue;
+                if(blocked)continue;
             }
-            // Check the center and both sides of the intended corridor. The
-            // native planner independently checks footprint and obstacle padding.
-            if (new[] { 0, -30, 30 }.Any(side =>
-                map.HasPlanningCollisionRay(start + left * side, end + left * side))) continue;
-            var goal = new RoomPose(end.X, end.Y, Math.Atan2(forward.Y, forward.X));
-            if (!cells.Any(c => c.Type != MemoryMapContentType.Unknown && c.Bounds.MinX <= end.X &&
-                c.Bounds.MaxX >= end.X && c.Bounds.MinY <= end.Y && c.Bounds.MaxY >= end.Y)) return goal;
-            clear ??= goal;
+            if(new[]{0,-30,30}.Any(side=>map.HasPlanningCollisionRay(start+left*side,end+left*side)))continue;
+            var goal=new RoomPose(end.X,end.Y,Math.Atan2(forward.Y,forward.X));
+            bool unknown=!cells.Any(c=>c.Type!=MemoryMapContentType.Unknown&&c.Bounds.MinX<=end.X&&c.Bounds.MaxX>=end.X&&c.Bounds.MinY<=end.Y&&c.Bounds.MaxY>=end.Y);
+            bool unlooked=looked is null||!looked.Contains(LookedCell.At(end.X,end.Y));
+            if(unknown&&unlooked)return goal;
+            clear??=goal;
         }
         return clear;
     }
+
+    internal static bool ExploreLegReached(uint? result,double remainingMm)=>
+        result==0||result==0x04000002u&&double.IsFinite(remainingMm)&&remainingMm<=50;
 
     private async Task<CommandResult> Explore(int maxSeconds,int limit,CancellationToken token)
     {
@@ -105,7 +110,11 @@ public sealed partial class CozmoBridge
         IDisposable? activity=null;
         UnexpectedMovementReport? movement = null;
         void Unexpected(UnexpectedMovementReport report) => Volatile.Write(ref movement, report);
-        int legs = 0;
+        int legs=0,attemptedLegs=0,drivenLegs=0,failedLegs=0,consecutiveFailures=0,nearArrivals=0;
+        double distanceCoveredMm=0;
+        double minimum=engine.Options.C2.ExploreMinimumLegMm,preferred=engine.Options.C2.ExplorePreferredFrontierMm;
+        if(!double.IsFinite(minimum)||minimum<90||minimum>400||!double.IsFinite(preferred)||preferred<400||preferred>1000)
+            return Refuse("Invalid exploration settings: minimum 90–400mm, preferred 400–1000mm");
         uint origin = owner.CurrentOriginId;
         uint? hintAtStart=owner.C2HintTimestamp;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(maxSeconds),timeProvider);
@@ -134,6 +143,14 @@ public sealed partial class CozmoBridge
                 return "cliff protection is disabled";
             if(owner.BehaviorManagerOwner?.IsReactionTriggerEnabled(ReactionTrigger.RobotPickedUp)!=true)return "pickup protection is disabled";
             if (Robot.Sensors.OnChargerPlatform || Robot.Sensors.OnChargerContacts) return "on charger";
+            // Native current-reaction query 0x005A19EC. Physical safety
+            // reactions end the host exploration; ordinary social reactions
+            // or UnexpectedMovement (bounded obstacle recovery) do not.
+            if(owner.BehaviorManagerOwner?.CurrentReactionTrigger is ReactionTrigger.CliffDetected or
+                ReactionTrigger.RobotFalling or ReactionTrigger.RobotPickedUp or ReactionTrigger.RobotPlacedOnSlope or
+                ReactionTrigger.RobotOnBack or ReactionTrigger.RobotOnFace or ReactionTrigger.RobotOnSide or
+                ReactionTrigger.RobotShaken or ReactionTrigger.PlacedOnCharger)
+                return "native safety reaction active";
             return null;
         }
         async Task<string?> ScanWithFaceLock()
@@ -295,7 +312,7 @@ public sealed partial class CozmoBridge
                 var shownBlocked=blockedLegs.Take(detail).ToArray();
                 var layers=orderedHazards.GroupBy(h=>h.Origin).Take(detail).Select(g=>new {
                     origin=g.Key,hazardCount=g.Count(),hazardsOmitted=g.Count()-selected.Count(h=>h.Origin==g.Key) }).ToArray();
-                report=JsonSerializer.SerializeToElement(new { reason,completedLegs=legs,limit,detailLimit=detail,
+                report=JsonSerializer.SerializeToElement(new { reason,completedLegs=legs,legsAttempted=attemptedLegs,legsDriven=drivenLegs,failedLegs,consecutiveFailures,nearArrivals,distanceCoveredMm,minimumLegMm=minimum,preferredFrontierMm=preferred,limit,detailLimit=detail,
                     scanShare=ExploreScanShare,scanBudgetMs=scanBudget.TotalMilliseconds,
                     scanActiveMs=scanSpent.TotalMilliseconds,scanCleanupMs=scanCleanup.TotalMilliseconds,scanBudgetReached,
                     scans,scanSteps,imageIds,images=imageReports,imageLimit=ExploreImageLimit,imagesSkipped,
@@ -337,6 +354,7 @@ public sealed partial class CozmoBridge
                 }
                 Task<AiDriveActionResult> drive;
                 RoomPose goal;
+                Vec2 legStart;
                 using (engine.EnterSynchronousOwner())
                 {
                     stop.Token.ThrowIfCancellationRequested();
@@ -344,7 +362,7 @@ public sealed partial class CozmoBridge
                     using var mutation = Robot.LocalizationWorld.EnterPoseMutation();
                     if (ReadWorldPose() is not { } pose || Robot.LocalizationWorld.Maps.Current is not { } map)
                         return Finish("current map unavailable", false);
-                    var start = new Vec2(pose.XMm, pose.YMm);
+                    var start=legStart=new Vec2(pose.XMm,pose.YMm);
                     visited.Add(start);
                     var manipulation = runtime.Manipulation;
                     if (manipulation?.Planner is not { } planner || owner.CarryingOwner is not { } carrying)
@@ -356,7 +374,7 @@ public sealed partial class CozmoBridge
                     if (!obstacles.ImportBlockWorldObstaclesWithCarrying(manipulation.World,
                         () => LatticeCarryingState.FromRaw(carrying.CarriedObjectId), false))
                         return Finish("native obstacle import failed", false);
-                    if (ChooseExploreLeg(map, start, pose.HeadingRad, visited, obstacles) is not { } next)
+                    if (ChooseExploreLeg(map,start,pose.HeadingRad,visited,obstacles,minimum,preferred,CurrentLooked(engine.RoomMap.LookedLayers(owner))) is not { } next)
                     {
                         if(scanBudgetReached)return Finish("no clear unexplored leg; scan budget exhausted",legs>0);
                         Log("no clear unexplored leg; using remaining scan budget");
@@ -364,18 +382,35 @@ public sealed partial class CozmoBridge
                     }
                     goal = next;
                     visited.Add(new(goal.XMm, goal.YMm));
-                    Log(FormattableString.Invariant($"driving leg {legs + 1} to ({goal.XMm:F0}, {goal.YMm:F0}) mm"));
-                    Add("explore-leg", new { leg = legs + 1, goal.XMm, goal.YMm, goal.HeadingRad, state = "started" });
+                    attemptedLegs++;
+                    Log(FormattableString.Invariant($"driving leg {attemptedLegs} to ({goal.XMm:F0}, {goal.YMm:F0}) mm"));
+                    Add("explore-leg", new { leg = attemptedLegs, goal.XMm, goal.YMm, goal.HeadingRad, state = "started" });
                     Volatile.Write(ref movement, null);
                     drive = Robot.Motion.QueueAiGotoPoseAsync((float)goal.XMm, (float)goal.YMm, (float)goal.HeadingRad, stop.Token);
                 }
                 var result = await drive.ConfigureAwait(false);
                 stop.Token.ThrowIfCancellationRequested();
-                if (!result.Admitted || result.OwnerRetired || result.EngineResult != 0)
+                double remaining=double.PositiveInfinity;
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(Block() is {} safety)return Finish(safety,false);
+                    if(result.OwnerRetired)return Finish("owner retired during exploration leg",false);
+                    using var mutation=Robot.LocalizationWorld.EnterPoseMutation();
+                    if(ReadWorldPose() is {} here)
+                    {
+                        var now=new Vec2(here.XMm,here.YMm);
+                        distanceCoveredMm+=(now-legStart).Length;
+                        remaining=(now-new Vec2(goal.XMm,goal.YMm)).Length;
+                    }
+                }
+                if(result.Admitted)drivenLegs++;
+                bool reached=result.Admitted&&ExploreLegReached(result.EngineResult,remaining);
+                if(reached&&result.EngineResult!=0)nearArrivals++;
+                if(!reached)
                 {
                     var obstruction = Volatile.Read(ref movement);
-                    if (!result.Admitted || result.OwnerRetired || (obstruction is null && result.EngineResult != 0x03000013u))
-                        return Finish($"native drive failed: {result.Detail}, result {result.EngineResult}", false);
+                    failedLegs++;consecutiveFailures++;
+                    Log($"leg {attemptedLegs} failed: {result.EngineResult:X8} {result.Detail}; skipping frontier ({consecutiveFailures}/3)");
                     // Native UnexpectedMovement places its side-specific obstacle
                     // (0x0063E6D4..0x0063EAF0) and runs the lift-safe reaction
                     // (0x00609B12..0x00609B92). A refusal before motion has no
@@ -383,6 +418,7 @@ public sealed partial class CozmoBridge
                     var blocker = new { goal, result.EngineResult, movement = obstruction };
                     blockedLegs.Add(blocker);
                     Add("explore-leg", new { state = "blocked", blocker });
+                    if(consecutiveFailures>=3)return Finish("three failed legs in a row",false);
                     Task<AiDriveActionResult>? retreat = null;
                     using (engine.EnterSynchronousOwner())
                     {
@@ -420,8 +456,8 @@ public sealed partial class CozmoBridge
                     }
                     continue;
                 }
-                legs++;
-                Add("explore-leg", new { leg = legs, state = "completed" });
+                legs++;consecutiveFailures=0;
+                Add("explore-leg", new { leg = attemptedLegs, state = "completed",nativeResult=result.EngineResult,remainingMm=remaining });
                 await CaptureLegImage().ConfigureAwait(false);
             }
         }

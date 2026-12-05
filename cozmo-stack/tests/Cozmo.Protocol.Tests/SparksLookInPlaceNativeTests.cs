@@ -42,7 +42,7 @@ public sealed class SparksLookInPlaceNativeTests
         var map = new MemoryMap();
         var first = CozmoBridge.ChooseExploreLeg(map, new(0, 0), 0, []);
         Assert.NotNull(first);
-        Assert.Equal(90, first.Value.XMm, 4);
+        Assert.Equal(600, first.Value.XMm, 4);
         Vec2[] footprint = [new(60, -5), new(75, -5), new(75, 5), new(60, 5)];
         map.ReadC2Hazards = () => [new(new RoomOrigin(1, 1), MemoryMapContentType.Cliff, null, footprint, footprint, 0)];
         var avoided = CozmoBridge.ChooseExploreLeg(map, new(0, 0), 0, []);
