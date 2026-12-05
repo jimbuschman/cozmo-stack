@@ -310,6 +310,8 @@ public sealed class MountChargerAction
     { _m = m; ChargerId = chargerId; Flag80 = flag80; Flag81 = flag81; }
 
     public uint ChargerId { get; }
+    internal bool C2ReverseRecoveryStarted {get;set;}
+    internal bool C2ReverseRecoveryCompleted {get;set;}
     public bool Flag80 { get; }
     public bool Flag81 { get; }
     public IReadOnlyList<string> Trace => _trace;

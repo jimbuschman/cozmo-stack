@@ -213,6 +213,7 @@ public sealed partial class CozmoMotion
                 }
                 if(last.Admitted && last.EngineResult==0 && !last.OwnerRetired)return last;
                 if(last.DockSeatAttempts>0)return Fail("bounded seating ended without contact");
+                if(last.DockReverseRecoveryStarted&&!last.DockReverseRecoveryCompleted)return Fail("ramp recovery forward failed; no further movement");
                 if(!Retry(last,ref mountRetries))return Fail("mount stage ended: "+last.Detail,last.OwnerRetired);
                 engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: retry mount {mountRetries}/{C2DockStageRetries}; re-drive and re-observe");
                 // Forward recovery moves away from the charger. Re-acquire
@@ -220,18 +221,35 @@ public sealed partial class CozmoMotion
                 // located object before the fresh-sighting gate; never drive
                 // to a remembered pose.
                 Task<AiTurnToObjectActionResult>? turn=null;
+                Task<AiTurnActionResult>? reverseTurn=null;
                 using(engine.EnterSynchronousOwner())
                 {
                     if(!Current() || owner.CurrentOriginId!=origin)return Fail("owner/origin changed after mount",true);
                     if(C2DockUnsafe(owner,manager) is {} unsafeReason)return Fail(unsafeReason);
                     using var mutation=manipulation.World.EnterPoseMutation();
                     var actual=manipulation.World.GetLocatedObjectById(chargerId);
-                    if(actual is {IsLocated:true} && actual.OriginId==origin)
+                    if(last.DockReverseRecoveryCompleted)
+                    {
+                        if(_robot.Sensors.OffTreadsState!=OffTreadsState.OnTreads||_robot.Sensors.OnChargerPlatform||_robot.Sensors.OnChargerContacts||owner.ActionList.ExternalActionsDisabled)
+                            return Fail("unsafe to turn after ramp recovery");
+                        // A completed backup began facing away. Native relative
+                        // turn (0x00545D50) reacquires even if pose was retired.
+                        engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: stage=ramp-recovery-turn, angleRad={MathF.PI}");
+                        reverseTurn=QueueAiTurnInPlaceAsync(MathF.PI,MountChargerAction.TurnMaxSpeedRadPerSec,
+                            MountChargerAction.TurnAccelRadPerSec2,0,false,cancel);
+                    }
+                    else if(actual is {IsLocated:true} && actual.OriginId==origin)
                     {
                         using var robot=manipulation.NativeMainSnapshot(owner);
                         if(robot is not null && Math.Abs(Math.IEEERemainder(robot.Value.AngleAroundZ-actual.NativePose.AngleAroundZ,Math.Tau))>Math.PI/2)
                             turn=QueueAiTurnToObjectAsync(chargerId,(float)Math.PI,cancel);
                     }
+                }
+                if(reverseTurn is not null)
+                {
+                    var turned=await reverseTurn.ConfigureAwait(false);
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: stage=ramp-recovery-turn, result={turned.EngineResult:X8}");
+                    if(!turned.Admitted||turned.EngineResult!=0||turned.OwnerRetired)return Fail("ramp recovery turn failed: "+turned.Detail,turned.OwnerRetired);
                 }
                 if(turn is not null)
                 {

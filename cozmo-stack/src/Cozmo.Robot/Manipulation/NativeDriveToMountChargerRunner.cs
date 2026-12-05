@@ -96,6 +96,7 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
 
         private enum Stage { Align, Mount, Retry, Seat }
         private BackupRunner? _backup;
+        private uint? _c2ReverseFailure;
 
         private bool SeatSafe()=>M.Robot.Sensors.OffTreadsState==OffTreadsState.OnTreads &&
             M.Robot.Sensors.CliffSensorEnabled && !M.Robot.Sensors.CliffDetectedByEvent &&
@@ -178,6 +179,17 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
                     // Vector-style C2 stages use the original Cozmo forward
                     // recovery only on category-4 and only when safe/facing away.
                     if(!_c2SkipAlign || !CozmoMotion.C2DockRetryResult(result) || !SeatSafe() || M.Robot.Sensors.OnChargerContacts || M.Robot.Sensors.OnChargerPlatform)return result;
+                    // A started reverse can lose its marker. Use the native
+                    // 120mm/100mm/s forward retry (0x0054E742/0x0054E748,
+                    // 0x0054E3D4..0x0054E3E8), undoing up to the full backup.
+                    if(_backup?.ReverseStarted==true)
+                    {
+                        _c2ReverseFailure=result;
+                        _mount.C2ReverseRecoveryStarted=true;
+                        _owner.Engine.EmitStackLog($"C2:charger-dock: stage=ramp-recovery-forward, distanceMm={MountChargerAction.RetryDriveMm}, speedMmps={MountChargerAction.RetrySpeedMmps}, nativeReverseResult={result:X8}");
+                        SetStage(Stage.Retry,new DriveStraightAction(M,_owner,MountChargerAction.RetryDriveMm,MountChargerAction.RetrySpeedMmps,false));
+                        return CheckIfDone();
+                    }
                     using var currentPose=M.World.EnterPoseMutation();
                     var target=M.World.GetLocatedObjectById(_mount.ChargerId);
                     // The original 0x0054E374 checks charger yaw vs robot yaw.
@@ -199,6 +211,12 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             }
             if(_phase==Stage.Seat && result is (uint)ActionResult.RetryDriveDone or (uint)ActionResult.FailedTraversingPath)
                 return StartSeat();
+            if(_phase==Stage.Retry && _c2ReverseFailure is uint reverseFailure)
+            {
+                _owner.Engine.EmitStackLog($"C2:charger-dock: stage=ramp-recovery-forward, result={result:X8}");
+                _mount.C2ReverseRecoveryCompleted=result==0;
+                return result==0?reverseFailure:result;
+            }
             return _phase == Stage.Retry && result == 0 ? (uint)MountChargerAction.RetryDriveResult : result;
         }
 
@@ -270,6 +288,7 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         private uint _stamp,_origin;
         private bool _initialized;
         internal bool StallAtLip { get; private set; }
+        internal bool ReverseStarted=>_initialized;
         public override int Init()
         {
             if(mount.C2Geometry is null)return base.Init();
