@@ -361,7 +361,7 @@ public sealed class C2MapPlacesTests
     }
 
     [Fact]
-    public async Task FloorLabelUsesExposureUncertaintyAndDoesNotInheritLaterDrift()
+    public async Task FloorLabelRetainsGeometryAndRecomputesDriftOnRead()
     {
         using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options());
         f.Rig.Robot.SetEnableFreeplayActivity(false);f.Head=-.15f;f.Motors();
@@ -371,14 +371,19 @@ public sealed class C2MapPlacesTests
         double pixel=ground.GetProperty("onePixelUncertaintyMm").GetDouble();
         var owner=f.Robot;uint stamp=owner.StoredState!.Timestamp;
         var before=owner.C2Drift.Snapshot().EstimateMm;
-        owner.C2Drift.Observe(owner.CurrentOriginId,new(0,0,0),new RobotState{Timestamp=stamp+100,LwheelSpeedMmps=42,RwheelSpeedMmps=134,Gyro=new GyroData{Z=0}});
+        owner.C2Drift.Observe(owner.CurrentOriginId,new(10,0,0),new RobotState{Timestamp=stamp+100,PoseFrameId=owner.PoseFrameId,LwheelSpeedMmps=42,RwheelSpeedMmps=134,Gyro=new GyroData{Z=0}});
         Assert.True(owner.C2Drift.Snapshot().EstimateMm>before);
         var floor=await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Floor","imageId":700,"x":160,"y":120}""");
         Assert.Equal("confirmed",floor.GetProperty("status").GetString());
         var pose=await BridgeCommandTests.Invoke(bridge,"label-place","""{"name":"Here"}""");
         Assert.Equal("confirmed",pose.GetProperty("status").GetString());
         var places=owner.Engine.RoomMap.Places(owner);
-        Assert.Equal(pixel+before,places.Single(p=>p.Place.Name=="Floor").Place.UncertaintyMm!.Value,5);
+        Assert.Equal(pixel+owner.C2Drift.EstimateMm,places.Single(p=>p.Place.Name=="Floor").Place.UncertaintyMm!.Value,5);
         Assert.Equal(owner.C2Drift.Snapshot().EstimateMm,places.Single(p=>p.Place.Name=="Here").Place.UncertaintyMm!.Value,5);
+        Assert.Equal(pixel,places.Single(p=>p.Place.Name=="Floor").Place.LabelGeometryUncertaintyMm!.Value,5);
+        owner.C2Drift.Reset(owner.CurrentOriginId,new(10,0,0),"landmark");
+        places=owner.Engine.RoomMap.Places(owner);
+        Assert.Equal(pixel,places.Single(p=>p.Place.Name=="Floor").Place.UncertaintyMm!.Value,5);
+        Assert.Equal(0,places.Single(p=>p.Place.Name=="Here").Place.UncertaintyMm!.Value,5);
     }
 }

@@ -63,6 +63,9 @@ public sealed class C2CarryViewTests
             var report=result.GetProperty("report");Assert.True(report.GetProperty("clamped").GetBoolean());
             Assert.InRange(sent.AngleRad*180/MathF.PI,31.8f,32.5f);
             Assert.Equal(sent.AngleRad,report.GetProperty("appliedRadians").GetSingle());
+            Assert.Equal("verified",result.GetProperty("outcome").GetProperty("physical").GetProperty("status").GetString());
+            Assert.True(bridge.GetState().GetProperty("carryGuard").GetProperty("carrying").GetBoolean());
+            if(!unmarked)Assert.False(f.Robot.C2CarryGuardActive);
         }
         else Assert.Equal(.75f,sent.AngleRad,4);
     }
@@ -115,6 +118,7 @@ public sealed class C2CarryViewTests
         Assert.False(result.IsError,result.Metadata.GetRawText()+"; "+string.Join(" | ",scene.Trace.TakeLast(20)));
         Assert.Single(result.Images);Assert.Equal(1,scene.Grounds);Assert.Equal(1,scene.Pickups);
         Assert.Equal(scene.Top,f.Robot.CarryingOwner!.CarriedObjectId);
+        Assert.True(bridge.GetState().GetProperty("carryGuard").GetProperty("carrying").GetBoolean());
     }
 
     [Fact]

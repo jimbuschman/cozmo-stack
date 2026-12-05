@@ -15,9 +15,10 @@ namespace Cozmo.Protocol.Tests;
 public sealed class ChargerSleepReplayTests(ITestOutputHelper output)
 {
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DriveOffCommandCanReleaseTheChargerReactionOnlyWhenEnabled(bool enabled)
+    [InlineData(true,false)]
+    [InlineData(true,true)]
+    [InlineData(false,false)]
+    public async Task DriveOffCommandCanReleaseTheChargerReactionOnlyWhenEnabled(bool enabled,bool explicitOff)
     {
         using var fixture = new Fixture(preloadAnimations: true, pumpAnimations: true, sourceNvEmpty: true,
             engineOptions: new CozmoEngineOptions { ResourcesPath = PickupPyramidNativeExecutionTests.Resources(),
@@ -26,10 +27,25 @@ public sealed class ChargerSleepReplayTests(ITestOutputHelper output)
         using var bridge = new CozmoBridge(rig.Robot);
         await using var client = new McpServerTests.Client(bridge);
         await client.Initialize();
+        // App PauseManager.cs:132,378 and Robot.cs:667 default to resume
+        // Freeplay; an explicit host setting is the app-boundary override.
+        if(explicitOff)
+            Assert.Equal("submitted",(await client.Tool("freeplay",new { enabled=false })).GetProperty("result").GetProperty("structuredContent").GetProperty("status").GetString());
         var manager = fixture.Robot.BehaviorManagerOwner!;
         var reaction = fixture.Runtime.Bound["ReactToOnCharger"];
-        rig.Robot.Sensors.SetOnChargerPlatform(true);
-        Assert.True(await manager.SwitchToBehaviorBase(reaction, rig.Engine.Timer.SecondsF));
+        // Explicit Freeplay off has Selection's retained Wait/-1, so a
+        // bare synthetic platform bit can disappear during the chooser's
+        // extra tick. Supply actual contacts, as in the wake replay.
+        const RobotStatusFlag contacts=RobotStatusFlag.IsOnCharger|RobotStatusFlag.IsCharging|
+            RobotStatusFlag.HeadInPos|RobotStatusFlag.LiftInPos|RobotStatusFlag.IsBodyAccMode;
+        if(explicitOff)
+        {
+            for(int i=0;i<3;i++)rig.State(contacts,fixture.Robot.CurrentOriginId,head:fixture.Head);
+            Assert.True(rig.Robot.Sensors.OnChargerPlatform);
+        }
+        else rig.Robot.Sensors.SetOnChargerPlatform(true);
+        if(!ReferenceEquals(manager.Current,reaction))
+            Assert.True(await manager.SwitchToBehaviorBase(reaction, rig.Engine.Timer.SecondsF));
         var drive = Assert.IsType<DriveOffChargerBehavior>(fixture.Runtime.Bound["DriveOffCharger"]);
         Assert.Equal(DriveOffChargerBehavior.Phase.Idle, drive.CurrentPhase);
         var reply = (await client.Tool("drive-off-charger", new { })).GetProperty("result").GetProperty("structuredContent");
@@ -42,8 +58,10 @@ public sealed class ChargerSleepReplayTests(ITestOutputHelper output)
         }
         Assert.Null(fixture.Robot.ChargerSleepAppRecipient);
         Assert.NotSame(reaction, manager.Current);
-        for (int i = 0; i < 15 && drive.CurrentPhase == DriveOffChargerBehavior.Phase.Idle; i++) rig.Tick();
+        for (int i = 0; i < 15 && drive.CurrentPhase == DriveOffChargerBehavior.Phase.Idle; i++)
+            if(explicitOff)rig.State(contacts,fixture.Robot.CurrentOriginId,head:fixture.Head);else rig.Tick();
         Assert.Equal(DriveOffChargerBehavior.Phase.Driving, drive.CurrentPhase);
+        Assert.Equal(!explicitOff,rig.Robot.GetFreeplayObservation().Enabled);
     }
 
     [Fact]

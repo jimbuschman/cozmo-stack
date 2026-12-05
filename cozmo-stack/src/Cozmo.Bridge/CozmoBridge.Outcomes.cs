@@ -133,7 +133,7 @@ public sealed partial class CozmoBridge
                 "drive-off-charger" => !state.Has(RobotStatusFlag.IsOnCharger),
                 "pickup" => state.Has(RobotStatusFlag.IsCarryingBlock) && Robot.Carrying.CarriedObjectId == intent.Args.UInt("objectId"),
                 "put-down" => !state.Has(RobotStatusFlag.IsCarryingBlock),
-                "head" => state.Has(RobotStatusFlag.HeadInPos) && Math.Abs(state.HeadAngle - intent.Args.Number("radians")) <= CozmoMotion.GameHeadToleranceRad,
+                "head" => state.Has(RobotStatusFlag.HeadInPos) && Math.Abs(state.HeadAngle - (response?["report"]?["appliedRadians"]?.GetValue<float>() ?? intent.Args.Number("radians"))) <= CozmoMotion.GameHeadToleranceRad,
                 "lift" => state.Has(RobotStatusFlag.LiftInPos) && Math.Abs(state.LiftHeightMm - intent.Args.Number("heightMm")) <= CozmoMotion.GameLiftToleranceMm,
                 "turn-in-place" or "go-to-pose" or "turn-toward-image-point" => PoseMatches(),
                 _ => null,

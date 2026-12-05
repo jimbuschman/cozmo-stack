@@ -4,7 +4,7 @@ using Cozmo.Robot.Vision;
 namespace Cozmo.Robot;
 
 internal sealed record DriftObservation(double EstimateMm,double WheelMismatchMm,int UnexpectedMovements,
-    string Since,uint OriginId,RoomPose? SessionStart,uint? SessionStartOrigin,RoomPose[] Trail);
+    string Since,uint OriginId,RoomPose? SessionStart,uint? SessionStartOrigin,RoomPose[] Trail,double TravelMm,double TurnRadians,double FastTurnRadians,double RampMm,double ReactionMm);
 
 // C2 host-only uncertainty estimate, not a native localization measurement.
 // Use accepted F0 wheel/gyro data (the native detector reads these at
@@ -15,21 +15,51 @@ internal sealed class C2PoseDrift
     private uint? _stamp;
     private readonly Queue<(uint Origin,uint Stamp,double Estimate)> _estimates=new();
     private uint _origin;
+    // Host-only variance budget: independent motion increments in mm².
+    // 5mm per 100mm travel, 4mm per radian, 2mm extra per fast radian
+    // (wheel differential >2rad/s), 1mm²/mm on ramp or cliff retreat,
+    // 5mm one-shot uncertainty for an unexpected movement event.
+    // This is not a calibrated covariance or an engine error measurement.
+    internal const double TravelVariancePerMm=.25,TurnVariancePerRad=16,
+        FastVariancePerRad=4,RampVariancePerMm=1,ReactionVariancePerMm=1,
+        UnexpectedVariance=25;
+    private double _travel,_turn,_fastTurn,_ramp,_reaction;
+    private RoomPose? _lastMotionPose;
+    private uint? _frame;
+    private bool _previousRamp,_previousReaction;
     private double _wheelMismatch;
     private int _unexpected;
     private string _since="session-start";
     private RoomPose? _start;
     private uint? _startOrigin;
     internal (uint Origin,RoomPose Pose)? Start=>_start is { } p&&_startOrigin is uint o?(o,p):null;
-    internal void Observe(uint origin,RoomPose pose,RobotState state,bool wheelEligible=true)
+    internal void Observe(uint origin,RoomPose pose,RobotState state,bool wheelEligible=true,bool ramp=false,bool reaction=false,uint? logicalFrame=null)
     {
         if(_start is null){_start=pose;_startOrigin=origin;}
-        if(_origin!=origin){_trail.Clear();_stamp=null;_origin=origin;}
-        if(_stamp is uint last && unchecked((int)(state.Timestamp-last)) is >0 and <=250)
+        if(_origin!=origin){_trail.Clear();_stamp=null;_lastMotionPose=null;_origin=origin;}
+        if(_stamp is uint last && _frame==(logicalFrame??state.PoseFrameId) && unchecked((int)(state.Timestamp-last)) is >0 and <=250)
         {
             double dt=unchecked(state.Timestamp-last)/1000d;
             double l=state.LwheelSpeedMmps,r=state.RwheelSpeedMmps,g=state.Gyro.Z;
-            // C2 translation uncertainty, not accumulated tread rotation.
+            // F0 pose accepted by UpdateFromRobotState/UpdateCurrPoseFromHistory
+            // (0x00512C5A..0x00512C9C, 0x00512D74). Do not bridge pose frames,
+            // stationary quantization, or gaps in accepted states.
+            double wheelSum=Math.Abs(l)+Math.Abs(r);
+            if(_lastMotionPose is { } prior && double.IsFinite(wheelSum) && wheelSum>=5 &&
+                !state.Has(RobotStatusFlag.IsPickedUp) && !state.Has(RobotStatusFlag.IsFalling))
+            {
+                double distance=Math.Sqrt(Math.Pow(pose.XMm-prior.XMm,2)+Math.Pow(pose.YMm-prior.YMm,2));
+                double angle=Math.Abs(Math.IEEERemainder(pose.HeadingRad-prior.HeadingRad,Math.Tau));
+                if(double.IsFinite(distance)&&double.IsFinite(angle))
+                {
+                    _travel+=distance;_turn+=angle;
+                    if(Math.Abs(r-l)/UnexpectedMovementDetector.WheelDistanceMm>2)_fastTurn+=angle;
+                    if(ramp||_previousRamp)_ramp+=distance;
+                    if(reaction||_previousReaction)_reaction+=distance;
+                }
+            }
+            // Retain original translation-weighted mismatch as a diagnostic;
+            // do not double-count it as a deterministic position error.
             // Native 0x0063E428..49C supplies wheel/gyro inputs, 0x0063E540..86
             // uses half the differential yaw magnitude in its low-gyro branch,
             // and 0x0063E4F0..518 accepts a matching gyro direction when turning.
@@ -47,12 +77,13 @@ internal sealed class C2PoseDrift
                 _wheelMismatch+=Math.Min(centre,weighted)*dt;
             }
         }
-        _stamp=state.Timestamp;RecordEstimate(origin,state.Timestamp);
+        _stamp=state.Timestamp;_frame=logicalFrame??state.PoseFrameId;_lastMotionPose=pose;_previousRamp=ramp;_previousReaction=reaction;RecordEstimate(origin,state.Timestamp);
         if(_trail.Count==0||Math.Sqrt(Math.Pow(pose.XMm-_trail[^1].XMm,2)+Math.Pow(pose.YMm-_trail[^1].YMm,2))>=10)
         {if(_trail.Count==256)_trail.RemoveAt(0);_trail.Add(pose);}
         else _trail[^1]=pose;
     }
-    private double Estimate=>_wheelMismatch+25d*_unexpected;
+    internal double EstimateMm=>Estimate;
+    private double Estimate=>Math.Sqrt(_travel*TravelVariancePerMm+_turn*TurnVariancePerRad+_fastTurn*FastVariancePerRad+_ramp*RampVariancePerMm+_reaction*ReactionVariancePerMm+_unexpected*UnexpectedVariance);
     private void RecordEstimate(uint origin,uint stamp)
     {
         if(_estimates.Count==512)_estimates.Dequeue();
@@ -71,10 +102,10 @@ internal sealed class C2PoseDrift
         if(correctTrail&&correction is { } transform&&_origin==origin)
         {for(int i=0;i<_trail.Count;i++)_trail[i]=transform.Apply(_trail[i]);}
         else _trail.Clear();
-        _origin=origin;if(_trail.Count==256)_trail.RemoveAt(0);_trail.Add(pose);_stamp=null;_wheelMismatch=0;_unexpected=0;_since=reason;
+        _origin=origin;if(_trail.Count==256)_trail.RemoveAt(0);_trail.Add(pose);_stamp=null;_frame=null;_lastMotionPose=null;_previousRamp=_previousReaction=false;_wheelMismatch=0;_unexpected=0;_travel=_turn=_fastTurn=_ramp=_reaction=0;_since=reason;
         if(timestamp is uint stamp)RecordEstimate(origin,stamp);
     }
-    internal DriftObservation Snapshot()=>new(Estimate,_wheelMismatch,_unexpected,_since,_origin,_start,_startOrigin,_trail.ToArray());
+    internal DriftObservation Snapshot()=>new(Estimate,_wheelMismatch,_unexpected,_since,_origin,_start,_startOrigin,_trail.ToArray(),_travel,_turn,_fastTurn,_ramp,_reaction);
 }
 
 public sealed partial class EngineRobot
@@ -86,10 +117,12 @@ public sealed partial class EngineRobot
         using var pose=GetCheckedMainPose().GetWithRespectToRoot();
         return new(pose.Translation.X,pose.Translation.Y,pose.AngleAroundZ);
     }
-    internal void C2ObserveDrift(RobotState state,bool wheelEligible)
+    internal void C2ObserveDrift(RobotState state,bool wheelEligible,bool ramp,bool reaction)
     {
         if(Engine.Options.C2.MapReanchor&&!Lifetime.Destroying&&ReferenceEquals(Engine.Robot,this))
-            C2Drift.Observe(CurrentOriginId,C2MainRoomPose(),state,wheelEligible);
+            // The approved C2 heading-scale writes native pose frames without
+            // landmark relocalization; use the same logical frame as body turns.
+            C2Drift.Observe(CurrentOriginId,C2MainRoomPose(),state,wheelEligible,ramp,reaction,C2TurnPoseFrameId);
     }
     internal void C2UnexpectedDrift()
     {

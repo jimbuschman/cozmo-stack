@@ -44,7 +44,7 @@ public sealed partial class CozmoBridge
         var lift=await motion.ConfigureAwait(false);
         return result with {Detail=lift.EngineResult==0?"Load lowered to C2 carry height 45 mm; load retention must be observed":
             "Carry-height move did not complete: "+lift.Detail,
-            Report=new {carrying=owner.C2CarryGuard.Carrying,note=owner.C2CarryGuard.Note,carryHeightMm=C2CarryView.CarryHeightMm,
+            Report=new {carrying=owner.C2CarryGuard.Carrying,carriedObjectId=owner.CarryingOwner?.CarriedObjectId,note=owner.C2CarryGuard.Note,carryHeightMm=C2CarryView.CarryHeightMm,
                 carryHeightEngineResult=lift.EngineResult,carryHeightOwnerRetired=lift.OwnerRetired}};
     }
 

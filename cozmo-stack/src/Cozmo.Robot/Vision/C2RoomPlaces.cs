@@ -6,7 +6,7 @@ namespace Cozmo.Robot.Vision;
 // coordinates belong to one origin; relabelling is explicit host evidence.
 internal sealed record RoomPlace(string Name,string? Note,RoomPose Pose,DateTimeOffset LabelledAt,
     Guid PlaceId=default,string Source="llm",double Confidence=0.5,DateTimeOffset CreatedAt=default,
-    DateTimeOffset LastConfirmedAt=default,int ConfirmCount=1,int MissingCount=0,double? UncertaintyMm=null,bool KeepOut=false,double? KeepOutRadiusMm=null,Guid SurfaceId=default)
+    DateTimeOffset LastConfirmedAt=default,int ConfirmCount=1,int MissingCount=0,double? UncertaintyMm=null,bool KeepOut=false,double? KeepOutRadiusMm=null,Guid SurfaceId=default,double? LabelGeometryUncertaintyMm=null)
 {
     internal const int NameBytes=64,NoteBytes=240;
     internal RoomPlace NormalizeLegacy() => this with
@@ -21,7 +21,8 @@ internal sealed record RoomPlace(string Name,string? Note,RoomPose Pose,DateTime
         double.IsFinite(Pose.XMm) && double.IsFinite(Pose.YMm) && double.IsFinite(Pose.HeadingRad) &&
         !string.IsNullOrWhiteSpace(Source) && double.IsFinite(Confidence) && Confidence is >=0 and <=1 &&
         (KeepOut ? KeepOutRadiusMm is >=10 and <=1000 : KeepOutRadiusMm is null) &&
-        ConfirmCount>=0 && MissingCount>=0 && (UncertaintyMm is null || double.IsFinite(UncertaintyMm.Value)&&UncertaintyMm>=0);
+        ConfirmCount>=0 && MissingCount>=0 && (UncertaintyMm is null || double.IsFinite(UncertaintyMm.Value)&&UncertaintyMm>=0) &&
+        (LabelGeometryUncertaintyMm is null || double.IsFinite(LabelGeometryUncertaintyMm.Value)&&LabelGeometryUncertaintyMm>=0);
 }
 internal sealed record MappedPlace(RoomOrigin Origin,RoomPlace Place,RoomPose? CurrentPose,bool HintAnchored=false,bool KeepOutActive=false)
 {
@@ -30,6 +31,13 @@ internal sealed record MappedPlace(RoomOrigin Origin,RoomPlace Place,RoomPose? C
 
 internal sealed partial class C2RoomMap
 {
+    // The persisted legacy total mixed label geometry with obsolete drift.
+    // It cannot be decomposed; report unknown for those labels until relabelled,
+    // rather than carry stale 291mm forward or invent their pixel geometry.
+    private static RoomPlace ReportPlace(EngineRobot owner,RoomPlace place)
+        => place with {UncertaintyMm=place.LabelGeometryUncertaintyMm is double geometry
+            ?geometry+(owner.Engine.Options.C2.MapReanchor?owner.C2Drift.EstimateMm:0):null};
+
     // Host policy: <=100 mm confirms, >150 mm moves; the ambiguous band and
     // detached frames require explicit confirmation rather than guessing.
     internal (MappedPlace? Place,string? Change,string? Failure) LabelPlace(EngineRobot owner,RoomPlace candidate,bool updateKeepOut=false)
@@ -56,7 +64,7 @@ internal sealed partial class C2RoomMap
             }
             candidate=candidate.NormalizeLegacy() with {SurfaceId=owner.C2RoomSurfaceId};
             GetLayer(current).Places[candidate.Name]=candidate;
-            return (new MappedPlace(current,candidate,candidate.Pose,KeepOutActive:candidate.KeepOut&&owner.Engine.Options.C2.ObstacleMemory),change,null);
+            return (new MappedPlace(current,ReportPlace(owner,candidate),candidate.Pose,KeepOutActive:candidate.KeepOut&&owner.Engine.Options.C2.ObstacleMemory),change,null);
         }
     }
 
@@ -66,10 +74,10 @@ internal sealed partial class C2RoomMap
         {
             var matches=Places(owner).Where(p=>id.HasValue?p.Place.PlaceId==id:string.Equals(p.Place.Name,name,StringComparison.OrdinalIgnoreCase)).ToArray();
             if(matches.Length!=1)return (null,matches.Length==0?"Place not found":"Place name or id is ambiguous");
-            var match=matches[0];var old=match.Place;
+            var match=matches[0];var old=_layers[match.Origin].Places[match.Place.Name];
             var updated=present?old with {LastConfirmedAt=now,ConfirmCount=old.ConfirmCount+1}:old with {MissingCount=old.MissingCount+1};
             _layers[match.Origin].Places[old.Name]=updated;
-            return (match with {Place=updated},null);
+            return (match with {Place=ReportPlace(owner,updated)},null);
         }
     }
 
@@ -94,7 +102,7 @@ internal sealed partial class C2RoomMap
             var current=new RoomOrigin(owner.C2MapOwnerEpoch,owner.CurrentOriginId);
             var paths=PathsTo(current);
             return _layers.Where(p=>p.Key.Epoch==current.Epoch).SelectMany(pair=>pair.Value.Places.Values.Select(place=>
-                new MappedPlace(pair.Key,place,paths.TryGetValue(pair.Key,out var path)?path.Pose.Apply(place.Pose):null,path.Hint,
+                new MappedPlace(pair.Key,ReportPlace(owner,place),paths.TryGetValue(pair.Key,out var path)?path.Pose.Apply(place.Pose):null,path.Hint,
                     place.KeepOut&&owner.Engine.Options.C2.ObstacleMemory&&path.Verified&&SameSurface(owner,place.SurfaceId,path))))
                 .OrderBy(p=>p.Place.Name,StringComparer.OrdinalIgnoreCase).ThenBy(p=>p.Origin.Id).ThenBy(p=>p.Origin.ArchiveId).ToArray();
         }
