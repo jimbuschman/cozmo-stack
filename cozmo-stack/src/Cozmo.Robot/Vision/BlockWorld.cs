@@ -2201,9 +2201,9 @@ public sealed partial class BlockWorld
                 // Native cube symmetry 0x004EF904..0x004EF9BA; the C2
                 // representation selects an equivalent upright rotation after
                 // solve/cluster, without changing the measured centre.
-                var priorCube=customDefinition?.Kind=="cube"
+                var priorCube=customDefinition is {Kind:"cube",Pickable:false}
                     ? FindLocatedMatchingObjects(new BlockWorldFilter{AllowedTypes={group.Key}}).FirstOrDefault():null;
-                using var uprightCube=customDefinition?.Kind=="cube"
+                using var uprightCube=customDefinition is {Kind:"cube",Pickable:false}
                     ? new Pose3d(CustomObjectDefinition.UprightCubeRotation(rootPose.Quaternion,priorCube?.Pose.Quaternion),
                         rootPose.Translation,parent:GetNativeOrigin(CurrentOriginId)):null;
                 var placed = uprightCube ?? (instance.IsActive ? ClampPoseToFlat(rootPose, CreationFlatClampAngleRad) : rootPose);   // 0x00625578

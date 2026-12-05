@@ -28,8 +28,8 @@ internal sealed class NativeConfigurationGeometry
     {Require(o.NativePose);return o.IsRestingFlat(BitConverter.UInt32BitsToSingle(0x3E32B8C2));}
     internal static Vec3 Dimensions(ObservableObject obj,Pose3d flat)
     {
-        if(!CubeGeometry.IsCube(obj.Type))throw new NativeConfigurationUnavailable("admitted Block dimensions are not bound for "+obj.Type);
-        var r=flat.Rotation;var size=CubeGeometry.SizeOf(obj.Type);
+        if(!CubeGeometry.IsCube(obj.Type)&&obj.CustomDefinition is not {ValidGrip:true})throw new NativeConfigurationUnavailable("admitted Block dimensions are not bound for "+obj.Type);
+        var r=flat.Rotation;var size=obj.CustomDefinition is {ValidGrip:true} grip?grip.Size:CubeGeometry.SizeOf(obj.Type);
         float Axis(int axis)=>(float)(Math.Abs(RotatedParentAxis.Get(r,axis)) switch{3=>size.Z,2=>size.Y,_=>size.X});
         return new(Axis(0),Axis(1),Axis(2));
     }

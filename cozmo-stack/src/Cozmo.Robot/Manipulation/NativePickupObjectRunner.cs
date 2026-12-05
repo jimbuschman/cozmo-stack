@@ -59,7 +59,7 @@ internal sealed class NativePickupObjectRunner:NativeVisionRunner
         owner.BehaviorManagerOwner?.RemoveDisableReactionsLock("dockActions");
         if(!Current)return unchecked((int)EngineActionResult.Cancelled);
         var target=M.World.GetLocatedObjectByIdHelper(_pickup.ObjectId);
-        if(target is null||!CubeGeometry.IsCube(target.Type))return 0x03000004;
+        if(target is null||(!CubeGeometry.IsCube(target.Type)&&!target.C2Pickable(_owner)))return 0x03000004;
         PreActionPoseOutput? pre=null;
         if(_pickup.CheckPreActionPose)
         {
@@ -76,6 +76,7 @@ internal sealed class NativePickupObjectRunner:NativeVisionRunner
         _subscriptions=subscriptions;
         KnownMarker? marker;
         if(pre is not null)marker=pre.Poses[pre.ClosestIndex].Marker;
+        else if(target.C2Pickable(_owner))marker=target.C2GripMarker;
         else {uint result=NativeDockMarkerSelection.Observed(target,owner.GetCheckedMainPose(),out marker,EmitSource,M.World.MarkerCodeNameInput);if(result!=0)return unchecked((int)result);}
         if(marker is null)return 0x03000002;        _marker=unchecked((short)marker.Code);
         _prepared?.Prep();_prepared?.WatcherEnding();
@@ -90,7 +91,7 @@ internal sealed class NativePickupObjectRunner:NativeVisionRunner
         noObject.AddIgnoreId(_target);_prepared.AddAction(noObject,false,false);
         if(!Current)return unchecked((int)EngineActionResult.Cancelled);
         _prepared.SetDeleteOnCompletion(false);
-        _prepared.AddAction(new NativeTurnTowardsObjectRunner(M,_target,_directMarkerTurn?NativeTurnTowardsObjectRunner.AnyCode:_marker,0,true,false){SuppressTrackLocking=true,ScopedOwner=_owner,ScopedParentCurrent=_owner is null?null:()=>Current},false,false);
+        _prepared.AddAction(new NativeTurnTowardsObjectRunner(M,_target,_directMarkerTurn&&!target.C2Pickable(_owner)?NativeTurnTowardsObjectRunner.AnyCode:_marker,0,true,false){SuppressTrackLocking=true,ScopedOwner=_owner,ScopedParentCurrent=_owner is null?null:()=>Current},false,false);
         if(!Current)return unchecked((int)EngineActionResult.Cancelled);
         if(CozmoCubes.IsLightCube(target.Type)&&!_lightPlayed)
         {if(_owner is null)M.Robot.Lights.Cubes.PlayNativeInteracting(_target);else M.Robot.Lights.Cubes.PlayNativeInteracting(_target,()=>Current);if(!Current)return unchecked((int)EngineActionResult.Cancelled);_lightPlayed=true;}

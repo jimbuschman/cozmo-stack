@@ -16,6 +16,7 @@ internal class NativeDriveToObjectRunner:NativeVisionRunner
     internal DriveToPoseAction? Drive {get;private set;}
     internal ObservableObject? C2ChargerGeometry { get; set; }
     internal bool C2FreshGeometryAtEnd { get; set; }
+    internal bool C2CustomPickup {get;set;}
     private ObservableObject? Geometry(ObservableObject actual)
     {
         if (C2ChargerGeometry is not { } fused) return actual;
@@ -61,7 +62,7 @@ internal class NativeDriveToObjectRunner:NativeVisionRunner
         using var mutation=M.World.EnterPoseMutation();
         var obj=M.World.GetLocatedObjectByIdHelper(Action.ObjectId);
         // 0x00559670..0x00559696: cast to ActionableObject, which includes the charger.
-        if(obj is null||!obj.IsActive)return 0x03000004;
+        if(obj is null||(!obj.IsActive&&!(C2CustomPickup&&obj.C2Pickable(ScopedOwner))))return 0x03000004;
         // C2 dock supplies an owned flat charger snapshot only to the
         // InitHelper pre-action reader (0x005592E8) and final admission check.
         var geometry=Geometry(obj);
@@ -107,7 +108,7 @@ internal class NativeDriveToObjectRunner:NativeVisionRunner
         if(bottom!=obj.ObjectId&&top!=obj.ObjectId)
         {
             // 00559392: the turn takes the action's target, not the supplied geometry object's ID.
-            var turn=new NativeTurnTowardsObjectRunner(M,Action.ObjectId,NativeTurnTowardsObjectRunner.AnyCode,0,true,false){SuppressTrackLocking=true,ScopedOwner=ScopedOwner,ScopedParentCurrent=ScopedOwner is null?null:ExecutionCurrent};
+            var turn=new NativeTurnTowardsObjectRunner(M,Action.ObjectId,C2CustomPickup&&obj.C2GripMarker is {} grip?(short)grip.Code:NativeTurnTowardsObjectRunner.AnyCode,0,true,false){SuppressTrackLocking=true,ScopedOwner=ScopedOwner,ScopedParentCurrent=ScopedOwner is null?null:ExecutionCurrent};
             if(ScopedOwner is null)_sequence.AddAction(turn,false,false);
             else if(!_sequence.AddActionGuarded(turn,false,ExecutionCurrent))
             {

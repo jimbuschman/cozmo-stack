@@ -238,6 +238,18 @@ public static class CubePreActionPoses
         if (cube.Type == ObjectType.Charger_Basic)return GenerateChargerStored(cube,type);
         var list = new List<StoredElement>();
         if ((uint)type>5 || type==PreActionType.Entry) return list;
+        if(cube.CustomDefinition is {ValidGrip:true} grip)
+        {
+            if(type is not (PreActionType.Docking or PreActionType.PlaceRelative or PreActionType.PlaceOnGround))return list;
+            var marker=cube.Markers.SingleOrDefault(m=>m.Face==grip.GripFace);
+            if(marker is null)return list;
+            // C2 uses the cube offsets and pushout scalars from 0x004E5938..0x004E5B0C,
+            // relative to the actual grip marker and real object height.
+            var (translation,angle)=BuiltPoseFor(type,grip.Size);
+            using var built=new Pose3d(Rotation3d.FromAngleAxis(new Radians((float)angle).Value,new Vec3(0,0,1)),translation,parent:marker.PoseOnObject);
+            if(ConstructStored(type,marker,built,(float)DistanceFor(type),translation,angle,0) is {} element)list.Add(element);
+            return list;
+        }
         var size = CubeGeometry.SizeOf(cube.Type);
         foreach (var def in FaceDefsFor(cube.Type))
         {

@@ -13,24 +13,47 @@ public sealed partial class CozmoBridge
     {
         var engine=Robot.Engine;
         var owner=engine.Robot;
-        var pickup=await FromAction(Robot.Motion.QueueAiPickupCubeAsync(objectId,driveToObject,token)).ConfigureAwait(false);
-        if(!engine.Options.C2.CarryGuard || pickup.EngineResult!=0 || pickup.OwnerRetired==true ||
+        (EngineRobot Owner,ObjectType Type)? reservation=null;
+        Task<AiPickupActionResult> pending;
+        using(engine.EnterSynchronousOwner())
+        {
+            if(owner is not null&&Robot.LocalizationWorld.GetLocatedObjectByIdHelper(objectId) is {} target&&target.C2Pickable(owner))
+            {
+                reservation=(owner,target.Type);
+                if(!customNavigation.Add(reservation.Value))return Refused("Custom object already has an active navigation or pickup");
+            }
+            pending=Robot.Motion.QueueAiPickupCubeAsync(objectId,driveToObject,token);
+        }
+        try
+        {
+        var pickup=await FromAction(pending).ConfigureAwait(false);
+        bool custom=owner is not null&&Robot.LocalizationWorld.GetLocatedObjectByIdHelper(objectId)?.C2Pickable(owner)==true;
+        if((!engine.Options.C2.CarryGuard&&!custom) || pickup.EngineResult!=0 || pickup.OwnerRetired==true ||
             owner is null || !ReferenceEquals(engine.Robot,owner) || owner.CarryingOwner?.CarriedObjectId!=objectId)
             return pickup;
         return await SettleCarryHeight(owner,pickup,token).ConfigureAwait(false);
+        }
+        finally
+        {
+            if(reservation is {} item)using(engine.EnterSynchronousOwner())customNavigation.Remove(item);
+        }
     }
 
     private async Task<CommandResult> SettleCarryHeight(EngineRobot owner,CommandResult result,CancellationToken token)
     {
         var engine=Robot.Engine;
         Task<AiLiftActionResult>? motion=null;
+        float carryHeight=C2CarryView.CarryHeightMm;
+        bool custom=false;
         using(engine.EnterSynchronousOwner())
         {
             if(!ReferenceEquals(engine.Robot,owner)||owner.Lifetime.Destroying||
                 owner.StoredState is not {} state || !owner.C2CarryGuardActive && owner.CarryingOwner?.IsCarryingObject!=true)
                 return result with {Detail="Carry-height not changed: original load/state unavailable"};
-            if(state.LiftHeightMm<=C2CarryView.CarryHeightMm+1)
-                return result;
+            if(owner.CarryingOwner?.CarriedObjectId is uint id&&Robot.LocalizationWorld.GetLocatedObjectByIdHelper(id) is {} load&&load.C2Pickable(owner))
+            {custom=true;carryHeight=load.CustomDefinition!.CarryLiftMm;}
+            if(custom?Math.Abs(state.LiftHeightMm-carryHeight)<=1:state.LiftHeightMm<=carryHeight+1)
+                return custom?result with {Report=new {carriedObjectId=owner.CarryingOwner?.CarriedObjectId,carryHeightMm=carryHeight,holdConfirmed=true,verification="engine pickup; no radio/accelerometer"}}:result;
             if(Robot.Sensors.OffTreadsState!=OffTreadsState.OnTreads||Robot.Sensors.CliffDetectedNow||
                 Robot.Sensors.CliffDetectedByEvent||!Robot.Sensors.CliffSensorEnabled||
                 owner.BehaviorManagerOwner?.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected)!=true||owner.ActionList.ExternalActionsDisabled||
@@ -39,12 +62,12 @@ public sealed partial class CozmoBridge
             // Use native MoveLiftToHeightAction, 0x0054905E..0x00549140.
             // Never replace the native low dock/put-down command or reactively
             // override a safety behavior. An arbitrary load's retention is not known.
-            motion=Robot.Motion.QueueAiLiftHeightAsync(C2CarryView.CarryHeightMm,token);
+            motion=Robot.Motion.QueueAiLiftHeightAsync(carryHeight,token);
         }
         var lift=await motion.ConfigureAwait(false);
-        return result with {Detail=lift.EngineResult==0?"Load lowered to C2 carry height 45 mm; load retention must be observed":
+        return result with {Detail=lift.EngineResult==0?$"Load moved to C2 carry height {carryHeight} mm; load retention must be observed":
             "Carry-height move did not complete: "+lift.Detail,
-            Report=new {carrying=owner.C2CarryGuard.Carrying,carriedObjectId=owner.CarryingOwner?.CarriedObjectId,note=owner.C2CarryGuard.Note,carryHeightMm=C2CarryView.CarryHeightMm,
+            Report=new {carrying=owner.C2CarryGuard.Carrying,carriedObjectId=owner.CarryingOwner?.CarriedObjectId,note=owner.C2CarryGuard.Note,carryHeightMm=carryHeight,holdConfirmed=custom?(bool?)true:null,verification=custom?"engine pickup; no radio/accelerometer":null,
                 carryHeightEngineResult=lift.EngineResult,carryHeightOwnerRetired=lift.OwnerRetired}};
     }
 
@@ -81,6 +104,8 @@ public sealed partial class CozmoBridge
                 if(scope.Block() is {} blocked)return Finish(blocked);
                 objectId=owner.CarryingOwner?.CarriedObjectId;declared=owner.C2CarryGuardActive;
                 if(objectId is null&&!declared)return Finish("not carrying a known or declared load");
+                if(objectId is uint customId&&Robot.LocalizationWorld.GetLocatedObjectByIdHelper(customId)?.C2Pickable(owner)==true)
+                    return Finish("custom grip load must stay at configured carry height; use clamped head movement");
                 // Known load: native PlaceObjectOnGround; unmarked load:
                 // native LowDock height 32 mm (0x0054905E). No turn or drive
                 // when unmarked, so the lift stays under the declared load.
