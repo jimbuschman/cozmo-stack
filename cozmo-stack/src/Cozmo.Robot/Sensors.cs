@@ -1220,7 +1220,9 @@ public sealed class CozmoSensors
                                 // Native unexpected-movement eligibility 0x0063E3BA..428:
                                 // skip unlocked animation body, picking/placing and reset flags.
                                 (UnexpectedMovement.AnimationStateTag==0||UnexpectedMovement.BodyTrackLocked)&&
-                                !s.Has(RobotStatusFlag.IsPickingOrPlacing)&&(s.Status&(uint)UnexpectedMovementDetector.ResetFlags)==0);
+                                !s.Has(RobotStatusFlag.IsPickingOrPlacing)&&(s.Status&(uint)UnexpectedMovementDetector.ResetFlags)==0,
+                                ramp:OnChargerPlatform || s.Has(RobotStatusFlag.IsOnCharger),
+                                reaction:s.Has(RobotStatusFlag.CliffDetected) || er.BehaviorManagerOwner?.CurrentReactionTrigger==Behavior.ReactionTrigger.CliffDetected);
                             er.LastFullStateResult=updated?0u:1u;
                             if(FrameMatches(s)){_frameMismatchCount=0;runTail=true;}
                             else

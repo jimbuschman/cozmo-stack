@@ -8,8 +8,8 @@ public sealed partial class CozmoBridge
     private static object DriftSummary(DriftObservation drift)=>new
     {
         drift.EstimateMm,drift.WheelMismatchMm,drift.UnexpectedMovements,drift.Since,drift.OriginId,
-        drift.SessionStart,drift.SessionStartOrigin,trailSamples=drift.Trail.Length,
-        formula="sum(abs((right-left)/46 - gyroZ)*23*deltaSeconds) + 25 mm per UnexpectedMovement; accepted on-treads F0 intervals 0<dt<=0.25 s with wheel speed sum >=20; heuristic, not position accuracy"
+        drift.SessionStart,drift.SessionStartOrigin,trailSamples=drift.Trail.Length,drift.TravelMm,drift.TurnRadians,drift.FastTurnRadians,drift.RampMm,drift.ReactionMm,
+        formula="sqrt(.25*travelMm + 16*turnRadians + 4*fastTurnRadians + rampMm + reactionMm + 25*unexpectedMovements); accepted same-frame on-treads F0 intervals 0<dt<=.25s, wheel sum >=5; host heuristic, not position accuracy"
     };
 
     private Task<CommandResult> Reanchor(BridgeArguments args,CancellationToken token)

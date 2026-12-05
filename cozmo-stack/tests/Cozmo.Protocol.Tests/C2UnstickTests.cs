@@ -31,9 +31,10 @@ public sealed class C2UnstickTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task StalledDriveRetreatsAndInspectsThenRetriesAtMostTwice(bool alwaysStall)
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(false,true)]
+    public async Task StalledDriveRetreatsAndInspectsThenRetriesAtMostTwice(bool alwaysStall,bool retreatStall)
     {
         using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(true));
         f.Rig.Robot.SetEnableFreeplayActivity(false);f.Motors();
@@ -68,7 +69,7 @@ public sealed class C2UnstickTests
                 Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.RobotPickedUp));
                 Assert.Equal(runner.DistanceMm<0,manager.IsReactionTriggerEnabled(ReactionTrigger.UnexpectedMovement));
                 f.Rig.Data(new PathFollowingEvent{EventId=path.EventId,EventType=(byte)PathEventType.Started});f.Rig.Tick();
-                if(runner.DistanceMm<0||!alwaysStall)
+                if(!retreatStall&&(runner.DistanceMm<0||!alwaysStall))
                 {f.X+=(float)(runner.DistanceMm*Math.Cos(f.Yaw));f.Y+=(float)(runner.DistanceMm*Math.Sin(f.Yaw));}
                 f.Motors();f.Rig.Data(new PathFollowingEvent{EventId=path.EventId,EventType=(byte)PathEventType.Completed});f.Rig.Tick();
             }
@@ -76,6 +77,17 @@ public sealed class C2UnstickTests
         }
         var reply=(await pending.WaitAsync(TimeSpan.FromSeconds(5))).GetProperty("result");
         var data=reply.GetProperty("structuredContent");
+        var firstDrive=f.Rig.SentSince(mark).ToList().FindIndex(m=>m is ExecutePath);
+        var firstLift=f.Rig.SentSince(mark).ToList().FindIndex(m=>m is SetLiftHeight lift&&lift.HeightMm==CozmoMotion.MaxLiftHeightMm);
+        Assert.True(firstLift>=0&&firstLift<firstDrive);
+        if(retreatStall)
+        {
+            Assert.False(data.GetProperty("success").GetBoolean());
+            Assert.Contains("reverse stalled",data.GetProperty("reason").GetString());
+            Assert.Equal(new double[]{-40},movements);
+            Assert.Empty(data.GetProperty("imageIds").EnumerateArray());
+            return;
+        }
         Assert.True(data.GetProperty("success").GetBoolean()==!alwaysStall,data.GetRawText());
         Assert.Equal(alwaysStall?2:1,data.GetProperty("attempts").GetArrayLength());
         Assert.Equal(alwaysStall?2:1,data.GetProperty("imageIds").GetArrayLength());

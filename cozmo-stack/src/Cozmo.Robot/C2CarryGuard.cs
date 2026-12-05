@@ -7,7 +7,17 @@ public sealed partial class EngineRobot
     // The unmarked-load declaration is local to this robot lifetime. It is
     // independent of the native object id and never lies to CarryingComponent.
     private volatile C2CarryGuardObservation _c2CarryGuard = new(false, null);
-    public C2CarryGuardObservation C2CarryGuard => _c2CarryGuard;
+    // Reporting only: native CarryingComponent stores the carried ObjectID
+    // at +8 (SetCarryingObject 0x00633E78..0x00633F0E). Keep the unmarked
+    // declaration and firmware animation-mask ownership distinct.
+    public C2CarryGuardObservation C2CarryGuard
+    {
+        get
+        {
+            var declaration=_c2CarryGuard;
+            return declaration with {Carrying=declaration.Carrying||CarryingOwner?.CarriedObjectId is not null};
+        }
+    }
     public bool C2CarryGuardActive => _c2CarryGuard.Carrying;
     private bool _c2CarryMaskApplied = true;
 

@@ -96,24 +96,55 @@ public sealed partial class CozmoBridge
             for(int i=1;i<=UnstickMaxAttempts;i++)
             {
                 Task<CommandResult> pending;
+                double retreatX,retreatY,retreatYaw; uint retreatFrame,retreatStamp;
+                float retreatDistance=-CrossingBackoffMm*(i==1?travelSign:1);
+                CommandResult? lift=null;
                 using(engine.EnterSynchronousOwner())
                 {
                     if(scope.Block() is {} stopped)return Finish(false,stopped);
                     if(owner.BehaviorManagerOwner?.IsReactionTriggerEnabled(ReactionTrigger.RobotPickedUp)!=true)return Finish(false,"pickup protection disabled");
                     if(owner.ActionList.GetCurrentAction() is not null)return Finish(false,"main action queue busy");
+                    // Host recovery starts by raising the lift using the native
+                    // MoveLiftToHeightAction, 0x0054905E..0x00549140. Do not
+                    // manipulate a real or declared load during recovery.
+                    if(owner.C2CarryGuardActive||owner.CarryingOwner?.IsCarryingObject==true)
+                        return Finish(false,"cannot raise a loaded lift for recovery");
+                    pending=FromAction(Robot.Motion.QueueAiLiftHeightAsync(CozmoMotion.MaxLiftHeightMm,scope.Token));
+                }
+                lift=await pending.ConfigureAwait(false);
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(scope.Block() is {} stopped)return Finish(false,stopped);
+                    if(lift is not {Admitted:true,EngineResult:0,OwnerRetired:false})
+                        return Finish(false,"lift raise failed");
+                    if(owner.ActionList.GetCurrentAction() is not null)return Finish(false,"main action queue busy");
+                    if(owner.BehaviorManagerOwner?.IsReactionTriggerEnabled(ReactionTrigger.RobotPickedUp)!=true)
+                        return Finish(false,"pickup protection disabled");
+                    var pose=owner.GetCheckedMainPose();
+                    retreatX=pose.Translation.X;retreatY=pose.Translation.Y;retreatYaw=pose.AngleAroundZ;
+                    retreatFrame=owner.C2TurnPoseFrameId;retreatStamp=owner.StoredState?.Timestamp??0;
                     // Native DriveStraight 0x005475D8, 0x005478C0; reverse 40 mm,
                     // speed 30 mm/s host policy. No reaction lock for retreat.
-                    pending=FromAction(Robot.Motion.QueueAiDriveStraightAsync(-CrossingBackoffMm*(i==1?travelSign:1),CrossingSpeedMmps,false,scope.Token));
+                    pending=FromAction(Robot.Motion.QueueAiDriveStraightAsync(retreatDistance,CrossingSpeedMmps,false,scope.Token));
                 }
                 var retreat=await pending.ConfigureAwait(false);
-                CommandResult? lower=null,cross=null;uint? imageId=null;
-                void Record(string reason)=>attempts.Add(new {attempt=i,reason,retreatEngineResult=retreat.EngineResult,
+                CommandResult? lower=null,cross=null;uint? imageId=null; double? retreatProgress=null,retreatTwist=null;
+                void Record(string reason)=>attempts.Add(new {attempt=i,reason,liftEngineResult=lift?.EngineResult,retreatEngineResult=retreat.EngineResult,retreatProgressMm=retreatProgress,retreatTwistRadians=retreatTwist,
                     headEngineResult=lower?.EngineResult,imageId,crossingEngineResult=cross?.EngineResult,
                     crossing=cross?.Report});
                 using(engine.EnterSynchronousOwner())
                 {
                     if(scope.Block() is {} stopped){Record(stopped);return Finish(false,stopped);}
                     if(retreat is not {Admitted:true,EngineResult:0,OwnerRetired:false}){Record("reverse failed");return Finish(false,"reverse failed");}
+                    // Native result remains authoritative for failures, and a
+                    // fresh F0 pose can show a stalled/twisted nominal success.
+                    var pose=owner.GetCheckedMainPose();
+                    if(owner.C2TurnPoseFrameId!=retreatFrame||owner.StoredState is not {} state||unchecked((int)(state.Timestamp-retreatStamp))<=0)
+                    {Record("reverse pose unavailable");return Finish(false,"reverse pose unavailable");}
+                    retreatProgress=((pose.Translation.X-retreatX)*Math.Cos(retreatYaw)+(pose.Translation.Y-retreatY)*Math.Sin(retreatYaw))*Math.Sign(retreatDistance);
+                    retreatTwist=Math.Abs(Math.IEEERemainder(pose.AngleAroundZ-retreatYaw,Math.Tau));
+                    if(retreatTwist>CrossingTwistRadians){Record("reverse twisted");return Finish(false,"reverse twisted");}
+                    if(retreatProgress<Math.Abs(retreatDistance)/2){Record("reverse stalled");return Finish(false,"reverse stalled");}
                     if(owner.ActionList.GetCurrentAction() is not null){Record("main action queue busy");return Finish(false,"main action queue busy");}
                     // Native head action CheckIfDone 0x005485D8..0x005488B6; the
                     // low angle is a host choice within ctor's -25-degree limit.
