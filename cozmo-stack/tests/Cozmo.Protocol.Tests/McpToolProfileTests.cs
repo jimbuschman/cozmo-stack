@@ -26,7 +26,7 @@ public sealed class McpToolProfileTests
         await using var explicitFull=new Client(bridge,profile:McpToolProfile.Full);await explicitFull.Initialize(false);
         await using var skills=new Client(bridge,profile:McpToolProfile.Skills);await skills.Initialize(false);
         var full=await Catalogue(baseline);
-        Assert.Equal(72,full.GetArrayLength());
+        Assert.Equal(73,full.GetArrayLength());
         Assert.Equal(full.GetRawText(),(await Catalogue(explicitFull)).GetRawText());
         var listed=await Catalogue(skills);Assert.Equal(Skills,listed.EnumerateArray().Select(t=>t.GetProperty("name").GetString()));
         Assert.All(listed.EnumerateArray(),tool=>

@@ -39,7 +39,7 @@ public sealed class C2CustomObjectsTests
         f.M.Vision.SetNativeOuterCalibration(f.M.Vision.Calibration!);
     }
 
-    private static void Frame(Fixture f,CustomObjectDefinition definition,uint id,float? x,float y=0)
+    private static void Frame(Fixture f,CustomObjectDefinition definition,uint id,float? x,float y=0,double markerRotation=0)
     {
         var vision=f.M.Vision;vision.Enabled=true;vision.ModeEnableMask=1<<1;vision.Schedules=AllVisionModesSchedule.InitDefaultSchedules();
         uint stamp=f.Robot.StoredState!.Timestamp;
@@ -52,7 +52,8 @@ public sealed class C2CustomObjectsTests
             using var camera=f.Robot.CopyHistoricalCameraPose(hist);using var flat=camera.GetWithRespectToRoot();
             using var obj=new Pose3d(Rotation3d.Identity,new Vec3(distance,y,definition.HeightMm/2));
             var model=new CameraModel(cal,flat);
-            var marker=definition.MakeMarkers()[0];var corners=marker.CornersInWorld(obj).Select(p=>model.Project(p)).ToArray();
+            var marker=definition.MakeMarkers()[0];
+            var corners=marker.Corners3d().Select(p=>obj.Apply(marker.PoseOnObject.Apply(Mat3.AboutY(markerRotation)*p))).Select(p=>model.Project(p)).ToArray();
             Assert.All(corners,p=>Assert.True(p is {} pt&&pt.X>=0&&pt.X<cal.Columns&&pt.Y>=0&&pt.Y<cal.Rows));
             var lib=MarkerLibrary.Embedded;
             MarkerRenderer.Draw(image,lib,MarkerRenderer.RowForCode(lib,marker.Code),corners.Select(p=>p!.Value).ToArray());
@@ -101,7 +102,7 @@ public sealed class C2CustomObjectsTests
             type=(await Define(f,bridge)).Type;
             Assert.True(File.Exists(Path.Combine(dir.Path,"custom-objects.json")));
             var duplicate=await BridgeCommandTests.Invoke(bridge,"define-custom-object",BoxArgs);
-            Assert.Equal("not-admitted",duplicate.GetProperty("status").GetString());
+            Assert.Equal("confirmed",duplicate.GetProperty("status").GetString());Assert.Equal("redefined",duplicate.GetProperty("report").GetProperty("change").GetString());
         }
         using(var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(dir.Path)))
         using(var bridge=new CozmoBridge(f.Rig.Robot))
@@ -115,9 +116,91 @@ public sealed class C2CustomObjectsTests
         {
             Assert.Empty(f.Robot.C2CustomObjectDefinitions);
             Assert.Equal("not-admitted",(await BridgeCommandTests.Invoke(bridge,"define-custom-object",BoxArgs)).GetProperty("status").GetString());
+            Assert.Equal("not-admitted",(await BridgeCommandTests.Invoke(bridge,"forget-custom-object","""{"label":"Desk box"}""")).GetProperty("status").GetString());
         }
         Assert.DoesNotContain(CozmoC2Settings.CustomObjectsName,CozmoC2Settings.Baseline.ActiveExtensions);
         Assert.Contains(CozmoC2Settings.CustomObjectsName,CozmoC2Settings.McpDefaults.ActiveExtensions);
+    }
+
+    [Fact]
+    public async Task RedefineRetiresOldPoseAndForgetPersistsWithoutReconnecting()
+    {
+        using var dir=new TempFolder();
+        const string wrong="""{"label":"light","kind":"cube","markers":["Sdk2Diamonds"],"sizes":{"sizeMm":37,"markerWidthMm":26,"markerHeightMm":26}}""";
+        var correct=wrong.Replace("26","22");
+        using(var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path)))
+        using(var bridge=new CozmoBridge(f.Rig.Robot))
+        {
+            Prepare(f);
+            Assert.Equal("confirmed",(await BridgeCommandTests.Invoke(bridge,"define-custom-object",wrong)).GetProperty("status").GetString());
+            var before=Assert.Single(f.Robot.C2CustomObjectDefinitions);
+            for(uint i=700;i<704;i++){f.Motors();Frame(f,before,i,150);}
+            var old=Assert.Single(f.Robot.C2CustomSightings);
+            var reply=await BridgeCommandTests.Invoke(bridge,"define-custom-object",correct);
+            Assert.Equal("redefined",reply.GetProperty("report").GetProperty("change").GetString());
+            var after=Assert.Single(f.Robot.C2CustomObjectDefinitions);
+            Assert.Equal(before.Type,after.Type);Assert.Equal(22,after.MarkerWidthMm);
+            Assert.Null(f.M.World.GetLocatedObjectByIdHelper(old.ObjectId));Assert.Empty(f.Robot.C2CustomSightings);
+            for(uint i=710;i<714;i++){f.Motors();Frame(f,after,i,150);}
+            // SetID 0x004EF468 reuses a unique type's identity after deletion.
+            // The old location is gone until a new, correctly sized sighting.
+            var fresh=Assert.Single(f.Robot.C2CustomSightings);
+            Assert.Equal(old.ObjectId,fresh.ObjectId);Assert.Same(after,fresh.Definition);
+            Assert.True(fresh.LastSeenTimestamp>old.LastSeenTimestamp);
+            var reply2=await BridgeCommandTests.Invoke(bridge,"forget-custom-object","""{"label":"LIGHT"}""");
+            Assert.Equal("confirmed",reply2.GetProperty("status").GetString());
+            Assert.Contains("immediate",reply2.GetProperty("report").GetProperty("effective").GetString());
+            Assert.Empty(f.Robot.C2CustomObjectDefinitions);Assert.Empty(f.Robot.C2CustomSightings);
+            Assert.DoesNotContain(f.M.World.LocatedObjects,o=>o.Type==after.Type);
+            for(uint i=720;i<724;i++){f.Motors();Frame(f,after,i,150);}
+            Assert.Empty(f.Robot.C2CustomSightings);
+        }
+        using(var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(dir.Path)))
+        using(var bridge=new CozmoBridge(f.Rig.Robot))
+        {
+            Assert.Empty(f.Robot.C2CustomObjectDefinitions);
+            Assert.Empty(JsonSerializer.Deserialize<CustomObjectDefinition[]>(File.ReadAllText(Path.Combine(dir.Path,"custom-objects.json")))!);
+            Assert.Equal("not-admitted",(await BridgeCommandTests.Invoke(bridge,"forget-custom-object","""{"label":"light"}""")).GetProperty("status").GetString());
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(90)]
+    [InlineData(180)]
+    [InlineData(270)]
+    public async Task RotatedPrintedCubeMarkerChoosesEquivalentUprightPose(int degrees)
+    {
+        using var dir=new TempFolder();using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path));
+        Prepare(f);using var bridge=new CozmoBridge(f.Rig.Robot);
+        var args="""{"label":"light","kind":"cube","markers":["Sdk2Diamonds"],"sizes":{"sizeMm":37,"markerWidthMm":22,"markerHeightMm":22}}""";
+        Assert.Equal("confirmed",(await BridgeCommandTests.Invoke(bridge,"define-custom-object",args)).GetProperty("status").GetString());
+        var def=Assert.Single(f.Robot.C2CustomObjectDefinitions);
+        for(uint i=700;i<705;i++){f.Motors();Frame(f,def,i,140,markerRotation:degrees*Math.PI/180);}
+        var obj=Assert.Single(f.M.World.LocatedObjects.Where(o=>o.Type==def.Type));
+        Assert.InRange(obj.Pose.Translation.X,136,144);
+        Assert.InRange(obj.Pose.Translation.Z,16,21);
+        Assert.InRange(obj.Pose.Quaternion.Rotate(new Vec3(0,0,1)).Z,.98,1.001);
+    }
+
+    [Fact]
+    public async Task ReopeningBridgeOnLiveOwnerRetiresOldGenerationThenSeesFreshObject()
+    {
+        using var dir=new TempFolder();using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path));
+        Prepare(f);
+        CustomObjectDefinition definition;
+        using(var first=new CozmoBridge(f.Rig.Robot))
+        {
+            definition=await Define(f,first);
+            for(uint i=700;i<704;i++){f.Motors();Frame(f,definition,i,150);}
+            Assert.Single(f.Robot.C2CustomSightings);
+        }
+        using var next=new CozmoBridge(f.Rig.Robot);
+        var active=Assert.Single(f.Robot.C2CustomObjectDefinitions);
+        Assert.NotSame(definition,active);
+        Assert.Empty(f.Robot.C2CustomSightings);
+        for(uint i=710;i<714;i++){f.Motors();Frame(f,active,i,150);}
+        Assert.Same(active,Assert.Single(f.Robot.C2CustomSightings).Definition);
     }
 
     [Fact]
@@ -183,10 +266,18 @@ public sealed class C2CustomObjectsTests
         var manipulation=await BridgeCommandTests.Invoke(bridge,"pickup",JsonSerializer.Serialize(new {objectId=obj.ObjectId}));
         Assert.Equal("not-admitted",manipulation.GetProperty("status").GetString());
         Assert.Contains("navigation-only",manipulation.GetProperty("detail").GetString()!);
+        for(uint i=710;i<715;i++){f.Motors();Frame(f,def,i,205);}
+        obj=Assert.Single(f.M.World.LocatedObjects.Where(o=>o.Type==def.Type));
         using var cancel=new CancellationTokenSource();
         var pending=BridgeCommandTests.Invoke(bridge,"go-to-object",JsonSerializer.Serialize(new {objectId=obj.ObjectId,stopShortMm=100}),cancel.Token);
         var drive=Assert.IsType<DriveToPoseAction>(f.Robot.ActionList.GetCurrentAction());
-        Assert.InRange(drive.Goal!.Translation.X,79,81);Assert.InRange(Math.Abs(drive.Goal.Translation.Y),0,1);
+        Assert.InRange(drive.Goal!.Translation.X,103,107);Assert.InRange(Math.Abs(drive.Goal.Translation.Y),0,1);
+        Assert.Equal("not-admitted",(await BridgeCommandTests.Invoke(bridge,"forget-custom-object","""{"label":"Desk box"}""")).GetProperty("status").GetString());
         f.Robot.ActionList.Cancel(drive.Tag);f.Rig.Tick();await pending.WaitAsync(TimeSpan.FromSeconds(4));
+        uint stale=f.Robot.StoredState!.Timestamp;
+        while(unchecked(f.Robot.StoredState!.Timestamp-stale)<2200)f.Motors();
+        var staleResult=await BridgeCommandTests.Invoke(bridge,"go-to-object",JsonSerializer.Serialize(new {objectId=obj.ObjectId,stopShortMm=100}));
+        Assert.Equal("not-admitted",staleResult.GetProperty("status").GetString());
+        Assert.Contains("fresh",staleResult.GetProperty("detail").GetString());
     }
 }
