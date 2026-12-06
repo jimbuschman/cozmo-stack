@@ -329,6 +329,7 @@ public sealed partial class CozmoBridge
     internal void VisionProcessed(VisionFrameResult result)
     {
         if (result.CameraCapture is not { } capture) return;
+        capture=capture with {Markers=result.Markers.ToArray()};
         lock (cameraGate)
         {
             if (receivedCamera is not { } received || capture.Owner.Lifetime.Destroying ||

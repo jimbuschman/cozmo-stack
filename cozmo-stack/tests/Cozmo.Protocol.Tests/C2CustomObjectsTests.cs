@@ -183,6 +183,29 @@ public sealed class C2CustomObjectsTests
         Assert.InRange(obj.Pose.Quaternion.Rotate(new Vec3(0,0,1)).Z,.98,1.001);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(180)]
+    public async Task PickableFrontGripIsUprightWithEitherPrintOrientation(int degrees)
+    {
+        using var dir=new TempFolder();using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path,pickup:true));
+        Prepare(f);using var bridge=new CozmoBridge(f.Rig.Robot);
+        var defined=await BridgeCommandTests.Invoke(bridge,"define-custom-object","""
+            {"label":"Lamp","kind":"box","markers":["Sdk2Circles"],"pickable":true,"gripFace":"front",
+            "sizes":{"depthMm":27,"widthMm":44,"heightMm":44,"markerWidthMm":28,"markerHeightMm":28}}
+            """);
+        Assert.Equal("confirmed",defined.GetProperty("status").GetString());
+        var d=Assert.Single(f.Robot.C2CustomObjectDefinitions);
+        for(uint i=0;i<4;i++){f.Motors();Frame(f,d,900+i,180,markerRotation:degrees*Math.PI/180);}
+        var obj=Assert.Single(f.M.World.LocatedObjects.Where(o=>o.Type==d.Type));
+        Assert.InRange(obj.Pose.Quaternion.Rotate(new Vec3(0,0,1)).Z,.98,1.001);
+        Assert.True(obj.C2FreshGrip(f.Robot));
+        var action=new DriveToObjectAction(f.M,obj.ObjectId,PreActionType.Docking){NativeOwner=f.Robot};
+        bool positioned=false;
+        Assert.Equal(ActionResult.Success,action.GetPossiblePoses(obj,out var poses,ref positioned));
+        Assert.Single(poses);
+        Assert.InRange(poses[0].WorldPose.Quaternion.Rotate(new Vec3(0,0,1)).Z,.98,1.001);
+    }
     [Fact]
     public async Task ReopeningBridgeOnLiveOwnerRetiresOldGenerationThenSeesFreshObject()
     {
@@ -280,8 +303,10 @@ public sealed class C2CustomObjectsTests
         Assert.Equal("not-admitted",staleResult.GetProperty("status").GetString());
         Assert.Contains("fresh",staleResult.GetProperty("detail").GetString());
     }
-    [Fact]
-    public async Task CustomGripPickupUsesRealDockAndKeepsFullLift()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CustomGripPickupUsesRealDockAndKeepsFullLift(bool carryCleared)
     {
         using var dir=new TempFolder();
         using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path,pickup:true));
@@ -302,7 +327,7 @@ public sealed class C2CustomObjectsTests
         Assert.Equal(-13.5,pre.Marker.PoseOnObject.Translation.X,3);
         int mark=f.Rig.Mark();
         var task=BridgeCommandTests.Invoke(bridge,"pickup",$"{{\"objectId\":{obj.ObjectId},\"driveToObject\":false}}");
-        bool dock=false;uint frame=1000;int carriedMark=0;
+        bool dock=false,cleared=false;uint frame=1000;int carriedMark=0;
         try
         {
             for(int i=0;i<180&&!task.IsCompleted;i++)
@@ -318,13 +343,18 @@ public sealed class C2CustomObjectsTests
                 var action=f.Robot.ActionList.GetCurrentAction() as NativePickupObjectRunner;
                 if(!dock)Frame(f,d,frame++,action?.Prepared?.Children.OfType<NativeTurnTowardsObjectRunner>().Any(c=>c.Initialized)==true?130:null);
                 else Frame(f,d,frame++,null);
+                if(carryCleared&&!cleared&&dock&&f.Robot.CarryingOwner?.CarriedObjectId==obj.ObjectId&&
+                    f.Rig.SentSince(carriedMark).OfType<SetHeadAngle>().Any(h=>h.AngleRad>.70f))
+                {f.Robot.CarryingOwner.UnSetCarryObject(obj.ObjectId);cleared=true;}
                 await Task.Yield();
             }
             var result=await task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.True(dock,result.GetRawText());Assert.Equal(0u,result.GetProperty("engineResult").GetUInt32());
-            Assert.Equal(obj.ObjectId,f.Robot.CarryingOwner!.CarriedObjectId);
+            Assert.Equal(carryCleared?null:(uint?)obj.ObjectId,f.Robot.CarryingOwner!.CarriedObjectId);
+            Assert.Equal(carryCleared,cleared);
             Assert.DoesNotContain(f.Rig.SentSince(carriedMark).OfType<SetLiftHeight>(),l=>l.HeightMm<90);
-            Assert.True(result.GetProperty("report").GetProperty("holdConfirmed").GetBoolean());
+            Assert.False(result.GetProperty("report").GetProperty("holdConfirmed").GetBoolean());
+            if(carryCleared){Assert.Equal("not-held",result.GetProperty("report").GetProperty("held").GetString());return;}
             f.M.Vision.World.SetPhysicalRobot(true);
             f.M.Vision.SetNativeOuterCalibration(f.M.Vision.Calibration!);
             f.Motors();

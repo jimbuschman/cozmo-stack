@@ -2145,8 +2145,17 @@ public sealed partial class BlockWorld
                 // Repeated cube/wall patterns have ambiguous physical orientation.
                 // For C2 observations choose the most upright pose; break ties
                 // with the existing pose (if any), not an invented distinct identity.
-                var solved=definition.MakeMarkers().Where(m=>m.Code==seen.Code).Select(m=>
-                    (Known:m,Solve:PoseEstimation.Solve(camera,m.CornersOnObject(),seen.Corners)))
+                var solved=definition.MakeMarkers().Where(m=>m.Code==seen.Code).SelectMany(m=>
+                {
+                    // C2 grip-face orientation: preserve the native front-face
+                    // normal/centre (Block 0x004E54EA, CustomObject AddFace
+                    // 0x004EFBAC..0x004EFE06). An upside-down print on the
+                    // same face is a half-turn of the canonical corner order
+                    // 0x004DD7D8, not a different physical grip face.
+                    var choices=definition is {ValidGrip:true,Markers.Length:1}
+                        ? new[]{seen,seen with {Corners=[seen.Corners[3],seen.Corners[2],seen.Corners[1],seen.Corners[0]]}} : new[]{seen};
+                    return choices.Select(s=>(Known:m,Seen:s,Solve:PoseEstimation.Solve(camera,m.CornersOnObject(),s.Corners)));
+                })
                     .Where(x=>x.Solve is not null&&x.Solve.RmsReprojectionPx<=MaxReprojectionRmsPx).ToArray();
                 if(solved.Length==0)continue;
                 var previous=FindLocatedMatchingObjects(new BlockWorldFilter{AllowedTypes={definition.Type}}).FirstOrDefault();
@@ -2154,12 +2163,12 @@ public sealed partial class BlockWorld
                 {
                     var world=CreateObservedCameraChild(camera,x.Solve!.ObjectInCamera);
                     using var root=world.GetWithRespectToRoot();
-                    return (x.Known,x.Solve,World:world,Upright:Math.Round((root.Rotation*new Vec3(0,0,1)).Z,3),
+                    return (x.Known,x.Seen,x.Solve,World:world,Upright:Math.Round((root.Rotation*new Vec3(0,0,1)).Z,3),
                         Turn:previous is null?0:root.Rotation.AngularDistance(previous.Pose.Rotation));
                 }).OrderByDescending(x=>x.Upright).ThenBy(x=>x.Turn).ToArray();
                 var selected=ranked[0];
                 foreach(var other in ranked.Skip(1))other.World.Dispose();
-                candidates.Add((definition.Type,selected.Known,seen,selected.World,selected.Solve!.RmsReprojectionPx));
+                candidates.Add((definition.Type,selected.Known,selected.Seen,selected.World,selected.Solve!.RmsReprojectionPx));
                 continue;
             }
             var (type, known) = lk.Value;

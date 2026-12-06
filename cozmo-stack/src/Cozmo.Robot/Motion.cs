@@ -732,7 +732,9 @@ public sealed partial class CozmoMotion
         return 0;
     }
 
-    private Task<AiHeadActionResult> QueueAiMoveAsync(float value, bool head, CancellationToken cancellationToken)
+    internal Task<AiHeadActionResult> QueueAiInspectCustomLoadAsync(uint objectId,float radians,CancellationToken token)=>
+        QueueAiMoveAsync(radians,true,token,objectId);
+    private Task<AiHeadActionResult> QueueAiMoveAsync(float value, bool head, CancellationToken cancellationToken, uint? inspectCustomLoad=null)
     {
         var engine = _robot.Engine;
         var owner = engine.Robot;
@@ -745,8 +747,19 @@ public sealed partial class CozmoMotion
             return Task.FromResult(new AiHeadActionResult(false, null, "Request cancelled before admission"));
         if (owner is null || !AiOwnerReady(engine, owner))
             return Task.FromResult(new AiHeadActionResult(false, null, "Robot is not ready for an action"));
+        // C2 explicit inspection of a known custom grip load. Native
+        // MoveHeadToAngle ctor bounds remain (0x00547F44..0x0054803A); only
+        // the host clear-view policy is omitted for this one head action.
+        if(inspectCustomLoad is uint loadId &&
+            (!head||!engine.Options.C2.CustomPickup||owner.CarryingOwner?.CarriedObjectId!=loadId||
+            _robot.LocalizationWorld.GetLocatedObjectByIdHelper(loadId)?.C2Pickable(owner)!=true||
+            _robot.Sensors.OffTreadsState!=OffTreadsState.OnTreads||_robot.Sensors.CliffDetectedByEvent||
+            _robot.Sensors.CliffDetectedNow||!_robot.Sensors.CliffSensorEnabled||
+            owner.BehaviorManagerOwner?.IsReactionTriggerEnabled(Behavior.ReactionTrigger.CliffDetected)!=true||
+            owner.ActionList.ExternalActionsDisabled||_robot.Sensors.OnChargerContacts||_robot.Sensors.OnChargerPlatform))
+            return Task.FromResult(new AiHeadActionResult(false,null,"Custom load inspection refused: load or safety state changed"));
         C2CarryViewReport? carryView=null;
-        if(head && engine.Options.C2.CarryGuard &&
+        if(head && inspectCustomLoad is null && engine.Options.C2.CarryGuard &&
             (owner.C2CarryGuardActive || owner.CarryingOwner?.IsCarryingObject==true))
         {
             var state=owner.StoredState;

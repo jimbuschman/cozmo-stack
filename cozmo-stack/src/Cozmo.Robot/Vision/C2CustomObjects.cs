@@ -44,7 +44,8 @@ internal sealed record CustomObjectDefinition(ObjectType Type,string Label,strin
         (Kind switch
         {
             "box"=>((Pickable&&Markers.Length==1)||(Markers.Length==6&&Markers.Distinct().Count()==6))&&
-                MarkerWidthMm<=Math.Min(DepthMm,WidthMm)&&MarkerHeightMm<=Math.Min(HeightMm,Math.Min(DepthMm,WidthMm)),
+                (Pickable&&Markers.Length==1?MarkerWidthMm<=GripWidthMm&&MarkerHeightMm<=HeightMm:
+                    MarkerWidthMm<=Math.Min(DepthMm,WidthMm)&&MarkerHeightMm<=Math.Min(HeightMm,Math.Min(DepthMm,WidthMm))),
             "cube"=>Markers.Length==1&&DepthMm==WidthMm&&DepthMm==HeightMm&&MarkerWidthMm<=DepthMm&&MarkerHeightMm<=DepthMm,
             "wall"=>Markers.Length==1&&DepthMm==10&&MarkerWidthMm<=WidthMm&&MarkerHeightMm<=HeightMm,
             _=>false,
