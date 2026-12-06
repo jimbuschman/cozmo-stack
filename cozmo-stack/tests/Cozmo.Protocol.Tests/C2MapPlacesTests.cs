@@ -224,12 +224,23 @@ public sealed class C2MapPlacesTests
             // an exact captured polygon dump: parallel lines across a 20cm path.
             foreach(int x in new[]{85,135,185})
             {
-                Vec2[] polygon=[new(x,-100),new(x,100)];
+                Vec2[] polygon=[new(x,-10),new(x,10)];
                 seamHazards.Add(new(default,MemoryMapContentType.InterestingEdge,null,polygon,polygon,0));
             }
-            f.M.World.Maps.Current!.ReadC2Hazards=()=>seamHazards.ToArray();
+            var map=f.M.World.Maps.Current!;
+            map.ReadC2Hazards=()=>seamHazards.ToArray();
+            // A model of prior continuous floor travel across these local
+            // seam fragments; unlike the old heuristic, parallelism alone
+            // does not admit a crossing.
+            for(int x=-100,i=0;x<=300;x+=5,i++)
+            {
+                var state=f.Rig.MakeState(RobotStatusFlag.AreWheelsMoving,
+                    origin:f.Robot.CurrentOriginId,frame:f.Robot.PoseFrameId,x:x,y:0);
+                state.Timestamp=(uint)(i*30+1);
+                map.ObserveC2EdgeTravel(state,true);
+            }
         }
-        else if(floorRing) f.M.World.Maps.Current!.ReadC2Hazards=()=>SessionEightPlanningTests.FloorRing(170);
+        else if(floorRing) f.M.World.Maps.Current!.ReadC2Hazards=()=>SessionEightPlanningTests.FloorRing(170,crossable:true);
         var mark=f.Rig.Mark();
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var pending=BridgeCommandTests.Invoke(bridge,"go-to-place","""{"name":"Desk"}""",timeout.Token);
@@ -243,7 +254,7 @@ public sealed class C2MapPlacesTests
         f.Rig.Data(new PathFollowingEvent{EventId=path.EventId,EventType=(byte)PathEventType.Started});f.Motors();
         if(session13)
         {
-            Vec2[] fresh=[new(155,-100),new(155,100)];
+            Vec2[] fresh=[new(155,-10),new(155,10)];
             seamHazards.Add(new(default,MemoryMapContentType.InterestingEdge,null,fresh,fresh,0));
             f.Motors();f.Motors();
             Assert.Single(f.Rig.SentSince(mark).OfType<ExecutePath>());

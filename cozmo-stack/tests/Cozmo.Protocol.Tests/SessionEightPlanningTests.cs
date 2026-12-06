@@ -10,49 +10,48 @@ namespace Cozmo.Protocol.Tests;
 public sealed class SessionEightPlanningTests
 {
     [Fact]
-    public void DockAreaExemptionLeavesCliffsHardAndExteriorVisualEdgesSoft()
+    public void UnverifiedVisualEdgesAndCliffsAreHardOnlyVerifiedCrossingsAreSoft()
     {
         using var fixture = new Fixture();
         var world = fixture.M.World;
         var obb = Path.GetFullPath(Path.Combine(PickupPyramidNativeExecutionTests.Resources(), "..", ".."));
         var environment = new LatticeEnvironment(MotionPrimitiveSet.FromObb(obb)!);
         Vec2[] polygon = [new(-20, -20), new(20, -20), new(20, 20), new(-20, 20)];
-        bool Blocked(MemoryMapContentType type, Vec2? dock)
+        bool Blocked(MemoryMapContentType type, bool crossable)
         {
-            var hazard = new MappedHazard(default, type, null, polygon, polygon, 0);
-            world.Maps.Current!.ReadC2Hazards = () =>
-                C2RoomMap.KeepDockAreaHazard(type, polygon, dock) ? [hazard] : [];
+            var hazard = new MappedHazard(default, type, null, polygon, polygon, 0,Crossable:crossable);
+            world.Maps.Current!.ReadC2Hazards = () => [hazard];
             Assert.True(environment.ImportBlockWorldObstaclesWithCarrying(world,
                 () => LatticeCarryingState.FromRaw(null), false));
             return environment.IsInCollision(0, 0, 0);
         }
 
-        Assert.False(Blocked(MemoryMapContentType.InterestingEdge, null));
-        Assert.False(Blocked(MemoryMapContentType.InterestingEdge, new Vec2(0, 0)));
-        Assert.True(Blocked(MemoryMapContentType.Cliff, new Vec2(0, 0)));
-        Assert.False(Blocked(MemoryMapContentType.InterestingEdge, new Vec2(240, 0)));
+        Assert.True(Blocked(MemoryMapContentType.InterestingEdge, false));
+        Assert.False(Blocked(MemoryMapContentType.InterestingEdge, true));
+        Assert.True(Blocked(MemoryMapContentType.Cliff, true));
+        Assert.True(Blocked(MemoryMapContentType.NotInterestingEdge, false));
     }
 
     // Reconstructed from the Session 12 report, not a raw hardware replay.
-    internal static MappedHazard[] FloorRing(double x=0) => Enumerable.Range(0,175).Select(i=>
+    internal static MappedHazard[] FloorRing(double x=0,bool crossable=false) => Enumerable.Range(0,175).Select(i=>
     {
         double a=i*Math.PI*2/175,r=50+i%26;
         Vec2[] polygon=[new(x+r*Math.Cos(a),r*Math.Sin(a)),new(x+r*Math.Cos(a+.08),r*Math.Sin(a+.08))];
-        return new MappedHazard(default,MemoryMapContentType.InterestingEdge,null,polygon,polygon,0);
+        return new MappedHazard(default,MemoryMapContentType.InterestingEdge,null,polygon,polygon,0,Crossable:crossable);
     }).ToArray();
 
     [Fact]
-    public void RingIsSoftDecaysAndDoesNotRelaxCliffs()
+    public void VerifiedRingIsSoftDecaysAndDoesNotRelaxCliffs()
     {
         using var fixture=new Fixture();var world=fixture.M.World;
         var obb=Path.GetFullPath(Path.Combine(PickupPyramidNativeExecutionTests.Resources(),"..",".."));
         var environment=new LatticeEnvironment(MotionPrimitiveSet.FromObb(obb)!);
-        var map=world.Maps.Current!;map.ReadC2Hazards=()=>FloorRing();
+        var map=world.Maps.Current!;map.ReadC2Hazards=()=>FloorRing(crossable:true);
         Assert.True(environment.ImportBlockWorldObstaclesWithCarrying(world,()=>LatticeCarryingState.FromRaw(null),false));
         Assert.False(environment.IsInCollision(0,0,0));
         Assert.Equal(.1f,C2RoomMap.VisualEdgePenalty(0),5);Assert.Equal(.05f,C2RoomMap.VisualEdgePenalty(60000),5);Assert.Equal(0f,C2RoomMap.VisualEdgePenalty(120000));
         Vec2[] cliff=[new(60,-20),new(80,-20),new(80,20),new(60,20)];
-        map.ReadC2Hazards=()=>FloorRing().Append(new MappedHazard(default,MemoryMapContentType.Cliff,null,cliff,cliff,0)).ToArray();
+        map.ReadC2Hazards=()=>FloorRing(crossable:true).Append(new MappedHazard(default,MemoryMapContentType.Cliff,null,cliff,cliff,0)).ToArray();
         Assert.True(environment.ImportBlockWorldObstaclesWithCarrying(world,()=>LatticeCarryingState.FromRaw(null),false));
         Assert.True(environment.IsInCollision(70,0,0));
     }

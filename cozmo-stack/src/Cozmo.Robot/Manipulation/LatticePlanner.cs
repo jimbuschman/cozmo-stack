@@ -1070,7 +1070,7 @@ public sealed class LatticeEnvironment
         var visualEdges=new List<(P2f[] Shape,float Penalty)>();
         var soft = polygons.Select(p => PolygonF.RadialExpand(PolygonF.ConvexPolygon(p), padding)).ToList();
         var liveIds = matches.OfType<ObservableMapData>().Select(item => item.ObjectId).ToHashSet();
-        foreach (var hazard in map.ReadC2Hazards())
+        foreach (var hazard in map.PlanningHazards())
         {
             if (hazard.CurrentPolygon is not { Length: >= 2 } points ||
                 (hazard.ObjectId is { } id && (liveIds.Contains(id) || ignore?.Contains(id) == true))) continue;
@@ -1087,6 +1087,7 @@ public sealed class LatticeEnvironment
             var expanded=PolygonF.RadialExpand(PolygonF.ConvexPolygon(outline),padding);
             if(C2RoomMap.IsVisualEdge(hazard.Type))
             {
+                if(!hazard.Crossable){hard.Add(expanded);continue;}
                 float cost=C2RoomMap.VisualEdgePenalty(hazard.AgeMs);
                 if(cost>0)visualEdges.Add((expanded,cost));
             }
@@ -1097,7 +1098,7 @@ public sealed class LatticeEnvironment
             hard.Add(PolygonF.RadialExpand(PolygonF.ConvexPolygon(zone.Polygon().Select(p=>new P2f((float)p.X,(float)p.Y)).ToArray()),padding));
         if (!BuildObstacleBuckets(soft,tightPadding,carrying,ObstaclePenalty,append:false,hard:hard,visualEdges:visualEdges)) return false;
         if (hard.Count + soft.Count + visualEdges.Count > polygons.Count)
-            map.C2HazardDecision?.Invoke($"planner imported {hard.Count} hard cliff/keep-out, {visualEdges.Count} soft visual edge and {soft.Count-polygons.Count} remembered obstacle footprints");
+            map.C2HazardDecision?.Invoke($"planner imported {hard.Count} hard cliff/keep-out/unverified edge, {visualEdges.Count} verified soft visual edge and {soft.Count-polygons.Count} remembered obstacle footprints");
         return true;
     }
 
