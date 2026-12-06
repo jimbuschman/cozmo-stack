@@ -86,6 +86,24 @@ internal class NativeDriveToObjectRunner:NativeVisionRunner
         var result=Action.PosesFunction(obj,out var poses,ref inPosition);
         if(!ExecutionCurrent())return unchecked((int)EngineActionResult.Cancelled);
         if(result!=ActionResult.Success)return unchecked((int)result);
+        // C2 viewing-stage only: native 0x00550140..0x005501A8 uses
+        // (2*d*sin(tol), d*sin(tol)); 0x005592E8 skips DriveToPose if
+        // that loose pre-action check passes. For a charger at 15 degrees
+        // this admits a robot about 82 mm too near the authored pre-pose.
+        // C2 retains the authored target (0x004E9FE4..0x004EA058) and
+        // drives back to it before the stock TurnTowardsObject child.
+        if(inPosition && C2FreshGeometryAtEnd && C2ChargerGeometry is not null && poses.Count==1)
+        {
+            using var main=M.NativeMainSnapshot(ScopedOwner);
+            using var relative=new Pose3d();
+            if(main is null || !Pose3d.GetWithRespectTo(main.Value,poses[0].WorldPose,relative))return unchecked((int)ActionResult.BadPose);
+            // 10 mm is the native DriveToObject goal tolerance (0x00559318..1C).
+            if(relative.Translation.X>10)
+            {
+                inPosition=false;
+                M.Robot.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: viewing pose too close by {relative.Translation.X:F1} mm; restoring authored pre-dock target"));
+            }
+        }
         if(!inPosition)
         {
             // fidelity: M12-022 — D4 0x005592E8..0x005592FE: DriveToPoseAction(robot, head r2=1, manual r3=[this+0x8C]); +0x8C is Action.UseManualSpeed.
@@ -142,7 +160,16 @@ internal class NativeDriveToObjectRunner:NativeVisionRunner
             if(fresh is null)return 0x04000001; // C2: no blind stale final check
             var snapshot=new ObservableObject(obj.ObjectId,ObjectType.Charger_Basic,ChargerGeometry.Markers)
             { OriginId=owner.CurrentOriginId,PoseState=PoseState.Known,Pose=fresh,LastObservedTimestamp=obj.LastObservedTimestamp };
-            try {checkedResult=Action.PosesFunction(snapshot,out _,ref inPosition);}
+            try
+            {
+                checkedResult=Action.PosesFunction(snapshot,out var poses,ref inPosition);
+                if(inPosition && poses.Count==1)
+                {
+                    using var main=M.NativeMainSnapshot(owner);
+                    using var relative=new Pose3d();
+                    inPosition=Pose3d.GetWithRespectTo(main.Value,poses[0].WorldPose,relative)&&relative.Translation.X<=10;
+                }
+            }
             finally {snapshot.DisposeC2ChargerGeometry();}
         }
         else checkedResult=Action.PosesFunction(geometry,out _,ref inPosition);

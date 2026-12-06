@@ -17,6 +17,11 @@ public sealed partial class CozmoMotion
     internal const double C2DockDriveAngleToleranceRad = Math.PI/12;
     internal const int C2DockStageRetries = 2;
     internal static bool C2DockRetryResult(uint result)=>(result&0xFF000000)==0x04000000;
+    // C2 only: native visual observation failure 0x0300001D or the
+    // explicit stale-view admission gate are eligible for viewing recovery.
+    internal static bool C2DockViewRetry(AiPickupActionResult result)=>
+        result.Admitted?result.EngineResult==(uint)ActionResult.VisualObservationFailed:
+            result.Detail.StartsWith("no fresh current-origin charger sighting",StringComparison.Ordinal);
     internal const uint C2DockFreshnessMs = 2000;
     internal static readonly TimeSpan C2DockObservationTimeout = TimeSpan.FromSeconds(5);
     private static double C2DockAngle => DriveToObjectAction.PreActionAngleToleranceRad;
@@ -87,9 +92,10 @@ public sealed partial class CozmoMotion
             // native turn/lift/backup. All budgets count failures across the
             // command; a mount recovery starts anew from drive-to.
             int driveRetries=0,alignRetries=0,mountRetries=0;
+            RoomPose? recoveryView=null;uint recoveryOrigin=0;
             bool Retry(AiPickupActionResult result,ref int used) =>
-                result.Admitted && !result.OwnerRetired && !cancel.IsCancellationRequested &&
-                result.EngineResult is uint code && C2DockRetryResult(code) &&
+                !result.OwnerRetired && !cancel.IsCancellationRequested &&
+                (result.Admitted && result.EngineResult is uint code && C2DockRetryResult(code) || C2DockViewRetry(result)) &&
                 !result.Detail.Contains("MISSING:",StringComparison.Ordinal) && used++<C2DockStageRetries;
             string Heading(bool mount)
             {
@@ -127,6 +133,7 @@ public sealed partial class CozmoMotion
                         using var pre=ChargerGeometry.PreDockPose(live);
                         stageOrigin=owner.CurrentOriginId;
                         goal=new(pre.Translation.X,pre.Translation.Y,pre.AngleAroundZ);
+                        recoveryView=goal;recoveryOrigin=stageOrigin;
                     }
                     if(mount)trace.MountAgeMs=age;
                     var geometry=new ObservableObject(chargerId,ObjectType.Charger_Basic,ChargerGeometry.Markers)
@@ -155,6 +162,27 @@ public sealed partial class CozmoMotion
                 }
                 return await C2WaitForDockView(owner,manipulation,manager,chargerId,stamp,origin,false,cancel,Current).ConfigureAwait(false);
             }
+            // C2 recovery policy: return to the last authored native pre-dock
+            // target (0x004E9FE4..0x004EA058) via the existing planned pose
+            // action, then require a new current-origin view. No blind reverse.
+            async Task<string?> RestoreView(uint origin)
+            {
+                Task<AiDriveActionResult> recovery;
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(!Current()||owner.CurrentOriginId!=origin||recoveryOrigin!=origin||recoveryView is not {} goal)
+                        return "no current-origin pre-dock recovery target";
+                    if(cancel.IsCancellationRequested)return "cancelled before viewing recovery";
+                    if(C2DockUnsafe(owner,manager) is {} unsafeReason)return unsafeReason;
+                    if(owner.ActionList.ExternalActionsDisabled||_robot.Sensors.OffTreadsState!=OffTreadsState.OnTreads||
+                        _robot.Sensors.OnChargerPlatform||_robot.Sensors.OnChargerContacts)return "unsafe to restore viewing pose";
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: stage=restore-view");
+                    recovery=QueueAiGotoPoseAsync((float)goal.XMm,(float)goal.YMm,(float)goal.HeadingRad,cancel);
+                }
+                var restored=await recovery.ConfigureAwait(false);
+                if(!restored.Admitted||restored.EngineResult!=0||restored.OwnerRetired)return "view recovery ended: "+restored.Detail;
+                return await Reobserve(origin).ConfigureAwait(false);
+            }
             while(true)
             {
                 uint origin;
@@ -172,6 +200,11 @@ public sealed partial class CozmoMotion
                     if(Retry(drive,ref driveRetries))
                     {
                         engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: retry drive-to {driveRetries}/{C2DockStageRetries}");
+                        if(C2DockViewRetry(drive))
+                        {
+                            if(await RestoreView(origin).ConfigureAwait(false) is {} recoveryFailure)return Fail(recoveryFailure,!Current());
+                            continue;
+                        }
                         bool needFresh;
                         using(engine.EnterSynchronousOwner())
                         {
@@ -193,7 +226,7 @@ public sealed partial class CozmoMotion
                     last=align;
                     if(!Retry(align,ref alignRetries))return Fail("turn-to-dock stage ended: "+align.Detail,align.OwnerRetired);
                     engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: retry turn-to-dock {alignRetries}/{C2DockStageRetries}");
-                    denied=await Reobserve(origin).ConfigureAwait(false);
+                    denied=await RestoreView(origin).ConfigureAwait(false);
                     if(denied is not null)return Fail(denied,!Current());
                 }
                 last=await Stage("mount",mount:true).ConfigureAwait(false);
@@ -216,6 +249,11 @@ public sealed partial class CozmoMotion
                 if(last.DockReverseRecoveryStarted&&!last.DockReverseRecoveryCompleted)return Fail("ramp recovery forward failed; no further movement");
                 if(!Retry(last,ref mountRetries))return Fail("mount stage ended: "+last.Detail,last.OwnerRetired);
                 engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: retry mount {mountRetries}/{C2DockStageRetries}; re-drive and re-observe");
+                if(C2DockViewRetry(last))
+                {
+                    if(await RestoreView(origin).ConfigureAwait(false) is {} recoveryFailure)return Fail(recoveryFailure,!Current());
+                    continue;
+                }
                 // Forward recovery moves away from the charger. Re-acquire
                 // its marker by turning in place on the native current-origin
                 // located object before the fresh-sighting gate; never drive

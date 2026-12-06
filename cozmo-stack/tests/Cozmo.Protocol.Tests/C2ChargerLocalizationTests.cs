@@ -77,7 +77,7 @@ public sealed class C2ChargerLocalizationTests
         var report=Assert.IsType<ChargerLocalizationReport>(s.Owner.LastC2ChargerLocalization);
         Assert.Equal(s.T,report.TimestampMs);Assert.Equal(-6,report.CorrectionDegrees,3);
         Assert.Equal(Math.Sqrt(expectedX*expectedX+expectedY*expectedY),report.CorrectionMm,3);
-        Assert.Contains(s.F.Rig.Log,l=>l.Contains("C2:charger-localize:")&&l.Contains("correctionDeg=-6.00"));
+        Assert.Contains(s.F.Rig.Log,l=>l.Contains("C2:charger-localize:")&&l.Contains("correctionDeg=-6.00")&&l.Contains("sightingDistanceMm=")&&l.Contains("headDeg="));
         Assert.False(s.Process()); // stationary; no repeated native frame
         s.F.Rig.Tick();
         var msg=Assert.Single(s.F.Rig.SentSince(mark).OfType<AbsoluteLocalizationUpdate>());

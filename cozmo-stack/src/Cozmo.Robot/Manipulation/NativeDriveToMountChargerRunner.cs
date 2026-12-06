@@ -286,7 +286,9 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         private Vec3 _start;
         private double _heading;
         private uint _stamp,_origin;
-        private bool _initialized;
+        private bool _initialized,_pitchLogged;
+        private float? _minimumPitch;
+        private uint? _pitchCrossedAt;
         internal bool StallAtLip { get; private set; }
         internal bool ReverseStarted=>_initialized;
         public override int Init()
@@ -308,9 +310,27 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             if(allowed!=0)return unchecked((int)allowed);
             int result=base.Init();_initialized=result==0;return result;
         }
+        // Diagnostics sample the very same live pitch read used by native
+        // BackupOntoChargerAction::CheckIfDone 0x0054E7C2..0x0054E7DE.
+        // No cutoff, sample cadence or native result is changed.
+        private void SamplePitch()
+        {
+            if(mount.C2Geometry is null||seat||!_initialized||m.Robot.Sensors.PitchRad is not {} pitch)return;
+            _minimumPitch=_minimumPitch is {} old?Math.Min(old,pitch):pitch;
+            if(pitch<MountChargerAction.MaxBackupPitchRad&&_pitchCrossedAt is null)_pitchCrossedAt=owner.StoredState?.Timestamp;
+        }
+        private void LogPitch()
+        {
+            if(_pitchLogged||mount.C2Geometry is null||seat||!_initialized)return;
+            _pitchLogged=true;
+            owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: reverse pitch minDeg={_minimumPitch*180/Math.PI:F2} crossedMinus15At={_pitchCrossedAt?.ToString()??"none"} reverseStart={_stamp}"));
+        }
+        public override void WatcherEnding(){SamplePitch();LogPitch();base.WatcherEnding();}
         public override uint CheckIfDone()
         {
+            SamplePitch();
             uint result=mount.BackupCheckIfDone(base.CheckIfDone,_nativeOwner);
+            if(result!=EngineActionResult.Running)LogPitch();
             if(mount.C2Geometry is null || seat || !_initialized || result==0 || owner.CurrentOriginId!=_origin ||
                 owner.StoredState is not { } state || m.Robot.Sensors.UnexpectedMovement.Last is not { } movement) return result;
             // The report is the engine's actual MovementComponent unexpected

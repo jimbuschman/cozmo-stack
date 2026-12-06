@@ -120,7 +120,7 @@ public sealed partial class BlockWorld
         double distance=Math.Sqrt(delta.X*delta.X+delta.Y*delta.Y+delta.Z*delta.Z);
         double degrees=Math.IEEERemainder(after.Rotation.AngleAroundZ-before.Rotation.AngleAroundZ,Math.Tau)*180/Math.PI;
         owner.RecordC2ChargerLocalization(new(existing.ObjectId,owner.CurrentOriginId,stamp,distance,degrees));
-        owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-localize: id={existing.ObjectId} origin={owner.CurrentOriginId} t={stamp} correctionMm={distance:F2} correctionDeg={degrees:F2}"));
+        owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-localize: id={existing.ObjectId} origin={owner.CurrentOriginId} t={stamp} correctionMm={distance:F2} correctionDeg={degrees:F2} sightingDistanceMm={observed.FromDistance:F2} headDeg={hist.State.HeadAngle*180/Math.PI:F2}"));
         // Same native AddVisionOnlyStateToHistory / MarkVisionPoseUpdated tail
         // (0x00515774, 0x00515A88), next Robot::Update 0x00513CC6 sends
         // AbsoluteLocalizationUpdate 0x45 via 0x00514710 -> 0x00512734.

@@ -590,6 +590,38 @@ public sealed class ChargerMountCliffReplayTests
         Assert.False(CozmoMotion.C2DockRetryResult((uint)ActionResult.BadPose));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DecemberSixCloseViewingPoseKeepsNativeSkipButC2RequiresPredock(bool c2)
+    {
+        using var f=new Fixture();
+        Setup(f,true);
+        f.X=-2.3754134f;f.Y=20.5053f;f.Yaw=.01767349f;f.Motors();
+        var owner=f.Robot;var charger=f.M.World.GetLocatedObjectById(4)!;
+        using var pose=new Pose3d(Rotation3d.FromAngleAxis(-.014637398f,new Vec3(0,0,1)),new Vec3(79.23058,8.38585,0),parent:owner.GetNativeOrigin(owner.CurrentOriginId));
+        charger.Pose=pose;charger.LastObservedTimestamp=owner.StoredState!.Timestamp;
+        var runner=new NativeDriveToObjectRunner(f.M,owner,4,PreActionType.Docking);
+        runner.Action.PreActionAngleTolerance=CozmoMotion.C2DockDriveAngleToleranceRad;
+        runner.C2FreshGeometryAtEnd=c2;
+        if(c2)runner.C2ChargerGeometry=charger;
+        try
+        {
+            Assert.Equal(c2?0x04000001u:0u,runner.CheckIfDone());
+            runner.BeforeInitialUpdateForTest=children=>
+                Assert.Equal(c2,children.Any(child=>child is DriveToPoseAction));
+            runner.Init();
+        }
+        finally {runner.WatcherEnding();}
+    }
+    [Fact]
+    public void C2ViewingRecoveryOnlyAcceptsVisualFailureOrExplicitStaleView()
+    {
+        Assert.True(CozmoMotion.C2DockViewRetry(new(true,(uint)ActionResult.VisualObservationFailed,"visual")));
+        Assert.True(CozmoMotion.C2DockViewRetry(new(false,null,"no fresh current-origin charger sighting for mount")));
+        Assert.False(CozmoMotion.C2DockViewRetry(new(false,null,"cliff detected; docking refused")));
+        Assert.False(CozmoMotion.C2DockViewRetry(new(true,(uint)ActionResult.BadPose,"bad pose")));
+    }
     [Fact]
     public async Task C2TwentyDegreeArrivalRetriesDriveTo()
     {
@@ -996,6 +1028,7 @@ public sealed class ChargerMountCliffReplayTests
                 {
                     Assert.True(root.Mount.C2ReverseRecoveryCompleted);
                     Assert.Contains(f.Rig.Log,l=>l.Contains("nativeReverseResult=0400000A"));
+                    Assert.Contains(f.Rig.Log,l=>l.Contains("reverse pitch minDeg=-15.92")&&l.Contains("crossedMinus15At=")&&!l.Contains("crossedMinus15At=none"));
                     for(int i=0;i<100&&!f.Rig.Log.Any(l=>l.Contains("stage=ramp-recovery-turn, result=00000000"));i++)
                     {f.Motors();await Task.Delay(5);}
                     Assert.Contains(f.Rig.Log,l=>l.Contains("stage=ramp-recovery-turn, result=00000000"));
