@@ -109,6 +109,28 @@ public sealed partial class EngineRobot
         }
         if (_visionPoseVersion == version && !Lifetime.Destroying && ReferenceEquals(Engine.Robot, this)) VisionPoseUpdated = 0;
     }
+    // C2 only: native 0x00513CBE..0x00513CCC clears the pending-send flag
+    // immediately after sending; F0 frame/origin equality is the separate wire ack.
+    // 0x00514710 selects the newest vision timestamp, so an older correction
+    // could otherwise update the host frame without ever sending that frame.
+    internal bool C2CanWritePose(uint timestamp)
+    {
+        if(C2HeadingTurnActive || VisionPoseUpdated!=0 || StoredState is not {} state ||
+            state.PoseFrameId!=PoseFrameId || state.PoseOriginId!=CurrentOriginId || !OriginAccepted(state))return false;
+        using var latest=new HistRobotState();
+        return !PoseHistory.CopyLatestVisionOnly(latest,out uint last) || timestamp>last;
+    }
+    // C2 host policy: commit history before the native frame/flag and pose writes.
+    // The original 0x0051513C increments first even on insertion failure; that
+    // ordering is left intact for every stock caller.
+    internal uint C2AddVisionOnlyState(uint timestamp,Pose3d pose,float head,float lift)
+    {
+        if(!C2CanWritePose(timestamp))return 1;
+        uint next=unchecked(PoseFrameId+1);
+        uint result=PoseHistory.AddVisionOnlyState(timestamp,pose,next,head,lift);
+        if(result==0){PoseFrameId=next;MarkVisionPoseUpdated();}
+        return result;
+    }
     internal bool HasExternalInterface=true;
     internal bool TryGetNativeOriginOwner(uint id,out Pose3d? origin)
     {

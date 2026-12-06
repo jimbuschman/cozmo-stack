@@ -135,6 +135,27 @@ public sealed class C2ChargerLocalizationTests
     }
 
     [Fact]
+    public void OlderChargerObservationCannotSupersedeAnAcknowledgedNewerHeadingFrame()
+    {
+        using var s=new Scene(new(){ChargerLocalize=true,HeadingScale=true});
+        uint initial=s.Owner.PoseFrameId;
+        s.F.Motors();s.F.Rig.Tick();
+        uint newer=s.Owner.StoredState!.Timestamp;
+        Assert.True(newer>s.T);
+        using var pose=new Pose3d(s.Owner.MainPose);
+        Assert.Equal(0u,s.Owner.C2AddVisionOnlyState(newer,pose,0,0));
+        Assert.Equal(initial+1,s.Owner.PoseFrameId);
+        Assert.False(s.Process()); // pending flag
+        s.Owner.SendPendingVisionLocalization();
+        Assert.False(s.Process()); // unacknowledged frame
+        s.F.Motors();s.F.Rig.Tick();
+        Assert.Equal(initial+1,s.Owner.StoredState!.PoseFrameId);
+        Assert.False(s.Process()); // older vision timestamp, even after ack
+        Assert.Equal(initial+1,s.Owner.PoseFrameId);
+        Assert.Null(s.Owner.LastC2ChargerLocalization);
+    }
+
+    [Fact]
     public void NativeRenderedSightingsUseTheSameOriginExtension()
     {
         using var f=new Fixture(sourceNvEmpty:true,engineOptions:new CozmoEngineOptions {

@@ -337,6 +337,13 @@ internal interface INativePanTiltServices
     void RemoveEyeShift(byte tag, int duration);
 }
 
+// Optional host C2 extension. Native/offline adapters retain the stock path.
+internal interface IC2ScaledTurnService
+{
+    bool TryBeginScaledTurn(out double factor);
+    void EndScaledTurn();
+}
+
 public interface IPanTiltRobot
 {
     /// <summary>[robot+0x355] == 0 (OnTreads), what <c>IsOffTreadsStateValid</c> 0x00545EC4 tests.</summary>
@@ -385,6 +392,8 @@ public sealed class TurnInPlaceAction : IDisposable
     internal static ushort WaitingAckCounter = 10, AngleNotReachedCounter = 10;
     public uint Tag { get; private set; }
     private bool _disposed;
+    private bool _c2TurnInitialized;
+    private double _c2TurnFactor=1;
     private readonly bool _ownsTag;
     private T Gated<T>(Func<T> body) { T result=default!; LogCallbackDeferral.RunGated(_stateGate,()=>result=body()); return result; }
     private void Gated(Action body) => LogCallbackDeferral.RunGated(_stateGate,body);
@@ -415,6 +424,7 @@ public sealed class TurnInPlaceAction : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        if(_c2TurnInitialized && _robot is IC2ScaledTurnService scale)scale.EndScaledTurn();
         // M13-022: D1 0x00545B9A..0x00545BC0. Both guards precede the call; zero the tag after removal.
         if (Byte0xD8 && Byte0xD9 != 0)
         {
@@ -529,6 +539,19 @@ public sealed class TurnInPlaceAction : IDisposable
     private uint InitUnderGate()
     {
         if (!IsOffTreadsStateValidUnderGate()) return PanTiltResult.InvalidOffTreadsState;                                    // (1)
+        // C2 only: wait for any preceding absolute-localization frame to be
+        // acknowledged before starting a new firmware turn. Native Init
+        // 0x00545FA0 subsequently computes the endpoint and half-turn count.
+        if(!_c2TurnInitialized && _robot is IC2ScaledTurnService scale)
+        {
+            if(!scale.TryBeginScaledTurn(out _c2TurnFactor))return PanTiltResult.Running;
+            _c2TurnInitialized=true;
+            if(!IsAbsolute && _c2TurnFactor!=1)
+            {
+                if(MathF.Abs(Angle0x88)>MaxRevolutions*TwoPi)return PanTiltResult.Abort;
+                Angle0x88=(float)(Angle0x88/_c2TurnFactor);
+            }
+        }
         Origin0xD0 = _robot.OriginId; OriginChanges0xD4 = 0;                                                         // (2)
         Angle0x8C = _robot.PoseAngleAroundZ;                                                                         // (3)
         float s16 = 0;                                                                                               // (4)
@@ -538,11 +561,14 @@ public sealed class TurnInPlaceAction : IDisposable
         {
             Angle0x9C = Radians.Rescale(Angle0x88 + s16);
             Float0xA4 = Radians.Rescale(Angle0x9C - Angle0x8C);
+            if(_c2TurnFactor!=1)
+            {Float0xA4=(float)(Float0xA4/_c2TurnFactor);Angle0x9C=Radians.Rescale(Angle0x8C+Float0xA4);}
         }
         else
         {
             if (MathF.Abs(Angle0x88) > MaxRevolutions * TwoPi) { Log?.Invoke("TurnInPlaceAction.Init.AngleTooLarge"); return PanTiltResult.Abort; }   // 0x03000000
             Angle0x88 -= Float0xA8;
+            if(_c2TurnFactor!=1)s16=(float)(s16/_c2TurnFactor);
             Angle0x9C = NormalizePositionTolerance
                 ? Radians.Rescale(Radians.Rescale(Angle0x8C + Angle0x88) + s16)
                 : Radians.Rescale(Angle0x8C + Angle0x88 + s16);
