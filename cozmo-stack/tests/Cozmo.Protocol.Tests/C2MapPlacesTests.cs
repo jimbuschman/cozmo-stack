@@ -239,6 +239,11 @@ public sealed class C2MapPlacesTests
                 state.Timestamp=(uint)(i*30+1);
                 map.ObserveC2EdgeTravel(state,true);
             }
+            Assert.All(map.PlanningHazards(),h=>Assert.True(h.Crossable));
+            // Native PlannerRunMode 0x005008E4 -> SetIsSynchronous 0x004FFF34:
+            // test geometry and native path lifecycle without racing the FIFO
+            // worker against the fixture's accelerated four-second engine clock.
+            f.M.GetNativePlanners().Lattice!.F5=true;
         }
         else if(floorRing) f.M.World.Maps.Current!.ReadC2Hazards=()=>SessionEightPlanningTests.FloorRing(170,crossable:true);
         var mark=f.Rig.Mark();
@@ -247,6 +252,12 @@ public sealed class C2MapPlacesTests
         for(int tick=0;tick<150&&!pending.IsCompleted&&!f.Rig.SentSince(mark).OfType<ExecutePath>().Any();tick++)
         {
             f.Motors();await Task.Delay(10);
+        }
+        if(!f.Rig.SentSince(mark).OfType<ExecutePath>().Any())
+        {
+            string hazards=string.Join(";",f.M.World.Maps.Current!.PlanningHazards().Select(h=>$"{h.Type}:{h.Crossable}:{h.CurrentPolygon?[0]}"));
+            string diagnosticResult=pending.IsCompletedSuccessfully?pending.Result.GetRawText():"pending";
+            Assert.Fail($"No path: frame={f.Robot.PoseFrameId}, hazards={hazards}, result={diagnosticResult}\n"+string.Join("\n",f.Rig.Log.Where(l=>l.Contains("Planner")||l.Contains("C2:map-obstacle-memory")).TakeLast(80)));
         }
         var path=Assert.Single(f.Rig.SentSince(mark).OfType<ExecutePath>());
         // Replay each sent wire segment, including the firmware's current
