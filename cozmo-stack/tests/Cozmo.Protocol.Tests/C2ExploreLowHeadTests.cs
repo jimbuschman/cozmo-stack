@@ -135,8 +135,80 @@ public sealed class C2ExploreLowHeadTests
         Assert.True(CozmoBridge.ExploreLegReached(0x04000002,50));
         Assert.False(CozmoBridge.ExploreLegReached(0x04000002,50.01));
         Assert.False(CozmoBridge.ExploreLegReached(0x03000018,0));
+        var avoided=CozmoBridge.ChooseExploreLeg(map,new(0,0),0,[],blockedDirections:[new(new(0,0),0)]);
+        Assert.NotNull(avoided);Assert.InRange(Math.Abs(avoided.Value.HeadingRad),Math.PI/4,Math.PI);
     }
 
+    [Fact]
+    public async Task FailedAdmittedLegWaitsThroughReactionAndOnlyCountsDrivenFailures()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:new CozmoEngineOptions
+        {ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",C2=CozmoC2Settings.McpDefaults});
+        f.Rig.Robot.SetEnableFreeplayActivity(false);
+        f.M.Vision.SetNativeOuterCalibration(f.M.Vision.Calibration!);
+        var clock=new ExploreClock();using var bridge=new CozmoBridge(f.Rig.Robot,timeProvider:clock);
+        var pending=BridgeCommandTests.Invoke(bridge,"explore","""{"maxSeconds":60}""");
+        var owner=f.Robot;var manager=owner.BehaviorManagerOwner!;
+        DriveToPoseAction? first=null,second=null;uint image=2900;
+        try
+        {
+            for(int i=0;i<400&&first is null&&!pending.IsCompleted;i++)
+            {
+                f.Motors();f.Image(image++);
+                if(owner.ActionList.GetCurrentAction() is DriveToPoseAction drive&&drive.Goal is not null)first=drive;
+                clock.Advance(100);await Task.Delay(5);
+            }
+            Assert.NotNull(first);
+            var firstGoal=first!.Goal!.Translation;
+            // Replay the native 0x88 transition then its gate write, followed by
+            // the admitted leg's terminal failure during the reaction.
+            using(f.Rig.Engine.EnterSynchronousOwner())
+            {
+                f.Rig.Engine.BroadcastReactionTransition(null,ReactionTrigger.UnexpectedMovement);
+                manager.UpdateRobotPropertiesForReaction!(true);
+                first!.State=0x03000018;owner.ActionList.Update();
+            }
+            for(int i=0;i<20&&!f.Rig.Log.Any(l=>l.Contains("waiting for native reaction"));i++)
+            {f.Motors();f.Image(image++);clock.Advance(20);await Task.Delay(5);}
+            Assert.Contains(f.Rig.Log,l=>l.Contains("waiting for native reaction"));
+            // These are the real native admission refusals during the active
+            // lock that used to consume the second and third exploration legs.
+            for(int i=0;i<2;i++)
+            {
+                var refused=await f.Rig.Robot.Motion.QueueAiGotoPoseAsync(600,0,0);
+                Assert.True(CozmoBridge.ExploreReactionRefusal(refused));
+                Assert.False(pending.IsCompleted);
+            }
+            Assert.DoesNotContain(f.Rig.Log,l=>l.Contains("driving leg 2"));
+            using(f.Rig.Engine.EnterSynchronousOwner())
+            {
+                f.Rig.Engine.BroadcastReactionTransition(ReactionTrigger.UnexpectedMovement,null);
+                manager.UpdateRobotPropertiesForReaction!(false);
+            }
+            for(int i=0;i<100&&second is null&&!pending.IsCompleted;i++)
+            {
+                f.Motors();f.Image(image++);
+                if(owner.ActionList.GetCurrentAction() is DriveToPoseAction drive&&drive.Goal is not null&&!ReferenceEquals(first,drive))second=drive;
+                clock.Advance(100);await Task.Delay(5);
+            }
+            Assert.NotNull(second);
+            Assert.NotEqual(firstGoal,second!.Goal!.Translation);
+            f.X=(float)second.Goal.Translation.X;f.Y=(float)second.Goal.Translation.Y;f.Yaw=(float)second.Goal.AngleAroundZ;
+            f.Motors();
+            second.State=0;owner.ActionList.Update();
+            for(int i=0;i<30&&!f.Rig.Log.Any(l=>l.Contains("external actions enabled; resuming exploration"));i++)
+            {f.Motors();f.Image(image++);await Task.Delay(5);}
+            Assert.Contains(f.Rig.Log,l=>l.Contains("external actions enabled; resuming exploration"));
+            clock.Advance(60_000);
+            for(int i=0;i<30&&!pending.IsCompleted;i++){f.Motors();await Task.Delay(5);}
+            var report=(await pending.WaitAsync(TimeSpan.FromSeconds(4))).GetProperty("report");
+            Assert.Equal(1,report.GetProperty("failedLegs").GetInt32());
+            Assert.True(report.GetProperty("legsDriven").GetInt32()>=1);
+            Assert.Equal(1,report.GetProperty("reactionWaits").GetInt32());
+            Assert.Equal("time limit reached",report.GetProperty("reason").GetString());
+        }
+        finally{manager.UpdateRobotPropertiesForReaction!(false);owner.ActionList.Clear();}
+    }
     [Fact]
     public async Task ThreeConsecutiveFailuresStopAndSkipEachFrontier()
     {
