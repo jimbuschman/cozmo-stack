@@ -77,7 +77,7 @@ public sealed class C2ChargerLocalizationTests
         var report=Assert.IsType<ChargerLocalizationReport>(s.Owner.LastC2ChargerLocalization);
         Assert.Equal(s.T,report.TimestampMs);Assert.Equal(-6,report.CorrectionDegrees,3);
         Assert.Equal(Math.Sqrt(expectedX*expectedX+expectedY*expectedY),report.CorrectionMm,3);
-        Assert.Contains(s.F.Rig.Log,l=>l.Contains("C2:charger-localize:")&&l.Contains("correctionDeg=-6.00"));
+        Assert.Contains(s.F.Rig.Log,l=>l.Contains("C2:charger-localize:")&&l.Contains("correctionDeg=-6.00")&&l.Contains("sightingDistanceMm=")&&l.Contains("headDeg="));
         Assert.False(s.Process()); // stationary; no repeated native frame
         s.F.Rig.Tick();
         var msg=Assert.Single(s.F.Rig.SentSince(mark).OfType<AbsoluteLocalizationUpdate>());
@@ -132,6 +132,27 @@ public sealed class C2ChargerLocalizationTests
         Assert.Null(s.Owner.LastC2ChargerLocalization);
         Assert.False(s.World.CanBeUsedForLocalization(s.Anchor));
         s.F.Rig.Tick();Assert.Empty(s.F.Rig.SentSince(mark).OfType<AbsoluteLocalizationUpdate>());
+    }
+
+    [Fact]
+    public void OlderChargerObservationCannotSupersedeAnAcknowledgedNewerHeadingFrame()
+    {
+        using var s=new Scene(new(){ChargerLocalize=true,HeadingScale=true});
+        uint initial=s.Owner.PoseFrameId;
+        s.F.Motors();s.F.Rig.Tick();
+        uint newer=s.Owner.StoredState!.Timestamp;
+        Assert.True(newer>s.T);
+        using var pose=new Pose3d(s.Owner.MainPose);
+        Assert.Equal(0u,s.Owner.C2AddVisionOnlyState(newer,pose,0,0));
+        Assert.Equal(initial+1,s.Owner.PoseFrameId);
+        Assert.False(s.Process()); // pending flag
+        s.Owner.SendPendingVisionLocalization();
+        Assert.False(s.Process()); // unacknowledged frame
+        s.F.Motors();s.F.Rig.Tick();
+        Assert.Equal(initial+1,s.Owner.StoredState!.PoseFrameId);
+        Assert.False(s.Process()); // older vision timestamp, even after ack
+        Assert.Equal(initial+1,s.Owner.PoseFrameId);
+        Assert.Null(s.Owner.LastC2ChargerLocalization);
     }
 
     [Fact]

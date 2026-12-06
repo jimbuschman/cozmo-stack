@@ -62,7 +62,7 @@ internal sealed partial class PathComponent
         var current=_scopedCurrent;var send=_scopedSend;
         bool IsCurrent()=>current?.Invoke()??true;
         if(!IsCurrent()||!C2HazardsChangedAlong(owner,path,first))return false;
-        if(!AdmitC2Replan("changed non-visual hazard along remaining path"))
+        if(!AdmitC2Replan("changed hard/unverified hazard along remaining path"))
         {
             if(IsCurrent())Abort(send??SendNative,current);
             if(IsCurrent())SetStatus(6,current);
@@ -172,6 +172,17 @@ internal sealed partial class PathComponent
                 goal.Node!.Transform=new(goal.Quaternion,new Vision.Vec3(x,y,0));
                 if(!Vision.PoseTreeNode.HasSameRoot(goal.Node,currentOrigin.Node)){SetStatus(0);return 1;}
             }
+            // C2 host gate before the native 0x0064ACC4 planner selection:
+            // do not route around the unverified end of a local visual edge
+            // merely to reach a commanded goal on its other side.
+            if(_robot.Engine.Options.C2.ObstacleMemory && goals.Count==1 &&
+                _robot.LocalizationWorld.Maps.Current is {ReadC2Hazards:not null} c2Map &&
+                c2Map.C2UnverifiedEdgeBlocksRay(new(owner.MainPose.Translation.X,owner.MainPose.Translation.Y),
+                    new(originalGoals[0].Translation.X,originalGoals[0].Translation.Y)))
+            {
+                _robot.Engine.EmitStackLog(CozmoC2Settings.ObstacleMemoryName+": goal beyond unverified visual edge; refusing path");
+                SetStatus(0,scopedGuard);return 1;
+            }
             var planners=m.GetNativePlanners();planners.ConfigureNative(start,goals,NativeMotionProfile);SetNativePlanners(planners);
             if(scopedGuard is not null&&!scopedGuard())return 1;
             ObjectsChangedInput=()=>m.World.DidObjectsChange;
@@ -259,6 +270,19 @@ internal sealed partial class PathComponent
     internal int ExecutePath(IReadOnlyList<PathSegment> path,bool manual,Action<ushort>? reserve=null,Func<bool>? current=null,Func<RobotMessage,bool>? send=null)
     {
         if((byte)path.Count==0){Warning("PathComponent.ExecutePath.EmptyPath","");Field47=false;ErasePath();SetStatus(4);return 0;} // Native Path+4 is u8.
+        // 0x0064A348..0x0064A426 clears/doles/sends a completed native
+        // path. C2 rejects a swept corridor crossing an unverified visual
+        // edge here as well (short and lattice planners). Custom/native reaction
+        // paths keep their stock lifecycle and cliff-stop handling.
+        if(_robot.Engine.Options.C2.ObstacleMemory && _nativePlanners?.Current is not null &&
+            _robot.LocalizationWorld.Maps.Current is {ReadC2Hazards:not null} map &&
+            Vision.C2PlanningFootprint.Capture(map).Any(h=>h.VisualEdge&&h.Hard&&path.Any(h.Along)))
+        {
+            _robot.Engine.EmitStackLog(CozmoC2Settings.ObstacleMemoryName+": refusing execution across unverified visual edge");
+            if(IsActive)ClearPath(send??SendNative,current);
+            if(current is null||current())SetStatus(6,current);
+            return 1;
+        }
         int r=ClearPath(send??SendNative,current);
         if(current is not null&&!current())return 1;
         if(r!=0){ErasePath();return r;} // 0x0064A368..0x0064A36E branches to DrawPath even on failed clear.

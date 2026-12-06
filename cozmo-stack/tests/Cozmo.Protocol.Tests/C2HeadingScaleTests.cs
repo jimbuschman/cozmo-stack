@@ -95,6 +95,47 @@ public sealed class C2HeadingScaleTests
     }
 
     [Fact]
+    public void DecemberSixFrame26AcknowledgedAndStaleFrame27WriteRejected()
+    {
+        string? bundle=Environment.GetEnvironmentVariable("COZMO_DEC6_HEADING_BUNDLE");
+        if(string.IsNullOrEmpty(bundle))return;
+        var samples=RecordedRobotInput.ReadInbound(bundle,t=>t>=150000,158000,[0xF0],discardRetries:true)
+            .Select(row=>(RobotState)row.Message).Where(s=>s.Timestamp>=148000&&s.Timestamp<=154875).ToArray();
+        Assert.Equal(189,samples.Length);
+        Assert.Equal(new uint[]{25,26},samples.Select(s=>s.PoseFrameId).Distinct());
+        using var files=new TempFiles();using var f=files.Create(true,true);f.Motors();f.Rig.Tick();
+        var owner=f.Robot;uint origin=owner.CurrentOriginId,startFrame=owner.PoseFrameId;
+        uint start=owner.StoredState!.Timestamp+30,first=samples[0].Timestamp;
+        uint Translate(uint stamp)=>start+stamp-first;
+        bool wrote=false,rejected=false;int mark=f.Rig.Mark();
+        foreach(var recorded in samples)
+        {
+            var state=Clone(recorded);state.Timestamp=Translate(recorded.Timestamp);
+            state.PoseOriginId=origin;state.PoseFrameId=startFrame+recorded.PoseFrameId-25;
+            f.Rig.Data(state);f.Rig.Tick(30);
+            if(recorded.Timestamp==151095)
+            {
+                using var pose=new Pose3d(owner.MainPose);
+                Assert.Equal(0u,owner.C2AddVisionOnlyState(state.Timestamp,pose,state.HeadAngle,state.LiftAngle));
+                owner.SendPendingVisionLocalization();wrote=true;
+                Assert.False(owner.C2CanWritePose(Translate(151035)));
+            }
+            if(recorded.PoseFrameId==26&&!rejected)
+            {
+                using var pose=new Pose3d(owner.MainPose);
+                Assert.True(owner.C2CanWritePose(state.Timestamp)); // the wire ack was observed
+                Assert.NotEqual(0u,owner.C2AddVisionOnlyState(Translate(151035),pose,state.HeadAngle,state.LiftAngle));
+                rejected=true;
+            }
+            Assert.Equal(origin,owner.CurrentOriginId);
+        }
+        Assert.True(wrote&&rejected);
+        Assert.Equal(startFrame+1,owner.PoseFrameId);
+        Assert.Single(f.Rig.SentSince(mark).OfType<AbsoluteLocalizationUpdate>());
+        Assert.DoesNotContain(f.Rig.Log,l=>l.Contains("MismatchedFrameIDs"));
+    }
+
+    [Fact]
     public void SavedFactorIsPerSerialAndReopensWithoutMutatingBaseline()
     {
         using var files=new TempFiles();
@@ -214,39 +255,78 @@ public sealed class C2HeadingScaleTests
         Assert.True(File.Exists(files.ScaleFile()));Assert.False(f.Robot.C2HeadingCalibrating);
     }
 
-    [Fact]
-    public async Task ScaledNativeTurnCountsCorrectedYawWithoutTreatingEachBatchAsRelocalization()
+    [Theory]
+    [InlineData(90,.5f,false)]
+    [InlineData(90,.5f,true)]
+    [InlineData(360,.5f,false)]
+    [InlineData(-360,.5f,false)]
+    [InlineData(360,1.5f,false)]
+    [InlineData(-360,1.5f,false)]
+    public async Task ScaledNativeTurnUsesRawEndpointAndDefersPoseWriteUntilCompletion(int degrees,float speed,bool absolute)
     {
-        using var files=new TempFiles();files.Seed(1.03);
-        using var f=files.Create(true);f.Motors();f.Rig.Tick();
-        var owner=f.Robot;uint initial=owner.PoseFrameId,wireFrame=initial;
-        int mark=f.Rig.Mark();double shift=0,raw=0;
-        var pending=f.Rig.Robot.Motion.QueueAiTurnInPlaceAsync(MathF.PI/2,.5f,2);
+        const double factor=1.028091;
+        using var files=new TempFiles();files.Seed(factor);
+        using var f=files.Create(true,true);f.Motors();f.Rig.Tick();
+        var owner=f.Robot;uint initial=owner.PoseFrameId;
+        double requested=degrees*Math.PI/180,rawTarget=requested/factor;
+        int mark=f.Rig.Mark();
+        var pending=f.Rig.Robot.Motion.QueueAiTurnInPlaceAsync((float)requested,speed,2,absolute:absolute);
         f.Rig.Tick();
         var turn=Assert.Single(f.Rig.SentSince(mark).OfType<SetBodyAngle>());
+        Assert.Equal(Wrap(rawTarget),turn.AngleRad,4);
+        Assert.Equal((ushort)(absolute?0:Math.Floor(Math.Abs(rawTarget)/Math.PI)),turn.NumHalfRevolutions);
+        Assert.True(owner.C2HeadingTurnActive);
         f.Rig.Data(new MotorActionAck{ActionId=turn.ActionId});f.Rig.Tick();
         mark=f.Rig.Mark();
-        // Native firmware model applies each 0x45 absolute yaw and then
-        // reports raw incremental odometry in that new frame.
-        for(int i=0;i<60&&!pending.IsCompleted;i++)
+        // This is a raw-odometry input model, not a firmware control-loop oracle.
+        // Ensure no 0x45 can alter the active 0x39 endpoint; the same native
+        // completion checks operate in the uncorrected frame until the stop.
+        for(int i=1;i<=60;i++)
         {
-            raw+=(Math.PI/2/1.03)/60;
             var state=f.Rig.MakeState(RobotStatusFlag.IsBodyAccMode|RobotStatusFlag.IsMoving|RobotStatusFlag.AreWheelsMoving|
-                RobotStatusFlag.HeadInPos|RobotStatusFlag.LiftInPos,origin:owner.CurrentOriginId,frame:wireFrame,head:f.Head);
-            state.Pose.Angle=(float)Wrap(raw+shift);state.LwheelSpeedMmps=-12;state.RwheelSpeedMmps=12;state.Gyro.Z=.5f;
+                RobotStatusFlag.HeadInPos|RobotStatusFlag.LiftInPos,origin:owner.CurrentOriginId,frame:initial,head:f.Head);
+            state.Pose.Angle=(float)Wrap(rawTarget*i/60);state.LwheelSpeedMmps=-12;state.RwheelSpeedMmps=12;state.Gyro.Z=speed;
             f.Rig.Data(state);f.Rig.Tick(30);
-            foreach(var msg in f.Rig.SentSince(mark).OfType<AbsoluteLocalizationUpdate>())
-            {shift=Wrap(msg.PoseAngleRad-raw);wireFrame=msg.PoseFrameId;}
-            mark=f.Rig.Mark();
+            Assert.False(pending.IsCompleted);
         }
+        Assert.Empty(f.Rig.SentSince(mark).OfType<AbsoluteLocalizationUpdate>());
         var stopped=f.Rig.MakeState(RobotStatusFlag.IsBodyAccMode|RobotStatusFlag.HeadInPos|RobotStatusFlag.LiftInPos,
-            origin:owner.CurrentOriginId,frame:wireFrame,head:f.Head);
-        stopped.Pose.Angle=(float)Wrap(raw+shift);f.Rig.Data(stopped);f.Rig.Tick();
+            origin:owner.CurrentOriginId,frame:initial,head:f.Head);
+        stopped.Pose.Angle=(float)Wrap(rawTarget);f.Rig.Data(stopped);f.Rig.Tick();
         var result=await pending.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Equal(0u,result.EngineResult);
+        Assert.Equal(0u,result.EngineResult);Assert.False(owner.C2HeadingTurnActive);
+        f.Rig.Tick();
+        var msg=Assert.Single(f.Rig.SentSince(mark).OfType<AbsoluteLocalizationUpdate>());
+        Assert.Equal(initial+1,msg.PoseFrameId);
+        Assert.InRange(Math.Abs(Wrap(msg.PoseAngleRad-requested)),0,.002);
         Assert.Equal(initial,owner.C2TurnPoseFrameId);
-        Assert.True(owner.C2HeadingScaleSnapshot().Corrections>0);
-        Assert.InRange(owner.MainPose.AngleAroundZ,Math.PI/2-TurnInPlaceAction.MinToleranceRad-.001,Math.PI/2+TurnInPlaceAction.MinToleranceRad+.001);
+        var ack=Clone(stopped);ack.Timestamp+=30;ack.PoseFrameId=msg.PoseFrameId;ack.Pose.Angle=msg.PoseAngleRad;
+        f.Rig.Data(ack);f.Rig.Tick();
+        Assert.True(owner.C2CanWritePose(ack.Timestamp));
+        Assert.Equal(1u,owner.C2HeadingScaleSnapshot().Corrections);
+    }
+
+    [Fact]
+    public async Task NewScaledTurnWaitsForPendingChargerLocalizationAcknowledgement()
+    {
+        using var files=new TempFiles();files.Seed(1.03);
+        using var f=files.Create(true,true);f.Motors();f.Rig.Tick();
+        var owner=f.Robot;uint original=owner.PoseFrameId;
+        using var pose=new Pose3d(owner.MainPose);
+        Assert.Equal(0u,owner.C2AddVisionOnlyState(owner.StoredState!.Timestamp,pose,0,0));
+        int mark=f.Rig.Mark();
+        using var cancel=new CancellationTokenSource();
+        var pending=f.Rig.Robot.Motion.QueueAiTurnInPlaceAsync(MathF.PI/2,.5f,2,cancellationToken:cancel.Token);
+        f.Rig.Tick(); // sends the previous localization; no matching F0 yet
+        Assert.Equal(original+1,owner.PoseFrameId);
+        Assert.Single(f.Rig.SentSince(mark).OfType<AbsoluteLocalizationUpdate>());
+        Assert.Empty(f.Rig.SentSince(mark).OfType<SetBodyAngle>());
+        Assert.False(pending.IsCompleted);
+        f.Motors();f.Rig.Tick();
+        Assert.Single(f.Rig.SentSince(mark).OfType<SetBodyAngle>());
+        Assert.True(owner.C2HeadingTurnActive);
+        cancel.Cancel();f.Rig.Tick();await pending.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(owner.C2HeadingTurnActive);
     }
 
     [Fact]

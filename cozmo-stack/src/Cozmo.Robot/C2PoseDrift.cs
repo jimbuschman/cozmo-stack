@@ -146,16 +146,16 @@ public sealed partial class EngineRobot
         shift=default;
         using var world=Engine.DelocalizationWorld?.EnterPoseMutation();
         using var gate=LogCallbackDeferral.EnterGated(PoseTreeGate);
-        if(!Engine.Options.C2.MapReanchor||Lifetime.Destroying||!ReferenceEquals(Engine.Robot,this)||
-            StoredState is not { } state||state.Timestamp!=PoseHistory.NewestTimeStamp||state.PoseFrameId!=PoseFrameId||
+        if(!Engine.Options.C2.MapReanchor||C2HeadingTurnActive||Lifetime.Destroying||!ReferenceEquals(Engine.Robot,this)||
+            StoredState is not { } state||state.Timestamp!=PoseHistory.NewestTimeStamp||!C2CanWritePose(state.Timestamp)||
             !TryGetNativeOriginOwner(CurrentOriginId,out var root)||root is null||!root.IsRoot||
             !double.IsFinite(target.XMm)||!double.IsFinite(target.YMm)||!double.IsFinite(target.HeadingRad))return false;
         var before=C2MainRoomPose();
         using var next=new Pose3d(Rotation3d.FromAngleAxis((float)target.HeadingRad,new(0,0,1)),
             new Vec3(target.XMm,target.YMm,GetCheckedMainPose().Translation.Z),parent:root);
-        uint nextFrame=unchecked(PoseFrameId+1);
-        if(PoseHistory.AddVisionOnlyState(state.Timestamp,next,nextFrame,state.HeadAngle,state.LiftAngle)!=0)return false;
-        PoseFrameId=nextFrame;SetPose(next);MarkVisionPoseUpdated();C2HintTimestamp=state.Timestamp;
+
+        if(C2AddVisionOnlyState(state.Timestamp,next,state.HeadAngle,state.LiftAngle)!=0)return false;
+        SetPose(next);C2HintTimestamp=state.Timestamp;
         shift=target.Apply(before.Inverse());
         C2Drift.Reset(CurrentOriginId,target,"operator/LLM hint",true,shift,state.Timestamp);
         Engine.RoomMap.MarkHazardsBeforeHint(this);

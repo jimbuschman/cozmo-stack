@@ -3,7 +3,7 @@ namespace Cozmo.Robot.Vision;
 internal sealed record RememberedHazard(MemoryMapContentType Type, Vec2[] Polygon, uint? ObjectId,
     uint Timestamp, DateTimeOffset SeenAt, bool LowConfidence=false,Guid SurfaceId=default);
 internal sealed record MappedHazard(RoomOrigin Origin, [property: System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<MemoryMapContentType>))] MemoryMapContentType Type, uint? ObjectId,
-    Vec2[] LocalPolygon, Vec2[]? CurrentPolygon, long AgeMs, bool LowConfidence=false,bool PlanningEligible=true);
+    Vec2[] LocalPolygon, Vec2[]? CurrentPolygon, long AgeMs, bool LowConfidence=false,bool PlanningEligible=true,[property: System.Text.Json.Serialization.JsonIgnore] bool Crossable=false);
 
 internal sealed partial class C2RoomMap
 {
@@ -17,19 +17,11 @@ internal sealed partial class C2RoomMap
     // hazards and their C2 local memory are not relaxed by this policy.
     internal static readonly TimeSpan RejoinedPlanningLifetime = TimeSpan.FromSeconds(120);
     // Host planner policy: the native type-3 obstacle penalty is 0.1 at
-    // 0x004FE0CE. A visual edge is a preference, never a measured cliff;
+    // 0x004FE0CE. Only a traversal-proven visual edge is a preference;
     // decay that small cost over the native 120 s edge age (0x006808F4).
     internal static bool IsVisualEdge(MemoryMapContentType type) =>
         type is MemoryMapContentType.InterestingEdge or MemoryMapContentType.NotInterestingEdge;
     internal static float VisualEdgePenalty(long ageMs) => 0.1f*Math.Clamp(1f-ageMs/120000f,0f,1f);
-
-    // C2 docking policy. Session 8's four rejected starts were 87–194 mm
-    // from the charger. Only omit an archived visual edge if its entire
-    // footprint fits in the 250 mm approach area. Live native map processing
-    // and all cliff footprints continue to use their original paths.
-    internal static bool KeepDockAreaHazard(MemoryMapContentType type, Vec2[]? currentPolygon, Vec2? charger)
-        => type != MemoryMapContentType.InterestingEdge || charger is not { } point ||
-           currentPolygon is not { Length: > 0 } || currentPolygon.Any(vertex => (vertex - point).LengthSq > 250.0 * 250.0);
 
     internal void RememberHazard(EngineRobot owner, uint origin, Vec2[] polygon, SourceMapData data)
     {
@@ -73,9 +65,6 @@ internal sealed partial class C2RoomMap
         if (owner is null || owner.Lifetime.Destroying) return [];
         var now = DateTimeOffset.UtcNow;
         var current = new RoomOrigin(owner.C2MapOwnerEpoch, owner.CurrentOriginId);
-        Vec2? dock = owner.Engine.Options.C2.ChargerDock && owner.Engine.Options.C2.ChargerMemory &&
-            owner.Engine.C2ChargerMemory.Get(owner) is { Anchored: true } charger && charger.OriginId == current.Id
-            ? new(charger.XMm, charger.YMm) : null;
         // Native lattice imports ObservableMapData type3 only (0x004FDF18..0x004FDF8C).
         // Session 11 192550 reports repeated 11.6-hour-old ObstacleCharger ray blocks
         // after fallback planning. A unique *fresh* current-origin charger replaces
@@ -106,7 +95,8 @@ internal sealed partial class C2RoomMap
                     bool eligible = anchored && path.Verified && (source==current ? currentSurface :
                         now-h.SeenAt<=RejoinedPlanningLifetime && SameSurface(owner,h.SurfaceId,path));
                     long ageMs=Math.Max(0,(long)(now-h.SeenAt).TotalMilliseconds);
-                    eligible &= (!IsVisualEdge(h.Type)||VisualEdgePenalty(ageMs)>0) && KeepDockAreaHazard(h.Type, polygon, dock) &&
+                    // Unknown visual edges remain hard, even around the charger or after native age-out.
+                    eligible &=
                         !(supersedeArchivedCharger && h.Type==MemoryMapContentType.ObstacleCharger &&
                             (source!=current || h.Timestamp!=live!.LastObservedTimestamp));
                     if (forPlanning && !eligible) continue;

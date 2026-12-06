@@ -1239,6 +1239,13 @@ public sealed class CozmoSensors
                             }
                         }
                     }
+                    // C2 desk-edge proof consumes only accepted current-frame F0
+                    // (native UFRS 0x00512C5A..0x00512F22), never looked cells.
+                    if(er is not null && er.Engine.Options.C2.ObstacleMemory)
+                        _robot.LocalizationWorld.Maps.Current?.ObserveC2EdgeTravel(s,!treadsChanged && er.LastFullStateResult==0 &&
+                            er.OriginAccepted(s) && FrameMatches(s) && OffTreads.Current==OffTreadsState.OnTreads &&
+                            !s.Has(RobotStatusFlag.CliffDetected) && !CliffDetectedByEvent && !s.Has(RobotStatusFlag.IsOnCharger) &&
+                            !s.Has(RobotStatusFlag.IsPickedUp) && !s.Has(RobotStatusFlag.IsFalling));
                     if(er is not null && er.Engine.Options.C2.HeadingScale)
                         er.C2ObserveHeadingState(s,!treadsChanged && er.LastFullStateResult==0 && er.OriginAccepted(s) &&
                             OffTreads.Current==OffTreadsState.OnTreads && !s.Has(RobotStatusFlag.IsOnCharger) && !s.Has(RobotStatusFlag.CliffDetected));

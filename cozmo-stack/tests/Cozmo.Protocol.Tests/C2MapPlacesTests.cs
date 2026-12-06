@@ -224,12 +224,28 @@ public sealed class C2MapPlacesTests
             // an exact captured polygon dump: parallel lines across a 20cm path.
             foreach(int x in new[]{85,135,185})
             {
-                Vec2[] polygon=[new(x,-100),new(x,100)];
+                Vec2[] polygon=[new(x,-10),new(x,10)];
                 seamHazards.Add(new(default,MemoryMapContentType.InterestingEdge,null,polygon,polygon,0));
             }
-            f.M.World.Maps.Current!.ReadC2Hazards=()=>seamHazards.ToArray();
+            var map=f.M.World.Maps.Current!;
+            map.ReadC2Hazards=()=>seamHazards.ToArray();
+            // A model of prior continuous floor travel across these local
+            // seam fragments; unlike the old heuristic, parallelism alone
+            // does not admit a crossing.
+            for(int x=-100,i=0;x<=300;x+=5,i++)
+            {
+                var state=f.Rig.MakeState(RobotStatusFlag.AreWheelsMoving,
+                    origin:f.Robot.CurrentOriginId,frame:f.Robot.PoseFrameId,x:x,y:0);
+                state.Timestamp=(uint)(i*30+1);
+                map.ObserveC2EdgeTravel(state,true);
+            }
+            Assert.All(map.PlanningHazards(),h=>Assert.True(h.Crossable));
+            // Native PlannerRunMode 0x005008E4 -> SetIsSynchronous 0x004FFF34:
+            // test geometry and native path lifecycle without racing the FIFO
+            // worker against the fixture's accelerated four-second engine clock.
+            f.M.GetNativePlanners().Lattice!.F5=true;
         }
-        else if(floorRing) f.M.World.Maps.Current!.ReadC2Hazards=()=>SessionEightPlanningTests.FloorRing(170);
+        else if(floorRing) f.M.World.Maps.Current!.ReadC2Hazards=()=>SessionEightPlanningTests.FloorRing(170,crossable:true);
         var mark=f.Rig.Mark();
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var pending=BridgeCommandTests.Invoke(bridge,"go-to-place","""{"name":"Desk"}""",timeout.Token);
@@ -237,13 +253,19 @@ public sealed class C2MapPlacesTests
         {
             f.Motors();await Task.Delay(10);
         }
+        if(!f.Rig.SentSince(mark).OfType<ExecutePath>().Any())
+        {
+            string hazards=string.Join(";",f.M.World.Maps.Current!.PlanningHazards().Select(h=>$"{h.Type}:{h.Crossable}:{h.CurrentPolygon?[0]}"));
+            string diagnosticResult=pending.IsCompletedSuccessfully?pending.Result.GetRawText():"pending";
+            Assert.Fail($"No path: frame={f.Robot.PoseFrameId}, hazards={hazards}, result={diagnosticResult}\n"+string.Join("\n",f.Rig.Log.Where(l=>l.Contains("Planner")||l.Contains("C2:map-obstacle-memory")).TakeLast(80)));
+        }
         var path=Assert.Single(f.Rig.SentSince(mark).OfType<ExecutePath>());
         // Replay each sent wire segment, including the firmware's current
         // segment index so the native doler can send any subsequent segments.
         f.Rig.Data(new PathFollowingEvent{EventId=path.EventId,EventType=(byte)PathEventType.Started});f.Motors();
         if(session13)
         {
-            Vec2[] fresh=[new(155,-100),new(155,100)];
+            Vec2[] fresh=[new(155,-10),new(155,10)];
             seamHazards.Add(new(default,MemoryMapContentType.InterestingEdge,null,fresh,fresh,0));
             f.Motors();f.Motors();
             Assert.Single(f.Rig.SentSince(mark).OfType<ExecutePath>());

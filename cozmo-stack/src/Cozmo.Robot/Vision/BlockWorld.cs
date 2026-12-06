@@ -1355,7 +1355,7 @@ public sealed partial class BlockWorld
             newPose.Node!.Transform = new Transform3d(newPose.Quaternion, new Vec3(t.X, t.Y, z));
         }
         // fidelity: M11-044 — S10 0x00515762..0x00515778: AddVisionOnlyStateToHistory(O[+0x1C], N, head, lift).
-        uint added = owner.AddVisionOnlyStateToHistory(observed.LastObservedTimestamp, newPose, head, lift);
+        uint added = c2Charger ? owner.C2AddVisionOnlyState(observed.LastObservedTimestamp, newPose, head, lift) : owner.AddVisionOnlyStateToHistory(observed.LastObservedTimestamp, newPose, head, lift);
         if (added != 0)
         {
             // S10f 0x0051577A..0x005157DA: the +0x2C6 and +0x2B0 writes persist; the add's result is returned.

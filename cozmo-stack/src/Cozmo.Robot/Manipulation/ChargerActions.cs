@@ -547,6 +547,7 @@ public sealed class MountChargerAction
         try
         {
             uint init = turn.Init();
+            if(init==PanTiltResult.Running)init=await RunToEnd(turn.Init,cancel,DefaultActionTimeoutSec);
             if (init != 0) return init;
             return await RunToEnd(turn.CheckIfDone, cancel, DefaultActionTimeoutSec);
         }
@@ -633,7 +634,7 @@ public sealed class MountChargerAction
     /// Live turn inputs and checked MovementComponent wrappers (M13-021/022). State and face-layer mutations share the scheduler gate;
     /// the pose read uses the existing pose-tree gate. Persistent turn-eye creation and cleanup use the adopted M13-022 rows.
     /// </summary>
-    internal sealed class LivePanTiltRobot : IPanTiltRobot, INativeMotorAckSource, INativePanTiltServices
+    internal sealed class LivePanTiltRobot : IPanTiltRobot, INativeMotorAckSource, INativePanTiltServices, IC2ScaledTurnService
     {
         public IDisposable SubscribeMotorAck(Action<byte> callback) => (_owner is null ? _m.Robot.Engine.Robot! : CheckedOwner()).SubscribeMessage(
             RobotMessageId.MotorActionAck, m => callback(((MotorActionAck)m).ActionId), "TurnAction");
@@ -648,6 +649,20 @@ public sealed class MountChargerAction
             var owner=_owner??_m.Robot.Engine.Robot;
             if(owner is null || owner.Lifetime.Destroying || !ReferenceEquals(_m.Robot.Engine.Robot,owner) || _parentCurrent is not null && !_parentCurrent())throw new NativeActionUnavailable("Turn action's original robot owner is unavailable");
             return owner;
+        }
+        private EngineRobot? _scaledTurnOwner;
+        public bool TryBeginScaledTurn(out double factor)
+        {
+            if(!_m.Robot.Engine.Options.C2.HeadingScale){factor=1;return true;}
+            var owner=CheckedOwner();
+            if(!owner.C2TryBeginScaledTurn(out factor))return false;
+            if(factor!=1)_scaledTurnOwner=owner;
+            return true;
+        }
+        public void EndScaledTurn()
+        {
+            var owner=System.Threading.Interlocked.Exchange(ref _scaledTurnOwner,null);
+            owner?.C2EndScaledTurn();
         }
         public object StateGate => _m.Robot.Animations.NativeLayerGate;
         public SourceLogSink SourceLog => (level,channel,key,text) => _m.Robot.Engine.EmitSourceLog(level,channel,key,text);

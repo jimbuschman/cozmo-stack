@@ -270,7 +270,7 @@ public sealed class NativeVisitInterestingEdgeCanonicalTests(ITestOutputHelper o
         // Session 12 ring is an independent C2 planner overlay, not a native wall.
         map.InsertObject([new(180,-180),new(210,-180),new(210,180),new(180,180)],
             new SourceMapData(MemoryMapContentType.InterestingEdge,engine.Timer.TimeStampMs,engine.Timer.TimeStampMs));
-        map.ReadC2Hazards=()=>SessionEightPlanningTests.FloorRing();
+        map.ReadC2Hazards=()=>SessionEightPlanningTests.FloorRing(crossable:true);
         f.Runtime.AI.Analyzer.AddEnableRequest(1,"edge-test");f.Runtime.AI.Analyzer.Update();
         Assert.True(edge.EvaluateHostReadiness(f.Runtime.Context).Runnable);
         var firmware=new Firmware(f);int mark=f.Rig.Mark();byte anim=0;

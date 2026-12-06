@@ -37,7 +37,7 @@ public sealed partial class BlockWorld
 
     private bool C2ChargerFrameStable(EngineRobot owner,uint stamp,bool cameraMovingAtFrame,Func<uint,bool>? nativeCameraMovingAt)
     {
-        if(!owner.Engine.Options.C2.ChargerLocalize || owner.C2HeadingCalibrating || !OnTreadsNow() ||
+        if(!owner.Engine.Options.C2.ChargerLocalize || owner.C2HeadingCalibrating || owner.C2HeadingTurnActive || !OnTreadsNow() ||
             owner.Lifetime.Destroying || !ReferenceEquals(NativeSnapshotOwner?.Invoke(),owner) ||
             !ReferenceEquals(owner.Engine.Robot,owner) ||
             (LocalizedToObjectId is not null && !RobotMovedSinceLocalized) || cameraMovingAtFrame)return false;
@@ -74,7 +74,7 @@ public sealed partial class BlockWorld
         HistRobotState? hist=null;uint key=0;
         uint stamp=observed.LastObservedTimestamp;
         using var poseGate=LogCallbackDeferral.EnterGated(owner.PoseTreeGate);
-        if(owner.PoseHistory.GetComputedNative(stamp,ref hist,true,ref key)!=0 || hist is null)return false;
+        if(!owner.C2CanWritePose(stamp) || owner.PoseHistory.GetComputedNative(stamp,ref hist,true,ref key)!=0 || hist is null)return false;
         var origin=owner.GetNativeOrigin(owner.CurrentOriginId);
         if(!PoseTreeNode.HasSameRoot(hist.Pose.Node,origin.Node))return false;
         using var old=new Pose3d(hist.Pose);
@@ -120,7 +120,7 @@ public sealed partial class BlockWorld
         double distance=Math.Sqrt(delta.X*delta.X+delta.Y*delta.Y+delta.Z*delta.Z);
         double degrees=Math.IEEERemainder(after.Rotation.AngleAroundZ-before.Rotation.AngleAroundZ,Math.Tau)*180/Math.PI;
         owner.RecordC2ChargerLocalization(new(existing.ObjectId,owner.CurrentOriginId,stamp,distance,degrees));
-        owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-localize: id={existing.ObjectId} origin={owner.CurrentOriginId} t={stamp} correctionMm={distance:F2} correctionDeg={degrees:F2}"));
+        owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-localize: id={existing.ObjectId} origin={owner.CurrentOriginId} t={stamp} correctionMm={distance:F2} correctionDeg={degrees:F2} sightingDistanceMm={observed.FromDistance:F2} headDeg={hist.State.HeadAngle*180/Math.PI:F2}"));
         // Same native AddVisionOnlyStateToHistory / MarkVisionPoseUpdated tail
         // (0x00515774, 0x00515A88), next Robot::Update 0x00513CC6 sends
         // AbsoluteLocalizationUpdate 0x45 via 0x00514710 -> 0x00512734.
