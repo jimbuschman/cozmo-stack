@@ -9,7 +9,7 @@ namespace Cozmo.Robot.Vision;
 // Host presentation carries the capture itself through the vision mailbox. The engine
 // keys RobotProcessedImage with the result timestamp (0x006549A2..0x00654A1C).
 internal sealed record ProcessedCameraCapture(EngineRobot Owner, CameraFrame Frame,
-    IReadOnlyList<RobotObservedFaceReport> Faces, IReadOnlyList<RobotObservedObjectReport> Objects, IReadOnlyList<uint>? Modes=null);
+    IReadOnlyList<RobotObservedFaceReport> Faces, IReadOnlyList<RobotObservedObjectReport> Objects, IReadOnlyList<uint>? Modes=null, IReadOnlyList<ObservedMarker>? Markers=null);
 
 /// <summary>What one frame produced.</summary>
 public sealed record VisionFrameResult(uint ImageId, uint Timestamp, VisionPoseData PoseData, IReadOnlyList<ObservedMarker> Markers,

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Cozmo.Protocol;
 using Cozmo.Robot;
 using Cozmo.Robot.Behavior;
+using Cozmo.Robot.Vision;
 
 namespace Cozmo.Bridge;
 
@@ -14,12 +15,13 @@ public sealed partial class CozmoBridge
         var engine=Robot.Engine;
         var owner=engine.Robot;
         (EngineRobot Owner,ObjectType Type)? reservation=null;
+        CustomObjectDefinition? customDefinition=null;
         Task<AiPickupActionResult> pending;
         using(engine.EnterSynchronousOwner())
         {
             if(owner is not null&&Robot.LocalizationWorld.GetLocatedObjectByIdHelper(objectId) is {} target&&target.C2Pickable(owner))
             {
-                reservation=(owner,target.Type);
+                reservation=(owner,target.Type);customDefinition=target.CustomDefinition;
                 if(!customNavigation.Add(reservation.Value))return Refused("Custom object already has an active navigation or pickup");
             }
             pending=Robot.Motion.QueueAiPickupCubeAsync(objectId,driveToObject,token);
@@ -27,11 +29,24 @@ public sealed partial class CozmoBridge
         try
         {
         var pickup=await FromAction(pending).ConfigureAwait(false);
-        bool custom=owner is not null&&Robot.LocalizationWorld.GetLocatedObjectByIdHelper(objectId)?.C2Pickable(owner)==true;
+        bool custom=customDefinition is not null;
         if((!engine.Options.C2.CarryGuard&&!custom) || pickup.EngineResult!=0 || pickup.OwnerRetired==true ||
-            owner is null || !ReferenceEquals(engine.Robot,owner) || owner.CarryingOwner?.CarriedObjectId!=objectId)
-            return pickup;
-        return await SettleCarryHeight(owner,pickup,token).ConfigureAwait(false);
+            owner is null || !ReferenceEquals(engine.Robot,owner))return pickup;
+        if(owner.CarryingOwner?.CarriedObjectId==objectId)
+            pickup=await SettleCarryHeight(owner,pickup,token,objectId).ConfigureAwait(false);
+        if(!custom)return pickup;
+        // Native ObjectPoseConfirmer (0x00505F5A..0x00505FBC) can unset
+        // carrying after the native pickup result. Inspect a fresh still after
+        // lift; preserve the engine result but never claim a held load from it.
+        var inspection=await LookWhileCarrying(CozmoMotion.MaxHeadAngleRad,1,token,objectId,owner).ConfigureAwait(false);
+        bool held;
+        using(engine.EnterSynchronousOwner())
+            held=ReferenceEquals(engine.Robot,owner)&&!owner.Lifetime.Destroying&&owner.CarryingOwner?.CarriedObjectId==objectId;
+        bool confirmed=held&&inspection.Metadata.TryGetProperty("loadConfirmed",out var seen)&&seen.ValueKind==JsonValueKind.True;
+        return pickup with {Report=new {carriedObjectId=held?(uint?)objectId:null,carryHeightMm=customDefinition!.CarryLiftMm,
+            holdConfirmed=confirmed,held=held?(confirmed?"confirmed":"unconfirmed"):"not-held",
+            verification=confirmed?"fresh grip marker in lift image":held?"engine carrying only; visual hold unconfirmed":"engine carrying cleared",
+            inspection=inspection.Metadata}};
         }
         finally
         {
@@ -39,7 +54,7 @@ public sealed partial class CozmoBridge
         }
     }
 
-    private async Task<CommandResult> SettleCarryHeight(EngineRobot owner,CommandResult result,CancellationToken token)
+    private async Task<CommandResult> SettleCarryHeight(EngineRobot owner,CommandResult result,CancellationToken token,uint? expectedObject=null)
     {
         var engine=Robot.Engine;
         Task<AiLiftActionResult>? motion=null;
@@ -48,12 +63,13 @@ public sealed partial class CozmoBridge
         using(engine.EnterSynchronousOwner())
         {
             if(!ReferenceEquals(engine.Robot,owner)||owner.Lifetime.Destroying||
+                (expectedObject.HasValue&&owner.CarryingOwner?.CarriedObjectId!=expectedObject)||
                 owner.StoredState is not {} state || !owner.C2CarryGuardActive && owner.CarryingOwner?.IsCarryingObject!=true)
                 return result with {Detail="Carry-height not changed: original load/state unavailable"};
             if(owner.CarryingOwner?.CarriedObjectId is uint id&&Robot.LocalizationWorld.GetLocatedObjectByIdHelper(id) is {} load&&load.C2Pickable(owner))
             {custom=true;carryHeight=load.CustomDefinition!.CarryLiftMm;}
             if(custom?Math.Abs(state.LiftHeightMm-carryHeight)<=1:state.LiftHeightMm<=carryHeight+1)
-                return custom?result with {Report=new {carriedObjectId=owner.CarryingOwner?.CarriedObjectId,carryHeightMm=carryHeight,holdConfirmed=true,verification="engine pickup; no radio/accelerometer"}}:result;
+                return custom?result with {Report=new {carriedObjectId=owner.CarryingOwner?.CarriedObjectId,carryHeightMm=carryHeight,holdConfirmed=false,verification="engine pickup only; visual hold unconfirmed"}}:result;
             if(Robot.Sensors.OffTreadsState!=OffTreadsState.OnTreads||Robot.Sensors.CliffDetectedNow||
                 Robot.Sensors.CliffDetectedByEvent||!Robot.Sensors.CliffSensorEnabled||
                 owner.BehaviorManagerOwner?.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected)!=true||owner.ActionList.ExternalActionsDisabled||
@@ -67,29 +83,39 @@ public sealed partial class CozmoBridge
         var lift=await motion.ConfigureAwait(false);
         return result with {Detail=lift.EngineResult==0?$"Load moved to C2 carry height {carryHeight} mm; load retention must be observed":
             "Carry-height move did not complete: "+lift.Detail,
-            Report=new {carrying=owner.C2CarryGuard.Carrying,carriedObjectId=owner.CarryingOwner?.CarriedObjectId,note=owner.C2CarryGuard.Note,carryHeightMm=carryHeight,holdConfirmed=custom?(bool?)true:null,verification=custom?"engine pickup; no radio/accelerometer":null,
+            Report=new {carrying=owner.C2CarryGuard.Carrying,carriedObjectId=owner.CarryingOwner?.CarriedObjectId,note=owner.C2CarryGuard.Note,carryHeightMm=carryHeight,holdConfirmed=custom?(bool?)false:null,verification=custom?"engine pickup only; visual hold unconfirmed":null,
                 carryHeightEngineResult=lift.EngineResult,carryHeightOwnerRetired=lift.OwnerRetired}};
     }
 
-    internal async Task<PersonSkillReply> LookWhileCarrying(float headRadians,int imageCount,CancellationToken token)
+    // Inspection evidence is the exact committed exposure, not a located
+    // object report (native carried-object filtering 0x00620D20..0x00620DE6).
+    internal static bool MarkerInLift(ObservedMarker marker,FaceRect region)
+    {
+        if(marker.Corners.Length!=4)return false;
+        double x=marker.Corners.Average(p=>p.X),y=marker.Corners.Average(p=>p.Y);
+        return x>=region.X&&x<=region.X+region.Width&&y>=region.Y&&y<=region.Y+region.Height;
+    }
+    internal async Task<PersonSkillReply> LookWhileCarrying(float headRadians,int imageCount,CancellationToken token,uint? expectedCustom=null,EngineRobot? expectedOwner=null)
     {
         var engine=Robot.Engine;
         var images=new List<BridgeCameraImage>();
         var stages=new List<object>();
         uint? objectId=null;bool declared=false,lowered=false,restored=false;
+        bool customInspection=false,customConfirmed=false;float? customHeight=null;
         C2CarryViewReport? clamp=null;
         PersonSkillReply Finish(string? reason)
         {
-            bool? loadConfirmed=declared && objectId is null?null:restored;
+            bool? loadConfirmed=customInspection?customConfirmed&&reason is null:declared && objectId is null?null:restored;
             string summary=reason is null?"Look while carrying completed.":"Look while carrying stopped: "+reason+".";
+            if(customInspection)summary+=loadConfirmed==true?" Fresh grip marker was seen in the lift image.":" The load is not visually confirmed; inspect the returned image.";
             if(declared && objectId is null)summary+=" The stack cannot confirm that the unmarked load is still held.";
             var report=JsonSerializer.SerializeToElement(new {status=reason is null?"completed":"interrupted",
                 success=reason is null,reason,summary,objectId,unmarked=declared&&objectId is null,lowered,restored,
-                loadConfirmed,carryHeightMm=C2CarryView.CarryHeightMm,headClamp=clamp,stages,
+                loadConfirmed,carryHeightMm=customHeight??C2CarryView.CarryHeightMm,headClamp=clamp,stages,
                 images=images.Select(i=>i.Metadata)},Json);
             return new(report,images.ToArray(),reason is not null);
         }
-        if(!engine.Options.C2.CarryGuard)return Finish("C2:carry-guard is disabled");
+        if(!engine.Options.C2.CarryGuard&&!engine.Options.C2.CustomPickup)return Finish("C2:carry-guard is disabled");
         if(!float.IsFinite(headRadians)||imageCount is <1 or >4)return Finish("head angle must be finite and imageCount 1 through 4");
         if(Interlocked.CompareExchange(ref carryLookInFlight,1,0)!=0)return Finish("another carry look is in progress");
         try
@@ -97,22 +123,69 @@ public sealed partial class CozmoBridge
             using var scope=BeginPersonSkill(token,out var failure);
             if(scope is null)return Finish(failure);
             var owner=scope.Owner;
+            if(expectedOwner is not null&&!ReferenceEquals(expectedOwner,owner))return Finish("pickup owner retired");
             uint origin=owner.CurrentOriginId;
-            Task<CommandResult> down;
+            Task<CommandResult>? down=null;
+            CustomObjectDefinition? inspectionDefinition=null;
             using(engine.EnterSynchronousOwner())
             {
                 if(scope.Block() is {} blocked)return Finish(blocked);
                 objectId=owner.CarryingOwner?.CarriedObjectId;declared=owner.C2CarryGuardActive;
                 if(objectId is null&&!declared)return Finish("not carrying a known or declared load");
-                if(objectId is uint customId&&Robot.LocalizationWorld.GetLocatedObjectByIdHelper(customId)?.C2Pickable(owner)==true)
-                    return Finish("custom grip load must stay at configured carry height; use clamped head movement");
+                if(objectId is uint customId&&Robot.LocalizationWorld.GetLocatedObjectByIdHelper(customId) is {} custom&&custom.C2Pickable(owner))
+                    inspectionDefinition=custom.CustomDefinition;
+                if(expectedCustom.HasValue&&(objectId!=expectedCustom||inspectionDefinition is null))return Finish("native carrying cleared or changed");
+                if(inspectionDefinition is null&&!engine.Options.C2.CarryGuard)return Finish("C2:carry-guard is disabled");
                 // Known load: native PlaceObjectOnGround; unmarked load:
                 // native LowDock height 32 mm (0x0054905E). No turn or drive
                 // when unmarked, so the lift stays under the declared load.
-                down=objectId is not null?PutDown(scope.Token):
+                if(inspectionDefinition is null)down=objectId is not null?PutDown(scope.Token):
                     FromAction(Robot.Motion.QueueAiLiftHeightAsync(CozmoMotion.LowDockHeightMm,scope.Token));
             }
-            var placed=await down.ConfigureAwait(false);stages.Add(new {stage="set-down",result=placed});
+            if(inspectionDefinition is not null&&objectId is uint inspectId)
+            {
+                customInspection=true;customHeight=inspectionDefinition.CarryLiftMm;
+                Task<AiHeadActionResult> inspectionHead;
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(scope.Block() is {} denied)return Finish(denied);
+                    if(owner.CarryingOwner?.CarriedObjectId!=inspectId)return Finish("native carrying cleared");
+                    if(owner.StoredState is not {} live||Math.Abs(live.LiftHeightMm-customHeight.Value)>1)
+                        return Finish("custom load not at configured carry height");
+                    inspectionHead=Robot.Motion.QueueAiInspectCustomLoadAsync(inspectId,headRadians,scope.Token);
+                }
+                var moved=await inspectionHead.ConfigureAwait(false);
+                stages.Add(new {stage="inspect-head",result=moved});
+                if(moved.EngineResult!=0||moved.OwnerRetired)return Finish("inspection head move failed: "+moved.Detail);
+                for(int i=0;i<imageCount;i++)
+                {
+                    uint stamp;CameraFrame? previous;
+                    using(engine.EnterSynchronousOwner())
+                    {
+                        if(scope.Block() is {} denied)return Finish(denied);
+                        if(owner.CarryingOwner?.CarriedObjectId!=inspectId)return Finish("native carrying cleared");
+                        if(owner.StoredState is not {} live||Math.Abs(live.LiftHeightMm-customHeight.Value)>1)return Finish("carry height changed");
+                        stamp=live.Timestamp;lock(cameraGate)previous=receivedCamera?.Frame;
+                    }
+                    var selected=await WaitSettledCamera(owner,origin,stamp,previous,scope.Token,preferReports:true).ConfigureAwait(false);
+                    var image=GetCameraImageCore(false,true,out var pose,selected);
+                    using(engine.EnterSynchronousOwner())
+                    {
+                        if(scope.Block() is {} denied)return Finish(denied);
+                        if(owner.CarryingOwner?.CarriedObjectId!=inspectId)return Finish("native carrying cleared");
+                        if(pose is not {Failure:null,Position:not null}||!ReferenceEquals(pose.Owner,owner)||pose.Origin!=origin)return Finish("fresh frame has no matching pose");
+                        ProcessedCameraCapture? commit;
+                        lock(cameraGate)commit=cameraCommits.GetValueOrDefault(selected.Frame)??selected.MatchingReports;
+                        var (visible,region)=Robot.Vision.GetLiftImageCoverage(owner,selected.Frame.Timestamp);
+                        customConfirmed|=inspectionDefinition.Unique&&visible==true&&region is {} lift&&commit is not null&&
+                            ReferenceEquals(commit.Frame,selected.Frame)&&commit.Markers?.Any(m=>inspectionDefinition.Markers.Contains(m.Code)&&
+                            m.Timestamp==selected.Frame.Timestamp&&MarkerInLift(m,lift))==true;
+                    }
+                    images.Add(image);
+                }
+                return Finish(null);
+            }
+            var placed=await down!.ConfigureAwait(false);stages.Add(new {stage="set-down",result=placed});
             Task<AiHeadActionResult> head;
             using(engine.EnterSynchronousOwner())
             {
