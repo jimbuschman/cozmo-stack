@@ -228,7 +228,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                 """{"type":"object","properties":{"verbosity":{"type":"string","enum":["quiet","normal"]}},"required":["verbosity"],"additionalProperties":false}"""),
             Tool("get_context", "Read the start-of-turn snapshot. Success: at most 8192 UTF-8 bytes of structured state, open actions, recent sightings and grouped significant events. Set limit for list sizes; omitted counts and cursor report remaining data. Resume with cursor. narrate:true returns a first-person snapshot of recorded facts (at most 150 words); detail:true adds the ordinary context and facts. Prose-only does not advance the event cursor. Failure: invalid arguments set isError; gap and truncated flag incomplete history.",
                 """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0},"limit":{"type":"integer","minimum":1,"maximum":128,"default":32},"narrate":{"type":"boolean","default":false},"detail":{"type":"boolean","default":false}},"additionalProperties":false}"""),
-            Tool("get_state", "Read timestampUtc, connection (connected/ready/link), pose in the current world origin, batteryVolts, camera (last sent color mode and IR headlight), isCarrying/carriedObjectId, isOnCharger/isCharging, activity/highLevelActivity/behavior/reaction, reactionLocks, needs, mood and knownFaces/knownCubes/knownChargers. Success: a latest-state snapshot; cozmo-guide defines fields and units. Failure: disconnected or not-ready flags and null/empty observations mean unavailable data; tool errors set isError. This read does not imply action success.", """{"type":"object","properties":{},"additionalProperties":false}"""),
+            Tool("get_state", "Read compact pose/origin/localization, carrying, battery/charger, lift/head, recent objects with last-seen age, active boundaries/locks, safety and last action. detail:full returns the full diagnostic view (baseline always full). Success: latest snapshot, not an action success. Failure: disconnected/not-ready or null values mean unavailable data; errors set isError.", """{"type":"object","properties":{"detail":{"type":"string","enum":["compact","full"],"default":"compact"}},"additionalProperties":false}"""),
             Tool("get_map", "Read the current engine memory map around the robot. Regions have native content types and bounds in world and robot-relative millimeters. Defaults to a 500 mm radius and 64 regions; nearest 16 hazard/object/landmark details, layer counts and omitted totals. Limit caps all variable detail lists, with a 16 KiB metadata budget. Success: a read-only map snapshot. Set render to include a world-aligned PNG with the robot and located objects; with C2:map-image it is 384 px and adds faces, remembered hazards, a scale bar, axes and faded panels for unanchored map layers, explained in image. Failure: available=false means the current pose or map is unavailable; invalid arguments set isError.",
                 """{"type":"object","properties":{"radiusMm":{"type":"number","minimum":50,"maximum":2000,"default":500},"limit":{"type":"integer","minimum":1,"maximum":128,"default":64},"render":{"type":"boolean","default":false}},"additionalProperties":false}"""),
             Tool("get_camera_image", "See a verified still PNG by default (waitForStill true); waits up to two seconds and reports why if no frame qualifies. Prefers the newest exact vision commit within 500 ms of the newest eligible still frame. Set false for the latest received PNG. With annotate, select the latest vision-processed image and draw its own face/object boxes. If vision has yet to process an image, return the newest received image with visionProcessed=false. Success: PNG and metadata with imageId, latestReceivedImageId, colour/encoding, captureRobotTimestamp, ageMs, movingAtCapture, exposure-time headAngleRad, and liftInView with a pixel liftRegion when visible. Grayscale is the MCP default for full-width marker detection. Set color:true for a fresh verified color exposure (2s timeout) and restore grayscale afterward if temporary. Persistent color requests use set_camera_color; marker-critical grayscale has priority. Failure: isError when no qualifying frame exists, decode fails, or marker-gray refuses color.",
@@ -241,8 +241,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                 """{"type":"object","properties":{"name":{"type":"string","minLength":1,"maxLength":255},"detail":{"type":"boolean","default":false}},"additionalProperties":false}"""),
             Tool("unstick", "Recover only after a recent same-session drive stalled, twisted or had UnexpectedMovement. Backs up 40 mm slowly, lowers head and returns a fresh still PNG. Optionally retry crossing square-on with absolute headingRadians or imageId and x; distanceMm defaults to 60 and caps at 80. At most two attempts; cliff and pickup stay protected. Success: retreat and inspection, or requested crossing completed. Failure: no eligible drive failure, safety interruption, unavailable still frame, or retry limit; inspect reason and attempt results.",
                 """{"type":"object","properties":{"headingRadians":{"type":"number"},"imageId":{"type":"integer","minimum":0,"maximum":4294967295},"x":{"type":"integer","minimum":0,"maximum":319},"distanceMm":{"type":"number","minimum":1,"default":60},"detail":{"type":"boolean","default":false}},"additionalProperties":false}"""),
-            Tool("read_events", "Read a page after since and reuse its cursor. types and excludeTypes filter event names; significantOnly waits for significant matches. limit counts matching events before compaction. Success: a page, with gap=true if older events were evicted. An empty page after waiting is a timeout. Failure: isError for invalid arguments or a cursor from another feed.",
-                """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0},"waitMs":{"type":"integer","minimum":0,"maximum":30000,"default":0},"significantOnly":{"type":"boolean","default":false},"types":{"type":"array","items":{"type":"string","minLength":1}},"excludeTypes":{"type":"array","items":{"type":"string","minLength":1}},"limit":{"type":"integer","minimum":1,"default":100},"detail":{"type":"string","enum":["compact","full"],"default":"compact"}},"additionalProperties":false}"""),
+            Tool("read_events", "Read a page after since and reuse its cursor. types and excludeTypes filter event names; significantOnly waits for significant matches. Optional min_priority (low, normal, high) filters before pagination; high includes safety, link and action evidence even if not marked significant. limit counts matching events before compaction. Success: a page, with gap=true if older events were evicted. An empty page after waiting is a timeout. Failure: isError for invalid arguments or a cursor from another feed.",
+                """{"type":"object","properties":{"since":{"type":"integer","minimum":0,"default":0},"waitMs":{"type":"integer","minimum":0,"maximum":30000,"default":0},"significantOnly":{"type":"boolean","default":false},"min_priority":{"type":"string","enum":["low","normal","high"]},"types":{"type":"array","items":{"type":"string","minLength":1}},"excludeTypes":{"type":"array","items":{"type":"string","minLength":1}},"limit":{"type":"integer","minimum":1,"default":100},"detail":{"type":"string","enum":["compact","full"],"default":"compact"}},"additionalProperties":false}"""),
             Tool("list_animations", "Read loaded, triggers and clips without playing an animation. Success: the loaded catalogue; use case-sensitive trigger names with animation. Failure: loaded=false/empty lists mean the library is unavailable; invalid arguments or a read error set isError.", """{"type":"object","properties":{},"additionalProperties":false}"""),
         ]).ToArray();
     }
@@ -508,15 +508,22 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                     result = map.Metadata;
                     break;
                 case "get_state":
-                    NoArguments(args);
-                    result = bridge.GetState();
+                    if(args.EnumerateObject().Any(p=>p.Name!="detail"))throw new ArgumentException("Unknown get_state argument.");
+                    bool stateFull=false;
+                    if(args.TryGetProperty("detail",out var stateDetail))
+                    {
+                        if(stateDetail.ValueKind!=JsonValueKind.String||stateDetail.GetString() is not ("compact" or "full"))
+                            throw new ArgumentException("get_state detail must be compact or full.");
+                        stateFull=stateDetail.GetString()=="full";
+                    }
+                    result=bridge.GetDriverState(stateFull);
                     break;
                 case "list_animations":
                     NoArguments(args);
                     result = bridge.ListAnimations();
                     break;
                 case "read_events":
-                    if (args.EnumerateObject().Any(key => key.Name is not ("since" or "waitMs" or "types" or "excludeTypes" or "limit" or "detail" or "significantOnly")))
+                    if (args.EnumerateObject().Any(key => key.Name is not ("since" or "waitMs" or "types" or "excludeTypes" or "limit" or "detail" or "significantOnly" or "min_priority")))
                         throw new ArgumentException("Unknown read_events argument.");
                     long since = 0;
                     if (args.TryGetProperty("since", out var cursor) &&
@@ -544,8 +551,14 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                             throw new ArgumentException("'significantOnly' must be a boolean.");
                         significantOnly = significant.GetBoolean();
                     }
+                    string? minimumPriority=null;
+                    if(args.TryGetProperty("min_priority",out var priority))
+                    {
+                        if(priority.ValueKind!=JsonValueKind.String||priority.GetString() is not ("low" or "normal" or "high"))throw new ArgumentException("min_priority must be low, normal or high.");
+                        minimumPriority=priority.GetString();
+                    }
                     result = await bridge.ReadEventPageAsync(since, waitMs, limit,
-                        EventTypes(args, "types"), EventTypes(args, "excludeTypes"), full, token, significantOnly).ConfigureAwait(false);
+                        EventTypes(args, "types"), EventTypes(args, "excludeTypes"), full, token, significantOnly,minimumPriority).ConfigureAwait(false);
                     break;
                 default:
                     bool detailRequested = false;

@@ -60,7 +60,7 @@ public sealed partial class CozmoBridge
     private enum EventView { Full, Compact, Push }
 
     private BridgeEventPage CaptureEventPage(long since, int limit, HashSet<string>? include, HashSet<string>? exclude,
-        bool significantOnly = false, EventView view = EventView.Full, IReadOnlySet<long>? suppress = null)
+        bool significantOnly = false, EventView view = EventView.Full, IReadOnlySet<long>? suppress = null, EventPriority? minimumPriority = null)
     {
         ThrowIfDisposed();
         if (since > lastCursor)
@@ -78,7 +78,9 @@ public sealed partial class CozmoBridge
                 EventView.Compact => entry.CompactSignificant,
                 _ => item.Significant,
             };
-            if (suppress?.Contains(item.Cursor) != true && (!significantOnly || significant) &&
+            var priority=PriorityOf(item.Type);
+            if (suppress?.Contains(item.Cursor) != true && (!significantOnly || significant || (minimumPriority.HasValue&&priority==EventPriority.High)) &&
+                (!minimumPriority.HasValue||priority>=minimumPriority.Value) &&
                 (include is null || include.Contains(item.Type)) && exclude?.Contains(item.Type) != true)
             {
                 if (selected.Count == limit) break;
@@ -93,7 +95,7 @@ public sealed partial class CozmoBridge
     /// <summary>Reads a filtered, paginated event feed for MCP. Waiting observes the same filter.</summary>
     public async Task<JsonElement> ReadEventPageAsync(long since, int waitMs, int limit,
         IReadOnlyCollection<string>? types, IReadOnlyCollection<string>? excludeTypes, bool full,
-        CancellationToken token = default, bool significantOnly = false)
+        CancellationToken token = default, bool significantOnly = false, string? minPriority = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(since);
         ArgumentOutOfRangeException.ThrowIfNegative(waitMs);
@@ -101,14 +103,15 @@ public sealed partial class CozmoBridge
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         var include = types?.ToHashSet(StringComparer.Ordinal);
         var exclude = excludeTypes?.ToHashSet(StringComparer.Ordinal);
+        EventPriority? minimum=minPriority switch {null=>null,"low"=>EventPriority.Low,"normal"=>EventPriority.Normal,"high"=>EventPriority.High,_=>throw new ArgumentException("min_priority must be low, normal or high")};
         var page = await WaitEventPageAsync(since, waitMs, limit, include, exclude, significantOnly, token,
-            full ? EventView.Full : EventView.Compact).ConfigureAwait(false);
+            full ? EventView.Full : EventView.Compact,minimum).ConfigureAwait(false);
         return SerializeReadPage(page, full, significantOnly);
     }
 
     private async Task<BridgeEventPage> WaitEventPageAsync(long since, int waitMs, int limit,
         HashSet<string>? include, HashSet<string>? exclude, bool significantOnly, CancellationToken token,
-        EventView view = EventView.Full)
+        EventView view = EventView.Full, EventPriority? minimumPriority = null)
     {
         var clock = Stopwatch.StartNew();
         while (true)
@@ -117,7 +120,7 @@ public sealed partial class CozmoBridge
             Task signal;
             lock (eventGate)
             {
-                page = CaptureEventPage(since, limit, include, exclude, significantOnly, view);
+                page = CaptureEventPage(since, limit, include, exclude, significantOnly, view, minimumPriority:minimumPriority);
                 signal = eventAvailable.Task;
             }
             var remaining = TimeSpan.FromMilliseconds(waitMs) - clock.Elapsed;
