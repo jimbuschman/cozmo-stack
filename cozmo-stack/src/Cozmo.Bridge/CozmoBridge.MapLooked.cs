@@ -80,6 +80,36 @@ public sealed partial class CozmoBridge
             "flat-floor camera frustum centres; geometry only, not measured visibility, obstacles or safe floor");
     }
 
+    // C2 quiet policy: one offer per actual stop; cumulative displacement
+    // or yaw since the last offer, and a separate two-minute wall-clock cap.
+    internal sealed class QuietFrontierGate
+    {
+        private long _owner;
+        private bool _moving;
+        private long _stop;
+        private (long Owner,long Stop,uint Origin,double X,double Y,double Heading,DateTimeOffset Time)? _last;
+        internal void Observe(long owner,bool moving)
+        {
+            if(owner!=_owner){_owner=owner;_moving=moving;_stop=0;return;}
+            if(_moving&&!moving)_stop++;
+            _moving=moving;
+        }
+        internal bool MayOffer(DateTimeOffset now,long owner,uint origin,double x,double y,double heading,bool explore)
+        {
+            if(owner!=_owner||_moving)return false;
+            if(_last is not {} last)return true;
+            if(!explore&&now-last.Time<TimeSpan.FromMinutes(2))return false;
+            if(last.Owner!=owner)return true;
+            if(last.Stop==_stop)return false;
+            if(last.Origin!=origin) { _last=(owner,_stop,origin,x,y,heading,last.Time);return false; } // new reference, no inferred travel
+            return Math.Pow(x-last.X,2)+Math.Pow(y-last.Y,2)>=300*300 ||
+                Math.Abs(Math.IEEERemainder(heading-last.Heading,Math.Tau))>=Math.PI/4;
+        }
+        internal void Emitted(DateTimeOffset now,long owner,uint origin,double x,double y,double heading)
+            =>_last=(owner,_stop,origin,x,y,heading,now);
+    }
+    private readonly QuietFrontierGate quietFrontier=new();
+
     private readonly object frontierGate=new();
     private DateTimeOffset frontierLastAttempt=DateTimeOffset.MinValue;
     private bool frontierInFlight;
@@ -92,12 +122,15 @@ public sealed partial class CozmoBridge
     {
         var engine=Robot.Engine;
         if(!engine.Options.C2.MapImage||disposed)return;
-        lock(frontierGate)if(frontierInFlight||timeProvider.GetUtcNow()-frontierLastAttempt<TimeSpan.FromSeconds(30))return;
+        if(!engine.Options.C2.QuietState)lock(frontierGate)if(frontierInFlight||timeProvider.GetUtcNow()-frontierLastAttempt<TimeSpan.FromSeconds(30))return;
         using(engine.EnterSynchronousOwner())
         {
             // RobotStatePublished is after native Robot::Update 0x0052F6E4..0x0052F716.
             if(engine.Robot is not {} owner||!ReferenceEquals(owner.LastPublishedState,state)||
-                owner.StoredState is not {} observed||CaptureMoving(observed)||!engine.RoomMap.HasLooked(owner))return;
+                owner.StoredState is not {} observed)return;
+            bool moving=CaptureMoving(observed);
+            if(engine.Options.C2.QuietState)lock(frontierGate)quietFrontier.Observe(owner.C2MapOwnerEpoch,moving);
+            if(moving||!engine.RoomMap.HasLooked(owner))return;
         }
         ScheduleFrontierOffer();
     }
@@ -138,6 +171,11 @@ public sealed partial class CozmoBridge
                 live.ActionList.GetCurrentAction() is not null||ReadWorldPose() is not {} here||
                 Robot.LocalizationWorld.Maps.Current is not {} currentMap)return;
             owner=live;pose=here;map=currentMap;mapStamp=map.LastObservedTime;
+            if(engine.Options.C2.QuietState)lock(frontierGate)
+            {
+                quietFrontier.Observe(owner.C2MapOwnerEpoch,false);
+                if(!quietFrontier.MayOffer(timeProvider.GetUtcNow(),owner.C2MapOwnerEpoch,pose.OriginId,pose.XMm,pose.YMm,pose.HeadingRad,Volatile.Read(ref exploring)!=0))return;
+            }
             origin=new(owner.C2MapOwnerEpoch,pose.OriginId);
             var looked=CurrentLooked(engine.RoomMap.LookedLayers(owner));
             if(looked.Count==0)return;
@@ -180,6 +218,11 @@ public sealed partial class CozmoBridge
                 map.HasPlanningCollisionRay(new(current.XMm,current.YMm),new(candidate.WorldX,candidate.WorldY)))return;
             lock(frontierGate)
             {
+                if(engine.Options.C2.QuietState)
+                {
+                    if(!quietFrontier.MayOffer(timeProvider.GetUtcNow(),owner.C2MapOwnerEpoch,current.OriginId,current.XMm,current.YMm,current.HeadingRad,Volatile.Read(ref exploring)!=0))return;
+                    quietFrontier.Emitted(timeProvider.GetUtcNow(),owner.C2MapOwnerEpoch,current.OriginId,current.XMm,current.YMm,current.HeadingRad);
+                }
                 if(offeredFrontiers.Count>=128)offeredFrontiers.Remove(offeredFrontiers.MinBy(k=>k.Value).Key);
                 offeredFrontiers[(origin,LookedCell.At(candidate.WorldX,candidate.WorldY))]=timeProvider.GetUtcNow();
             }

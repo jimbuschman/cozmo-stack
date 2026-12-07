@@ -20,6 +20,22 @@ public sealed partial class CozmoBridge
         "low-battery", "on-charger", "off-charger", "link-lost", "link-still-lost", "reconnected", "go-home-stage", "explore-leg", "frontier-nearby", "place-nearby", "place-moved", "place-missing", "custom-object-seen", "custom-object-moved", "custom-object-missing",
     };
 
+    internal enum EventPriority { Low, Normal, High }
+    internal static EventPriority PriorityOf(string type)
+    {
+        // Highest priority is independent of routine-significance coalescing.
+        // Keep safety, link and native terminal action evidence even when
+        // a client selected a narrower significant event set.
+        if(type is "off-treads-changed" or "cliff-detected" or "cliff-cleared" or "unexpected-movement" or
+            "reaction-changed" or "behavior-request-not-runnable" or "action-completed" or "outcome-closed" or
+            "animation-cut-off-by-robot" or "animation-aborted" or "robot-disconnected" or "link-lost" or "link-still-lost" or "reconnected" or
+            "low-battery" or "on-charger" or "off-charger" or "going-to-sleep" or "sleep-cancelled" or
+            "go-home-stage" or "explore-leg" or "robot-stopped")return EventPriority.High;
+        if(type is "robot-state" or "frontier-nearby" or "place-nearby" or "animation-started" or "animation-ended")return EventPriority.Low;
+        return DefaultSignificantTypes.Contains(type)||type is "face-lost" or "face-id-changed" or "needs-changed"?
+            EventPriority.Normal:EventPriority.Low;
+    }
+
     private volatile object eventCaller = new();
     private readonly TimeProvider timeProvider;
     private readonly HashSet<string> significantTypes;

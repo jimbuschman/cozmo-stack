@@ -60,6 +60,22 @@ public sealed partial class CozmoBridge
         {JsonValueKind.True=>true,JsonValueKind.False=>false,_=>null};
     private static double? NarrationNumber(JsonElement element,string name)=>element.ValueKind==JsonValueKind.Object?NumberField(element,name):null;
 
+    // Caller holds eventGate. Native action completion is recorded even in Freeplay.
+    private NarrationAction? LatestNarrationAction()
+    {
+        NarrationAction? action=narrationLastAction;
+        // A Freeplay completion can be the last recorded action even when no
+        // tool was called. Use native action type and result, not a guessed aim.
+        var latestCompletion=events.Reverse().Select(e=>e.Full).FirstOrDefault(e=>e.Cursor>contextSessionStart&&e.Type=="action-completed");
+        if(latestCompletion is {} completed&&(action is null||completed.TimestampUtc>action.TimestampUtc)&&
+            UIntField(Property(completed.Payload,"completion"),"actionType") is uint type&&
+            UIntField(Property(completed.Payload,"completion"),"result") is uint result)
+        {
+            action=new(RobotActionType.NameOf(unchecked((int)type))??$"action {type}", "native "+(TextField(completed.Payload,"resultName")??$"0x{result:X8}"),completed.TimestampUtc);
+        }
+        return action;
+    }
+
     private NarrationFacts CaptureNarrationFacts(JsonElement state,ContextSighting[] all,DateTimeOffset now)
     {
         var owner=Robot.Engine.Robot;
@@ -111,16 +127,7 @@ public sealed partial class CozmoBridge
             }
             sightings.Add(new(sight.Kind,sight.Id,name,sight.AgeMs,sight.Stale,distance,bearing));
         }
-        NarrationAction? action=narrationLastAction;
-        // A Freeplay completion can be the last recorded action even when no
-        // tool was called. Use native action type and result, not a guessed aim.
-        var latestCompletion=events.Reverse().Select(e=>e.Full).FirstOrDefault(e=>e.Cursor>contextSessionStart&&e.Type=="action-completed");
-        if(latestCompletion is {} completed&&(action is null||completed.TimestampUtc>action.TimestampUtc)&&
-            UIntField(Property(completed.Payload,"completion"),"actionType") is uint type&&
-            UIntField(Property(completed.Payload,"completion"),"result") is uint result)
-        {
-            action=new(RobotActionType.NameOf(unchecked((int)type))??$"action {type}", "native "+(TextField(completed.Payload,"resultName")??$"0x{result:X8}"),completed.TimestampUtc);
-        }
+        NarrationAction? action=LatestNarrationAction();
         var recent=events.Reverse().Select(e=>e.Full).FirstOrDefault(e=>e.Cursor>contextSessionStart&&e.Significant);
         DateTimeOffset? last=recent?.TimestampUtc;
         if(action is {} latest&&(last is null||latest.TimestampUtc>last))last=latest.TimestampUtc;

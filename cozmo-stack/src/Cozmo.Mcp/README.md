@@ -80,7 +80,7 @@ needs copy through the native pause handler and adds no robot NV write.
 Append `"--needs", "real"` to the configuration arguments for the original decay.
 At runtime, `set_needs_mode` takes `{"mode":"full"}` or `{"mode":"real"}`.
 In real mode, `set_needs` takes `{"repair":0.7,"energy":0.8,"play":0.9}`;
-native clamping/reporting still applies. `get_state.needs` reports the mode,
+native clamping/reporting still applies. The full `get_state` reply (detail:"full") includes `needs`, which reports the mode,
 loaded/applied status, pause and levels. These host inputs have no native action
 result code; their tool result confirms the setting/report instead.
 
@@ -169,7 +169,7 @@ wait. A regular tool call can run while another call waits. Use
 significant events. The `significant` flag is on each event record.
 The default remains all event types. Reuse the returned cursor after a timeout too.
 
-`get_state` includes `isCharging`, `knownChargers` (world ID and pose state), and
+The full `get_state` reply includes `isCharging`, `knownChargers` (world ID and pose state), and
 `relative` coordinates for located cubes, chargers and observed faces. Coordinates
 are in millimetres, in MAIN robot axes; `distanceMm` is planar distance and
 `bearingDeg` is atan2(y,x), positive to the robot's left. A null relative pose means
@@ -253,7 +253,7 @@ Use `--significant-events face-recognised,reaction-changed` to replace the
 list at startup, or pass `significantEventTypes` when constructing a bridge.
 The setting applies to all readers in that process.
 
-`get_state.physical` and `physicalReactionChecks` expose raw sensor units and the
+Full `get_state` diagnostics `physical` and `physicalReactionChecks` expose raw sensor units and the
 last actual strategy checks; they do not re-run reactions. `get_map` charger
 estimates include pitch, roll and the sighting/current viewing angles. The
 `hiccups-started` host event identifies a scheduled versus overfeeding-triggered
