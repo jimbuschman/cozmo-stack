@@ -1,9 +1,10 @@
 using Cozmo.Protocol;
+using Cozmo.Robot.Manipulation;
 
 namespace Cozmo.Robot.Vision;
 
-// C2 host policy, not native map semantics: only a continuous straight
-// accepted F0 traversal with clear cliff flags can certify a local crossing.
+// C2 host policy, not native map semantics: accepted F0 travel with clear
+// cliff flags can certify a local crossing or directly covered fragment.
 // Native UFRS 0x00512C5A..0x00512F22 admits pose/frame and movement state;
 // native robot footprint 0x00514DB0 supplies the clearance scale. No proof
 // is stitched across a localization frame, pickup, telemetry gap or surface.
@@ -11,7 +12,14 @@ internal sealed class C2EdgeTravel
 {
     private readonly object _gate=new();
     private readonly List<(Vec2 Start,Vec2 End)> _spans=new();
-    private (uint Origin,uint Frame,uint Stamp,Vec2 Point)? _last;
+    // Only actual accepted moving telemetry, never extrapolated swept space.
+    // Native main-pose quad at 0x00514DB0, inset by the native planner's
+    // 7 mm body padding (0x004FD4EE) rather than claiming the overhang.
+    // Host policy, bounded local proof; losing an old sample is conservative.
+    private readonly record struct FootprintSample(uint Stamp,Vec2 Point,double Cos,double Sin);
+    private readonly List<(FootprintSample Prior,FootprintSample Current)> _covered=new();
+    private const int FootprintSampleCap=2048;
+    private (uint Origin,uint Frame,uint Stamp,Vec2 Point,float Angle)? _last;
     private Vec2? _start;
     private Vec2 _end;
     private uint? _origin,_frame;
@@ -33,17 +41,20 @@ internal sealed class C2EdgeTravel
         lock(_gate)
         {
             if(_origin!=state.PoseOriginId||_frame!=state.PoseFrameId)
-            {_origin=state.PoseOriginId;_frame=state.PoseFrameId;_spans.Clear();_start=null;_last=null;}
+            {_origin=state.PoseOriginId;_frame=state.PoseFrameId;_spans.Clear();_covered.Clear();_start=null;_last=null;}
             Vec2 p=new(state.Pose.X,state.Pose.Y);
             if(state.Has(RobotStatusFlag.IsPickedUp)||state.Has(RobotStatusFlag.IsFalling))
-            {_spans.Clear();_start=null;_last=null;return;}
-            if(!safe||!double.IsFinite(p.X)||!double.IsFinite(p.Y))
-            {Finish();_last=null;return;}
-            var prior=_last;_last=(state.PoseOriginId,state.PoseFrameId,state.Timestamp,p);
+            {_spans.Clear();_covered.Clear();_start=null;_last=null;return;}
+            if(!safe||!double.IsFinite(p.X)||!double.IsFinite(p.Y)||!float.IsFinite(state.Pose.Angle))
+            {Finish();_covered.Clear();_last=null;return;}
+            var prior=_last;_last=(state.PoseOriginId,state.PoseFrameId,state.Timestamp,p,state.Pose.Angle);
             if(prior is not {} old || !state.Has(RobotStatusFlag.AreWheelsMoving))
             {Finish();return;}
             uint dt=unchecked(state.Timestamp-old.Stamp);var delta=p-old.Point;
             if(dt==0||dt>250||delta.Length>20){Finish();return;}
+            _covered.Add((new(old.Stamp,old.Point,Math.Cos(old.Angle),Math.Sin(old.Angle)),
+                new(state.Timestamp,p,Math.Cos(state.Pose.Angle),Math.Sin(state.Pose.Angle))));
+            if(_covered.Count>FootprintSampleCap)_covered.RemoveAt(0);
             if(delta.Length<.2)return;
             if(_start is {} first)
             {
@@ -63,6 +74,35 @@ internal sealed class C2EdgeTravel
             return _start is {} start && Crosses(start,_end,line);
         }
     }
+    // C2-DESK-EDGE-2: a fragment fully within two consecutive actual
+    // cliff-free body footprints AFTER its observation is local evidence.
+    // Both endpoints must fit both real samples; never extrapolate from
+    // samples or infer that the continuation of the edge is safe.
+    internal bool CoveredSince(RoomOrigin origin,uint? observedAt,Vec2[] line)
+    {
+        if(origin.ArchiveId!=Guid.Empty || observedAt is not uint stamp || line.Length!=2)return false;
+        lock(_gate)
+        {
+            if(origin.Id!=_origin)return false;
+            for(int i=_covered.Count-1;i>=0;i--)
+            {
+                var sample=_covered[i];
+                if(unchecked((int)(sample.Prior.Stamp-stamp))<=0)continue;
+                static bool Contains(FootprintSample sample,Vec2 v)
+                {
+                    var d=v-sample.Point;
+                    double x=d.X*sample.Cos+d.Y*sample.Sin,y=-d.X*sample.Sin+d.Y*sample.Cos;
+                    return x>=LatticeEnvironment.RobotBackMm+LatticeEnvironment.RobotPaddingMm &&
+                        x<=LatticeEnvironment.RobotFrontMm-LatticeEnvironment.RobotPaddingMm &&
+                        Math.Abs(y)<=LatticeEnvironment.RobotHalfWidthMm-LatticeEnvironment.RobotPaddingMm;
+                }
+                if(Contains(sample.Prior,line[0])&&Contains(sample.Prior,line[1])&&
+                    Contains(sample.Current,line[0])&&Contains(sample.Current,line[1]))return true;
+            }
+            return false;
+        }
+    }
+
     private static bool Crosses(Vec2 start,Vec2 end,Vec2[] line)
     {
         var d=end-start;var edge=line[1]-line[0];double len=d.Length,edgeLen=edge.Length;
@@ -95,7 +135,7 @@ public sealed partial class MemoryMap
             for(int i=0;i<n;i++)
             {
                 Vec2[] fragment=[line[0]+(line[1]-line[0])*(i/(double)n),line[0]+(line[1]-line[0])*((i+1)/(double)n)];
-                yield return hazard with { CurrentPolygon=fragment,Crossable=_c2EdgeTravel.Verifies(fragment) };
+                yield return hazard with { CurrentPolygon=fragment,Crossable=_c2EdgeTravel.Verifies(fragment)||_c2EdgeTravel.CoveredSince(hazard.Origin,hazard.ObservedTimestamp,fragment) };
             }
         }
     }
