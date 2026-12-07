@@ -1288,6 +1288,12 @@ public sealed partial class BlockWorld
         }
         using var poseGate = LogCallbackDeferral.EnterGated(owner.PoseTreeGate);
         var origin = owner.GetNativeOrigin(owner.CurrentOriginId);               // [[Robot+0x294]+0x14]
+        // C2 policy: refuse the 0x0051583C..50 cross-root branch before S2 can write history.
+        if(owner.Engine.Options.C2.MapFreshOrigin && !PoseTreeNode.HasSameRoot(existing.NativePose.Node,origin.Node))
+        {
+            owner.Engine.EmitStackLog($"C2:map-fresh-origin: refused cross-origin localization to {existing.OriginId} (0x00515992)");
+            return 1;
+        }
         // The S11 split (0x0051583C..0x00515850) is tested at its engine position, after S10 (LOCALIZE-CROSS-ORIGIN-1, census X0/X1).
         // Stack limitation, visible: S14 (the native SetLocalizedTo with the camera, 0x0051238C) cannot run for an existing object whose pose carries the
         // stack's legacy frame flag. A live sighting's stored pose no longer does (the flag came from ClampPoseToFlat, which now keeps its input's frame
@@ -2290,7 +2296,12 @@ public sealed partial class BlockWorld
             bool correctedCharger = chargerCorrected && instance.Type==ObjectType.Charger_Basic &&
                 match is {PoseState:PoseState.Known} && match.OriginId==CurrentOriginId;
             if(correctedCharger)confirmed=true;
-            if (match is not null) instance.ObjectId = match.ObjectId; else instance.SetID();   // 0x00620C4E..0x00620C5A
+            if (match is not null) instance.ObjectId = match.ObjectId;
+            // C2 keeps only the charger ID, not the old confirmation/pose. Native ID
+            // selection for all other types is unchanged (0x00620C4E..0x00620C5A).
+            else if(instance.Type==ObjectType.Charger_Basic && c2Owner?.Engine.Options.C2.MapFreshOrigin==true && c2Owner.C2FreshChargerId is uint preserved)
+                instance.ObjectId=preserved;
+            else instance.SetID();
 
             var before = GetLocatedObjectByIdHelper(instance.ObjectId);
             var prevPose = before?.Pose ?? Pose3d.Identity;
@@ -2328,7 +2339,7 @@ public sealed partial class BlockWorld
                     memoryOwner.Engine.C2ChargerMemory.Observe(memoryOwner,instance,located.ObjectId,robotAtSighting,
                         marker is null ? null : C2ChargerMemory.MarkerLooksSquare(marker,camera.Calibration));
                 }
-            if (c2Owner is { } roomOwner && roomOwner.Engine.Options.C2.MapReanchor)
+            if (c2Owner is { } roomOwner && (roomOwner.Engine.Options.C2.MapReanchor || roomOwner.Engine.Options.C2.MapFreshOrigin))
                 roomOwner.Engine.RoomMap.Observe(roomOwner, instance, located);
             if (c2Owner is { } anchorOwner && before is null && instance.Type==ObjectType.Charger_Basic &&
                 anchorOwner.Engine.Options.C2.ChargerLocalize)
@@ -2514,7 +2525,11 @@ public sealed partial class BlockWorld
                 foreach (var e in _confirmations.Values)
                     if (e.Stored is { } s && s.Family == observed.Family && s.Type == observed.Type) return s;
             var other = FindLocatedObjectHelper(FamilyTypeFilter(observed, OriginMode.NotInRobotFrame), null, true);   // (c) 0x00506524..0x00506540
-            if (other is not null) return other;
+            if (other is not null)
+            {
+                if(NativeSnapshotOwner?.Invoke() is not {} owner || !owner.Engine.Options.C2.MapFreshOrigin)return other;
+                owner.Engine.EmitStackLog($"C2:map-fresh-origin: ignored candidate from origin {other.OriginId} (0x00506524..40)");
+            }
             return FindConnectedObjectHelper(FamilyTypeFilter(observed), null, false);      // (d) 0x0050669C
         }
         // C2 custom-object path uses the native custom tolerance; old non-custom candidate is unchanged.
@@ -4110,6 +4125,8 @@ public sealed partial class BlockWorld
             charger = CreateActiveObjectByType(ObjectType.Charger_Basic, -1, 0)!;
             var connected = FindConnectedObjectHelper(filter, null, false);
             if (connected is not null) charger.ObjectId = connected.ObjectId;
+            else if(NativeSnapshotOwner?.Invoke() is {} owner && owner.Engine.Options.C2.MapFreshOrigin && owner.C2FreshChargerId is uint preserved)
+                charger.ObjectId=preserved;
             else charger.SetID();
         }
         AddContactChargerObservation(charger, dock, robotPose);

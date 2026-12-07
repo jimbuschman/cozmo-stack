@@ -222,6 +222,7 @@ public sealed partial class CozmoBridge
             knownCubes = cubes,
             customObjects = CustomObjectViews(connected?Robot.Engine.Robot:null,ReadWorldPose()).Take(16).ToArray(),
         }, Json);
+        result=AttachFreshMap(result,ReadFreshMap(connected?Robot.Engine.Robot:null));
         if(!Robot.Engine.Options.C2.SurfaceBoundary)return result;
         var withSurface=System.Text.Json.Nodes.JsonNode.Parse(result.GetRawText())!.AsObject();
         withSurface["surfaceBoundary"]=JsonSerializer.SerializeToNode(Robot.Engine.SurfaceBoundary.Status(connected ? Robot.Engine.Robot : null,Robot.LocalizationWorld),Json);

@@ -4,7 +4,7 @@ internal sealed partial class C2RoomMap
 {
     internal RoomPose? TransformToCurrent(EngineRobot owner,RoomOrigin origin)
     {
-        lock(_gate)return PathsTo(new(owner.C2MapOwnerEpoch,owner.CurrentOriginId)).TryGetValue(origin,out var path)?path.Pose:null;
+        lock(_gate)return PathsTo(new(owner.C2MapOwnerEpoch,owner.CurrentOriginId),freshOnly:owner.Engine.Options.C2.MapFreshOrigin).TryGetValue(origin,out var path)?path.Pose:null;
     }
 
     // A human-confirmed correspondence joins two existing, disconnected coordinate
@@ -12,7 +12,7 @@ internal sealed partial class C2RoomMap
     internal bool TryHintJoin(EngineRobot owner,RoomOrigin source,RoomPose sourcePose,RoomPose currentPose,out RoomPose shift,bool allowEmptyNativeSource=false)
     {
         shift=default;
-        if(!owner.Engine.Options.C2.MapReanchor||owner.Lifetime.Destroying||!ReferenceEquals(owner.Engine.Robot,owner))return false;
+        if(owner.Engine.Options.C2.MapFreshOrigin||!owner.Engine.Options.C2.MapReanchor||owner.Lifetime.Destroying||!ReferenceEquals(owner.Engine.Robot,owner))return false;
         var current=new RoomOrigin(owner.C2MapOwnerEpoch,owner.CurrentOriginId);
         lock(_gate)
         {

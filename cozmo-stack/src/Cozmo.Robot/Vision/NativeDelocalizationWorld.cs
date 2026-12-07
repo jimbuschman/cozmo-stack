@@ -48,14 +48,23 @@ public sealed partial class BlockWorld
         var deleted=new List<ObservableObject>();
         uint[] origins;
         lock(_gate){CurrentOriginId=currentOrigin;origins=_located.Keys.Select(k=>k.Origin).Distinct().ToArray();}
+        bool fresh=owner?.Engine.Options.C2.MapFreshOrigin==true && currentOrigin==mapOrigin;
         foreach(var id in origins)
         {
-                if(id==currentOrigin||AnyRemainingLocalizableObjects(id))
+                if(id==currentOrigin||(!fresh&&AnyRemainingLocalizableObjects(id)))
                     Source(EngineLogLevel.Debug,"BlockWorld","BlockWorld.DeleteObjectsFromZombieOrigins.KeepingOrigin",FormattableString.Invariant($"Origin {unchecked((int)id)} is still good (keeping objects)"));
                 else
                 {
-                    Source(EngineLogLevel.Info,"BlockWorld","BlockWorld.DeleteObjectsFromZombieOrigins.DeletingOrigin",FormattableString.Invariant($"Deleting objects from Origin {unchecked((int)id)} because it was zombie"));
-                    lock(_gate)foreach(var key in _located.Keys.Where(k=>k.Origin==id).ToArray()){deleted.Add(_located[key]);_located.Remove(key);}
+                    if(fresh)
+                        owner!.Engine.EmitStackLog($"C2:map-fresh-origin: dropping origin {id} (native keep test 0x00620948..5E)");
+                    else Source(EngineLogLevel.Info,"BlockWorld","BlockWorld.DeleteObjectsFromZombieOrigins.DeletingOrigin",FormattableString.Invariant($"Deleting objects from Origin {unchecked((int)id)} because it was zombie"));
+                    lock(_gate)foreach(var key in _located.Keys.Where(k=>k.Origin==id).ToArray())
+                    {
+                        var obj=_located[key];
+                        if(fresh && obj.Type==Cozmo.Protocol.ObjectType.Charger_Basic)
+                            owner!.C2FreshChargerId=obj.ObjectId;
+                        deleted.Add(obj);_located.Remove(key);
+                    }
                 }
         }
         CreateLocalizedMemoryMap(mapOrigin);SelectedObjectId=null;

@@ -30,6 +30,7 @@ public sealed partial class CozmoBridge
         bool joined=false;string mode=args.Text("mode"),reason;
         var map=engine.RoomMap;
         double? heading=args.OptionalNumber("headingRadians") is float supplied ? Math.Atan2(Math.Sin(supplied),Math.Cos(supplied)) : null;
+        if(engine.Options.C2.MapFreshOrigin && mode=="landmark")return Task.FromResult(Refused("C2:map-fresh-origin keeps historical map layers detached"));
         if(mode=="landmark")
         {
             if(args.OptionalUInt("originId") is not uint origin||args.OptionalUInt("landmarkId") is not uint landmark||args.OptionalUInt("objectId") is not uint live)
@@ -82,6 +83,7 @@ public sealed partial class CozmoBridge
             }
             else
             {
+                if(engine.Options.C2.MapFreshOrigin)return Task.FromResult(Refused("C2:map-fresh-origin keeps historical map layers detached"));
                 // A point correspondence alone cannot determine the relative yaw.
                 // Caller must explicitly provide heading in the selected map or
                 // confirm the saved heading before joining disconnected roots.

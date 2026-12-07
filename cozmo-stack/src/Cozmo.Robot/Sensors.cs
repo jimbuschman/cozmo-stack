@@ -1206,7 +1206,16 @@ public sealed class CozmoSensors
                     if(treadsChanged && er is not null)
                     {
                         _robot.LocalizationWorld.ResetPoseFrameMismatch();
-                        er.Delocalize((s.Status&2)!=0); // BEFORE detectors/stats; this state is not added
+                        bool freshPutdown=er.Engine.Options.C2.MapFreshOrigin && er.C2FreshPickupPending && OffTreads.Current==OffTreadsState.OnTreads;
+                        bool freshCharger=freshPutdown && s.Has(RobotStatusFlag.IsOnCharger);
+                        if(freshPutdown)er.C2FreshPickupPending=false;
+                        er.Delocalize((s.Status&2)!=0,freshCharger?"placed on charger after pickup":OffTreads.Current==OffTreadsState.OnTreads?"returned to treads":"left treads"); // 0x00512B88..BA6
+                        // Contacts were applied before native delocalization; re-observe in the fresh frame.
+                        if(freshCharger && !er.Lifetime.Destroying && ReferenceEquals(_robot.Engine.Robot,er))
+                        {
+                            using var source=Vision.Pose3d.UseSourceLog((l,c,k,t)=>er.Engine.EmitSourceLog(l,c,k,t),er.Engine.Das.ForceFlushNow);
+                            LogCallbackDeferral.RunGated(er.PoseTreeGate,()=>_robot.LocalizationWorld.ObserveChargerFromContacts(er.GetCheckedMainPose()));
+                        }
                         er.LastFullStateResult=0;runTail=true;
                     }
                     else if(er is not null)

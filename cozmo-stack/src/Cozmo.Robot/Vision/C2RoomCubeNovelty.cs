@@ -27,7 +27,7 @@ internal sealed partial class C2RoomMap
     // compared at connection time, with its original timestamp/coordinates.
     internal void ConfirmCubeFactory(EngineRobot owner,ObservableObject located,uint factoryId)
     {
-        if(!owner.Engine.Options.C2.MapReanchor || factoryId==0 || located.FactoryId!=factoryId ||
+        if(owner.Engine.Options.C2.MapFreshOrigin || !owner.Engine.Options.C2.MapReanchor || factoryId==0 || located.FactoryId!=factoryId ||
             !located.IsLocated || !CubeGeometry.IsCube(located.Type) || located.OriginId!=owner.CurrentOriginId ||
             owner.Lifetime.Destroying || !ReferenceEquals(owner.Engine.Robot,owner) || owner.StoredState is not {} state)return;
         var current=new RoomOrigin(owner.C2MapOwnerEpoch,owner.CurrentOriginId);

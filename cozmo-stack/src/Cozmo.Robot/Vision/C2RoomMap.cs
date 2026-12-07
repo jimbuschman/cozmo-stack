@@ -102,13 +102,14 @@ internal sealed partial class C2RoomMap
             var layer = GetLayer(current);
             if (layer.Objects.TryGetValue(sighting.Key, out var previous) &&
                 unchecked((int)(sighting.Timestamp - previous.Timestamp)) <= 0) return;
-            var connected = PathsTo(current);
-            novelty=CompareMemoryCube(owner,current,layer,sighting,connected,out comparison);
+            var connected = PathsTo(current,freshOnly:owner.Engine.Options.C2.MapFreshOrigin);
+            if(!owner.Engine.Options.C2.MapFreshOrigin)novelty=CompareMemoryCube(owner,current,layer,sighting,connected,out comparison);
             // A factory ID identifies the physical unit, not a reused world ID.
             if (sighting.FactoryId != 0)
                 foreach (var duplicate in layer.Objects.Where(p=>p.Key!=sighting.Key && p.Value.IsNativeMarker &&
                     p.Value.FactoryId==sighting.FactoryId).Select(p=>p.Key).ToArray()) layer.Objects.Remove(duplicate);
             layer.Objects[sighting.Key] = sighting;
+            if(owner.Engine.Options.C2.MapFreshOrigin)return; // historical layers remain detached
             // Prefer archive components with physical radio identities, then the
             // latest actual observations, not dictionary/old archive insertion order.
             var ranks=new Dictionary<RoomOrigin,int>();
@@ -201,7 +202,7 @@ internal sealed partial class C2RoomMap
     // (0x00515992..0x005159B2). Its measured transform takes precedence.
     internal void NativeJoin(EngineRobot owner, uint from, uint to, Pose3d transform,uint anchorFactoryId=0)
     {
-        if (from == to) return;
+        if (from == to || owner.Engine.Options.C2.MapFreshOrigin) return;
         var a = new RoomOrigin(owner.C2MapOwnerEpoch, from);
         var b = new RoomOrigin(owner.C2MapOwnerEpoch, to);
         lock (_gate)
@@ -230,9 +231,10 @@ internal sealed partial class C2RoomMap
         GetLayer(to).Joins[from] = new(from, transform.Inverse(), at,hint,verified,twoLandmarks,surfaceProof,chargerRelative);
     }
 
-    private Dictionary<RoomOrigin, RoomPath> PathsTo(RoomOrigin current,bool limitAutomatic=true)
+    private Dictionary<RoomOrigin, RoomPath> PathsTo(RoomOrigin current,bool limitAutomatic=true,bool freshOnly=false)
     {
         var result = new Dictionary<RoomOrigin, RoomPath> { [current] = new(default, null, null,false,true,true,default) };
+        if(freshOnly)return result;
         var queue = new Queue<RoomOrigin>();
         int autoArchives=0;
         queue.Enqueue(current);
@@ -254,12 +256,18 @@ internal sealed partial class C2RoomMap
         return result;
     }
 
+    internal bool FreshChargerFound(EngineRobot owner)
+    {
+        lock(_gate)return _layers.TryGetValue(new(owner.C2MapOwnerEpoch,owner.CurrentOriginId),out var layer)&&
+            layer.Objects.Values.Any(o=>o.IsNativeMarker&&o.Type==ObjectType.Charger_Basic);
+    }
+
     internal RoomLayer[] Snapshot(EngineRobot? owner)
     {
         lock (_gate)
         {
             if (owner is null) return [];
-            var paths = PathsTo(new(owner.C2MapOwnerEpoch, owner.CurrentOriginId));
+            var paths = PathsTo(new(owner.C2MapOwnerEpoch, owner.CurrentOriginId),freshOnly:owner.Engine.Options.C2.MapFreshOrigin);
             return _layers.Where(pair => pair.Key.Epoch == owner.C2MapOwnerEpoch).Select(pair =>
             {
                 bool anchored = paths.TryGetValue(pair.Key, out var path);
