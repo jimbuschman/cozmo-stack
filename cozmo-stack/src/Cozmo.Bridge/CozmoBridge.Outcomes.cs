@@ -99,6 +99,15 @@ public sealed partial class CozmoBridge
                         (now - playback[^1].TimestampUtc).TotalMilliseconds);
                 return Unverified("no matching start and end reports from the robot");
             }
+            // C2 visual confirmation is stricter than carrying state (which
+            // can be set even after a missed pickup). Do not label F0 as physical proof.
+            if (response?["confirmed"] is JsonObject confirmation &&
+                intent.Command is ("pickup" or "put-down" or "stack"))
+            {
+                string? how=confirmation["how"]?.GetValue<string>();
+                return how=="engine result only" ? Unverified(how) :
+                    new("verified",how??"fresh visual evidence","vision",confirmation["lastSeenAgeMs"]?.GetValue<int>());
+            }
             if (intent.Command is "turn-to-face" or "track-face" or "search-for-face")
             {
                 var report = response?["report"];

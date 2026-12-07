@@ -608,6 +608,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                 string reason=(shaped["report"] as JsonObject)?["reason"]?.ToString()??shaped["detail"]?.ToString()??
                     shaped["error"]?.ToString()??(failed?"action failed":"completed");
                 string summary=failed?$"Cozmo could not complete {tool}: {reason.TrimEnd('.')}.":$"Cozmo completed {tool}.";
+                if(shaped["confirmed"]?["how"]?.ToString()=="engine result only") summary+=" Engine result only.";
+                if(shaped["held"]?.ToString()=="unconfirmed") summary+=" Held: unconfirmed.";
                 shaped["success"]=!failed;shaped["reason"]=reason;shaped["summary"]=summary;
                 result=JsonSerializer.SerializeToElement(shaped,Json);
                 if(!skillsDetail)
@@ -641,6 +643,8 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         var summary = status + (physical is null ? "" : "; physical " + physical) +
             (engine is null ? "" : "; engineResult " + engine) +
             (reason is null ? "" : "; " + reason.Replace('\n', ' ').Replace('\r', ' '));
+        if(node["confirmed"]?["how"]?.ToString()=="engine result only") summary+="; engine result only";
+        if(node["held"]?.ToString()=="unconfirmed") summary+="; held: unconfirmed";
         if (node["during"] is JsonObject during && during["events"] is JsonArray events)
         {
             var reactions = events.OfType<JsonObject>().Where(e => e["type"]?.ToString().Contains("reaction", StringComparison.OrdinalIgnoreCase) == true)

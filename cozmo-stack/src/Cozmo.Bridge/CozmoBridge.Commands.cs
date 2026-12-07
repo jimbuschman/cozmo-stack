@@ -266,6 +266,7 @@ public sealed partial class CozmoBridge : IDisposable
         }
 
         long callStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        var confirmationTarget = CaptureConfirmationTarget(command, parsed);
         var intent = BeginIntent(command, parsed);
         long startCursor = intent.Cursor;
         object? previousCaller = ActionRunner.CallerContext.Value;
@@ -288,6 +289,7 @@ public sealed partial class CozmoBridge : IDisposable
                 lock (eventGate)
                 {
                     var closed = JsonSerializer.SerializeToNode(unknown, Json)!.AsObject();
+                    if(Robot.Engine.Options.C2.OutcomeConfirm && ConfirmationCommand(command)) SetConfirmation(command,closed,new("engine result only",null,null,null));
                     closed["outcome"] = DescribeOutcome(intent, unknown, closed);
                     if (!disposed) AttachDuring(closed, startCursor, parsed.Text("duringDetail") == "full", null);
                     var reply=JsonSerializer.SerializeToElement(closed, Json);
@@ -318,6 +320,9 @@ public sealed partial class CozmoBridge : IDisposable
                 response["why"] = capture.Describe(result, response["truncatedByRobot"]?.GetValue<bool>() == true);
             if (response.ContainsKey("why") && command is ("go-home" or "mount-charger" or "come-here" or "search-for-face" or "explore"))
                 response["help"] = JsonSerializer.SerializeToNode(FailureHelp(command, parsed), Json);
+            if (confirmationTarget is not null)
+                await AttachConfirmation(command, confirmationTarget, result, response, cancellationToken).ConfigureAwait(false);
+            else if(Robot.Engine.Options.C2.OutcomeConfirm && ConfirmationCommand(command)) SetConfirmation(command,response,new("engine result only",null,null,null));
             var poseAfter = OutcomePose(command);
             lock (eventGate)
             {

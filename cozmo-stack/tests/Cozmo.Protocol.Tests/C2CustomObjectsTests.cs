@@ -16,10 +16,10 @@ public sealed class C2CustomObjectsTests
         {"label":"Desk box","kind":"box","markers":["Sdk2Circles","Sdk3Circles","Sdk4Circles","Sdk5Circles","Sdk2Diamonds","Sdk3Diamonds"],
          "sizes":{"depthMm":60,"widthMm":80,"heightMm":60,"markerWidthMm":32,"markerHeightMm":32},"unique":true}
         """;
-    private static CozmoEngineOptions Options(string path,bool enabled=true,bool mapPlaces=false,bool pickup=false,bool markGone=false)=>new()
+    private static CozmoEngineOptions Options(string path,bool enabled=true,bool mapPlaces=false,bool pickup=false,bool markGone=false,bool outcomeConfirm=false)=>new()
     {
         ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",FilesPath=path,
-        C2=CozmoC2Settings.Baseline with {CustomObjects=enabled,MapImage=enabled,MapPlaces=mapPlaces,CustomPickup=pickup,CarryGuard=pickup,MarkGone=markGone}
+        C2=CozmoC2Settings.Baseline with {CustomObjects=enabled,MapImage=enabled,MapPlaces=mapPlaces,CustomPickup=pickup,CarryGuard=pickup,MarkGone=markGone,OutcomeConfirm=outcomeConfirm}
     };
     private sealed class TempFolder:IDisposable
     {
@@ -328,7 +328,7 @@ public sealed class C2CustomObjectsTests
     public async Task CustomGripPickupUsesRealDockAndKeepsFullLift(bool carryCleared)
     {
         using var dir=new TempFolder();
-        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path,pickup:true));
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path,pickup:true,outcomeConfirm:true));
         Prepare(f);using var bridge=new CozmoBridge(f.Rig.Robot);
         var defined=await BridgeCommandTests.Invoke(bridge,"define-custom-object","""
             {"label":"Lamp","kind":"box","markers":["Sdk2Circles"],"pickable":true,"gripFace":"front",
@@ -373,6 +373,8 @@ public sealed class C2CustomObjectsTests
             Assert.Equal(carryCleared,cleared);
             Assert.DoesNotContain(f.Rig.SentSince(carriedMark).OfType<SetLiftHeight>(),l=>l.HeightMm<90);
             Assert.False(result.GetProperty("report").GetProperty("holdConfirmed").GetBoolean());
+            Assert.Equal("unconfirmed",result.GetProperty("held").GetString());
+            Assert.Equal("engine result only",result.GetProperty("confirmed").GetProperty("how").GetString());
             if(carryCleared){Assert.Equal("not-held",result.GetProperty("report").GetProperty("held").GetString());return;}
             f.M.Vision.World.SetPhysicalRobot(true);
             f.M.Vision.SetNativeOuterCalibration(f.M.Vision.Calibration!);
