@@ -176,7 +176,7 @@ public sealed partial class CozmoBridge
             }
         }
 
-        return JsonSerializer.SerializeToElement(new
+        var result = JsonSerializer.SerializeToElement(new
         {
             timestampUtc = DateTimeOffset.UtcNow,
             c2Extensions = Robot.Engine.Options.C2.ActiveExtensions,
@@ -222,6 +222,10 @@ public sealed partial class CozmoBridge
             knownCubes = cubes,
             customObjects = CustomObjectViews(connected?Robot.Engine.Robot:null,ReadWorldPose()).Take(16).ToArray(),
         }, Json);
+        if(!Robot.Engine.Options.C2.SurfaceBoundary)return result;
+        var withSurface=System.Text.Json.Nodes.JsonNode.Parse(result.GetRawText())!.AsObject();
+        withSurface["surfaceBoundary"]=JsonSerializer.SerializeToNode(Robot.Engine.SurfaceBoundary.Status(connected ? Robot.Engine.Robot : null,Robot.LocalizationWorld),Json);
+        return JsonSerializer.SerializeToElement(withSurface,Json);
     }
 
     private sealed record KnownFace(int FaceId, string? Name, uint? LastObservedTimestamp, bool Enrolled = false, RelativePose? Relative = null);

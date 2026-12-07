@@ -125,6 +125,7 @@ public sealed partial class MemoryMap
     internal Action<Vec2[],SourceMapData>? RememberC2Hazard;
     internal Func<MappedHazard[]>? ReadC2Hazards;
     internal Func<C2KeepOutZone[]>? ReadC2KeepOutZones;
+    internal Func<SurfacePolygon?>? ReadC2SurfaceBoundary;
     internal Action<string>? C2HazardDecision;
     internal Action<Vec2[],CliffMapData>? CliffInsertForTest;
     internal void InsertCliff(Vec2[] polygon, CliffMapData data)
@@ -237,6 +238,7 @@ public sealed partial class MemoryMap
     // C2 desk-edge policy: only a traversal-proven local seam is soft.
     internal bool HasPlanningCollisionRay(Vec2 from,Vec2 to)
     {
+        if(ReadC2SurfaceBoundary?.Invoke() is {} surface && (!surface.Allows(from)||!surface.Allows(to)))return true;
         if(ReadC2Hazards is null)return HasCollisionRayWithTypes(from,to);
         if(HasCollisionRayWithTypes(from,to,type=>MemoryMapTypes.BlocksTheRobot(type)&&!C2RoomMap.IsVisualEdge(type)))return true;
         if(C2UnverifiedEdgeBlocksRay(from,to))return true;

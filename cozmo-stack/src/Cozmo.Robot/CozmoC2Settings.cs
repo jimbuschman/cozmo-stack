@@ -39,6 +39,8 @@ public sealed record CozmoC2Settings
     public bool MapPlaces { get; init; }
     public const string CrossObstacleName = "C2:cross-obstacle";
     public bool CrossObstacle { get; init; }
+    public const string SurfaceBoundaryName = "C2:surface-boundary";
+    public bool SurfaceBoundary { get; init; }
     public const string OutcomeConfirmName = "C2:outcome-confirm";
     public bool OutcomeConfirm { get; init; }
     public const string MarkGoneName = "C2:mark-gone";
@@ -77,7 +79,7 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, EnergyBattery = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, EnergyBattery = true };
     /// <summary>
     /// A copy with the named extensions switched off (operator, 2026-12-04: test one extension against the engine path
     /// without turning every other extension off). Names are the logged ones, with or without the "C2:" prefix.
@@ -124,6 +126,7 @@ public sealed record CozmoC2Settings
             if (MapPlaces) active.Add(MapPlacesName);
             if (MarkGone) active.Add(MarkGoneName);
             if (OutcomeConfirm) active.Add(OutcomeConfirmName);
+            if (SurfaceBoundary) active.Add(SurfaceBoundaryName);
             if (CustomObjects) active.Add(CustomObjectsName);
             if (CustomObjects && CustomPickup) active.Add(CustomPickupName);
             if (CrossObstacle) active.Add(CrossObstacleName);
@@ -143,6 +146,7 @@ public sealed record CozmoC2Settings
 public sealed partial class CozmoEngine
 {
     internal Vision.C2RoomMap RoomMap { get; } = new();
+    internal Vision.C2SurfaceBoundary SurfaceBoundary { get; } = new();
     internal Vision.C2ChargerMemory C2ChargerMemory { get; } = new();
 }
 
@@ -158,10 +162,11 @@ public sealed partial class EngineRobot
     private RoomSurface _roomSurface = new(Guid.NewGuid());
     internal Guid C2RoomSurfaceId => Volatile.Read(ref _roomSurface).Id;
     internal bool C2RoomPickedUpSinceConnect { get; private set; }
+    internal uint? C2RoomSurfaceChangedAt {get;private set;}
     internal void C2RoomPickup()
     {
-        if (Engine.Options.C2.MapReanchor || Engine.Options.C2.ObstacleMemory)
-            { C2RoomPickedUpSinceConnect=true; Volatile.Write(ref _roomSurface,new RoomSurface(Guid.NewGuid())); }
+        if (Engine.Options.C2.MapReanchor || Engine.Options.C2.ObstacleMemory || Engine.Options.C2.SurfaceBoundary)
+            { C2RoomPickedUpSinceConnect=true; C2RoomSurfaceChangedAt=StoredState?.Timestamp; Volatile.Write(ref _roomSurface,new RoomSurface(Guid.NewGuid())); }
     }
     // A multi-stage docking command owns the original robot until all its attempts retire.
     internal bool C2DockInFlight;

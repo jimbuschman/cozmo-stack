@@ -45,6 +45,13 @@ internal sealed record Argument(string Name, string Type, string Description, do
             ["type"]="array",["description"]=Description,["minItems"]=1,["maxItems"]=6,["uniqueItems"]=true,
             ["items"]=new JsonObject{["type"]="string",["enum"]=JsonSerializer.SerializeToNode(Choices)}
         };
+        if(Type=="surface-points")return new JsonObject
+        {
+            ["type"]="array",["description"]=Description,["minItems"]=3,["maxItems"]=32,
+            ["items"]=new JsonObject{["type"]="object",["required"]=new JsonArray("xMm","yMm"),["additionalProperties"]=false,
+                ["properties"]=new JsonObject{["xMm"]=new JsonObject{["type"]="number",["minimum"]=-10000,["maximum"]=10000},
+                    ["yMm"]=new JsonObject{["type"]="number",["minimum"]=-10000,["maximum"]=10000}}}
+        };
         if(Type=="custom-sizes")
         {
             var fields=new JsonObject();
@@ -82,6 +89,11 @@ internal sealed record Argument(string Name, string Type, string Description, do
         "marker-array" => value.ValueKind==JsonValueKind.Array&&value.GetArrayLength() is >=1 and <=6&&
             value.EnumerateArray().All(e=>e.ValueKind==JsonValueKind.String&&Choices!.Contains(e.GetString()))&&
             value.EnumerateArray().Select(e=>e.GetString()).Distinct().Count()==value.GetArrayLength(),
+        "surface-points" => value.ValueKind==JsonValueKind.Array&&value.GetArrayLength() is >=3 and <=32&&
+            value.EnumerateArray().All(p=>p.ValueKind==JsonValueKind.Object&&p.EnumerateObject().Count()==2&&
+                p.TryGetProperty("xMm",out var x)&&p.TryGetProperty("yMm",out var y)&&
+                x.ValueKind==JsonValueKind.Number&&y.ValueKind==JsonValueKind.Number&&
+                x.TryGetDouble(out double xx)&&y.TryGetDouble(out double yy)&&Math.Abs(xx)<=10000&&Math.Abs(yy)<=10000),
         "custom-sizes" => value.ValueKind==JsonValueKind.Object&&
             value.EnumerateObject().All(e=>new[]{"sizeMm","depthMm","widthMm","heightMm","markerWidthMm","markerHeightMm"}.Contains(e.Name)&&
                 e.Value.ValueKind==JsonValueKind.Number&&e.Value.TryGetSingle(out float f)&&float.IsFinite(f)&&f>0&&f<=1000),

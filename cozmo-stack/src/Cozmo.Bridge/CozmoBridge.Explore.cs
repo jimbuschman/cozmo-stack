@@ -50,6 +50,7 @@ public sealed partial class CozmoBridge
         var lengths=Enumerable.Range(4,7).Select(i=>i*100d).Append(preferred)
             .Distinct().OrderBy(d=>Math.Abs(d-preferred)).Concat(new[]{300d,200d,minimum}).Where(d=>d>=minimum).Distinct().ToArray();
         RoomPose? clear=null;
+        var boundary=map.ReadC2SurfaceBoundary?.Invoke();
         foreach(double length in lengths)
         foreach(int degrees in new[]{0,45,-45,90,-90,135,-135,180})
         {
@@ -57,6 +58,7 @@ public sealed partial class CozmoBridge
             var forward=new Vec2(Math.Cos(direction),Math.Sin(direction));
             var left=new Vec2(-forward.Y,forward.X);
             var end=start+forward*length;
+            if(boundary is not null && (!boundary.Allows(start)||!boundary.Allows(end)))continue;
             // C2: avoid the failed heading sector near its last obstruction; the
             // native collision obstacle remains the actual planning safety input.
             if(blockedDirections?.Any(b=>(b.At-start).Length<minimum&&

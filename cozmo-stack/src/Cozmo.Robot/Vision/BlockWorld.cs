@@ -2355,7 +2355,11 @@ public sealed partial class BlockWorld
             _didObjectsChange = true;                                              // 0x006211E6
             _timeOfLastChange = Math.Max(timestamp, MapLastObservedTime);   // 0x00621214: AddAndUpdateObjects's own ts argument (0x00620B9C)
         }
-        return LocalizeRobotResultForTest?.Invoke() ?? potentials.LocalizeRobot();                                         // 0x00621304
+        uint localization=LocalizeRobotResultForTest?.Invoke() ?? potentials.LocalizeRobot(); // 0x00621304
+        // Anchor only from an accepted fresh, current-origin charger after native localization.
+        if(c2Owner is {} surfaceOwner && surfaceOwner.Engine.Options.C2.SurfaceBoundary &&
+            observations.Any(o=>o.Object.Type==ObjectType.Charger_Basic))surfaceOwner.Engine.SurfaceBoundary.Status(surfaceOwner,this);
+        return localization;
     }
 
     /// <summary>OV10 O4: positional unsigned-max merge; object timestamp is the preceding plain store.</summary>
