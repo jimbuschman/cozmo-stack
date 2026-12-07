@@ -16,10 +16,10 @@ public sealed class C2CustomObjectsTests
         {"label":"Desk box","kind":"box","markers":["Sdk2Circles","Sdk3Circles","Sdk4Circles","Sdk5Circles","Sdk2Diamonds","Sdk3Diamonds"],
          "sizes":{"depthMm":60,"widthMm":80,"heightMm":60,"markerWidthMm":32,"markerHeightMm":32},"unique":true}
         """;
-    private static CozmoEngineOptions Options(string path,bool enabled=true,bool mapPlaces=false,bool pickup=false,bool markGone=false,bool outcomeConfirm=false)=>new()
+    private static CozmoEngineOptions Options(string path,bool enabled=true,bool mapPlaces=false,bool pickup=false,bool markGone=false,bool outcomeConfirm=false,bool worldFacts=false)=>new()
     {
         ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",FilesPath=path,
-        C2=CozmoC2Settings.Baseline with {CustomObjects=enabled,MapImage=enabled,MapPlaces=mapPlaces,CustomPickup=pickup,CarryGuard=pickup,MarkGone=markGone,OutcomeConfirm=outcomeConfirm}
+        C2=CozmoC2Settings.Baseline with {CustomObjects=enabled,MapImage=enabled,MapPlaces=mapPlaces,CustomPickup=pickup,CarryGuard=pickup,MarkGone=markGone,OutcomeConfirm=outcomeConfirm,WorldFacts=worldFacts}
     };
     private sealed class TempFolder:IDisposable
     {
@@ -59,6 +59,68 @@ public sealed class C2CustomObjectsTests
             MarkerRenderer.Draw(image,lib,MarkerRenderer.RowForCode(lib,marker.Code),corners.Select(p=>p!.Value).ToArray());
         }
         f.Rig.CameraGrayFrame(id,stamp,image.Pixels);vision.WaitForProcessorIdle();f.Rig.Engine.VisionUpdateAllResultsFailed!();f.Rig.Tick();
+    }
+
+    [Fact]
+    public async Task LegacyCustomDefinitionGetsIdentityOnlyWhenFactBindsWithoutRetiringPose()
+    {
+        using var dir=new TempFolder();
+        using(var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(dir.Path)))
+        using(var b=new CozmoBridge(f.Rig.Robot))
+        {
+            Prepare(f);
+            Assert.Equal(Guid.Empty,(await Define(f,b)).DefinitionId);
+        }
+        using(var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(dir.Path,worldFacts:true)))
+        using(var b=new CozmoBridge(f.Rig.Robot))
+        {
+            Prepare(f);var definition=Assert.Single(f.Robot.C2CustomObjectDefinitions);
+            Assert.Equal(Guid.Empty,definition.DefinitionId);
+            for(uint i=700;i<705;i++){f.Motors();Frame(f,definition,i,150);}
+            var obj=Assert.Single(f.M.World.LocatedObjects.Where(o=>o.Type==definition.Type));
+            var reply=await BridgeCommandTests.Invoke(b,"remember-fact",JsonSerializer.Serialize(new {text="legacy marker",objectId=obj.ObjectId}));
+            Assert.Equal("confirmed",reply.GetProperty("status").GetString());
+            Assert.NotEqual(Guid.Empty,definition.DefinitionId);
+            Assert.Same(obj,f.M.World.GetLocatedObjectById(obj.ObjectId));
+        }
+        using(var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(dir.Path,worldFacts:true)))
+        using(var b=new CozmoBridge(f.Rig.Robot))
+        {
+            Assert.NotEqual(Guid.Empty,Assert.Single(f.Robot.C2CustomObjectDefinitions).DefinitionId);
+            var reply=await BridgeCommandTests.Invoke(b,"list-facts","{}");
+            Assert.False(Assert.Single(reply.GetProperty("report").GetProperty("facts").EnumerateArray()).GetProperty("orphaned").GetBoolean());
+        }
+    }
+
+    [Fact]
+    public async Task FactBoundToForgottenCustomDefinitionStaysOrphanedAfterSlotReuseAndRestart()
+    {
+        using var dir=new TempFolder();Guid factId,definitionId;
+        using(var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path,worldFacts:true)))
+        using(var b=new CozmoBridge(f.Rig.Robot))
+        {
+            Prepare(f);var definition=await Define(f,b);definitionId=definition.DefinitionId;Assert.NotEqual(Guid.Empty,definitionId);
+            for(uint i=700;i<705;i++){f.Motors();Frame(f,definition,i,150);}
+            var obj=Assert.Single(f.M.World.LocatedObjects.Where(o=>o.Type==definition.Type));
+            var remembered=await BridgeCommandTests.Invoke(b,"remember-fact",JsonSerializer.Serialize(new {text="marker measured 16mm",tag="object",objectId=obj.ObjectId}));
+            Assert.Equal("confirmed",remembered.GetProperty("status").GetString());
+            var fact=remembered.GetProperty("report").GetProperty("fact");
+            factId=fact.GetProperty("factId").GetGuid();Assert.False(fact.GetProperty("orphaned").GetBoolean());
+            var forgotten=await BridgeCommandTests.Invoke(b,"forget-custom-object","""{"label":"Desk box"}""");
+            Assert.Equal("confirmed",forgotten.GetProperty("status").GetString());
+            var list=await BridgeCommandTests.Invoke(b,"list-facts","{}");
+            Assert.True(Assert.Single(list.GetProperty("report").GetProperty("facts").EnumerateArray()).GetProperty("orphaned").GetBoolean());
+            var replacement=await Define(f,b);Assert.Equal(definition.Type,replacement.Type);Assert.NotEqual(definitionId,replacement.DefinitionId);
+        }
+        using(var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path,worldFacts:true)))
+        using(var b=new CozmoBridge(f.Rig.Robot))
+        {
+            var list=await BridgeCommandTests.Invoke(b,"list-facts","{}");
+            var fact=Assert.Single(list.GetProperty("report").GetProperty("facts").EnumerateArray());
+            Assert.Equal(factId,fact.GetProperty("factId").GetGuid());
+            Assert.True(fact.GetProperty("orphaned").GetBoolean());
+            Assert.Equal("Desk box",fact.GetProperty("objectLabel").GetString());
+        }
     }
 
     [Fact]

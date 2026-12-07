@@ -43,6 +43,7 @@ public sealed partial class CozmoBridge
 
     private static bool ValidCustomConfig(CustomObjectDefinition[] definitions)=>definitions.Length<=20&&
         definitions.All(d=>d is not null&&d.Valid)&&
+        definitions.Where(d=>d.DefinitionId!=Guid.Empty).Select(d=>d.DefinitionId).Distinct().Count()==definitions.Count(d=>d.DefinitionId!=Guid.Empty)&&
         definitions.Select(d=>d.Type).Distinct().Count()==definitions.Length&&
         definitions.Select(d=>d.Label).Distinct(StringComparer.OrdinalIgnoreCase).Count()==definitions.Length&&
         definitions.Where(d=>d.PlaceLabel is not null).Select(d=>d.PlaceLabel).Distinct(StringComparer.OrdinalIgnoreCase).Count()==definitions.Count(d=>d.PlaceLabel is not null)&&
@@ -112,7 +113,8 @@ public sealed partial class CozmoBridge
         if(pickable&&!Robot.Engine.Options.C2.CustomPickup)return Task.FromResult(Refused("C2:custom-pickup disabled"));
         if(pickable&&!Enum.TryParse<BlockFace>(args.OptionalText("gripFace"),true,out _))return Task.FromResult(Refused("Pickable objects require a gripFace"));
         var gripFace=Enum.TryParse<BlockFace>(args.OptionalText("gripFace"),true,out var parsedFace)?parsedFace:BlockFace.Front;
-        var definition=new CustomObjectDefinition((ObjectType)slot,label,kind,markers,depth,width,height,Read("markerWidthMm"),Read("markerHeightMm"),args.Flag("unique"),PlaceLabel:placeLabel,Pickable:pickable,GripFace:gripFace,CarryLiftMm:args.Number("carryLiftMm"));
+        var definition=new CustomObjectDefinition((ObjectType)slot,label,kind,markers,depth,width,height,Read("markerWidthMm"),Read("markerHeightMm"),args.Flag("unique"),PlaceLabel:placeLabel,Pickable:pickable,GripFace:gripFace,CarryLiftMm:args.Number("carryLiftMm"))
+        {DefinitionId=previous?.DefinitionId is Guid existing&&existing!=Guid.Empty?existing:Robot.Engine.Options.C2.WorldFacts?Guid.NewGuid():Guid.Empty};
         if(!definition.Valid)return Task.FromResult(Refused("Invalid dimensions or markers for shape: box needs six distinct markers, cube/wall one; markers must fit the printed face"));
         var all=previous is null?customDefinitions.Append(definition).ToArray():
             customDefinitions.Select(d=>ReferenceEquals(d,previous)?definition:d).ToArray();

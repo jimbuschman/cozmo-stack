@@ -30,6 +30,7 @@ public sealed partial class CozmoBridge
         int placeCount=places.Length;
         var customObjects=state.GetProperty("customObjects").EnumerateArray().Take(5).ToArray();
         int customCount=customObjects.Length;
+        var worldFacts=WorldFactsEnabled?WorldFactSnapshot():null;
         lock (eventGate)
         {
             var now = timeProvider.GetUtcNow();
@@ -114,8 +115,8 @@ public sealed partial class CozmoBridge
                 var first=CaptureEventPage(since,1,null,null,significantOnly:true,suppress:suppress);
                 // A prose snapshot is not an event page; do not advance over
                 // unseen event evidence. The detailed reply keeps normal paging.
-                return JsonSerializer.SerializeToElement(new {success=true,reason="rendered from available recorded observations",
-                    narration,timestampUtc=now,sessionId=outcomeSession,cursor=since,asOfCursor=lastCursor,first.Gap,freeplay=state.GetProperty("freeplay"),mood=state.GetProperty("mood")},Json);
+                return AttachWorldFacts(JsonSerializer.SerializeToElement(new {success=true,reason="rendered from available recorded observations",
+                    narration,timestampUtc=now,sessionId=outcomeSession,cursor=since,asOfCursor=lastCursor,first.Gap,freeplay=state.GetProperty("freeplay"),mood=state.GetProperty("mood")},Json),worldFacts);
             }
             int eventCount=CaptureEventPage(since,int.MaxValue,null,null,significantOnly:true, suppress: suppress).Events.Count;
             int eventLimit = Math.Min(32,limit);
@@ -144,6 +145,7 @@ public sealed partial class CozmoBridge
                     additional["narration"]=narration;additional["narrationFacts"]=JsonSerializer.SerializeToNode(narrationFacts,Json);
                     snapshot=JsonSerializer.SerializeToElement(additional,Json);
                 }
+                snapshot=AttachWorldFacts(snapshot,worldFacts);
                 if (Encoding.UTF8.GetByteCount(snapshot.GetRawText()) <= ContextByteLimit) return snapshot;
                 // Rebuild a shorter prefix so the cursor never skips an undisplayed event.
                 trimmed = true;
@@ -152,6 +154,7 @@ public sealed partial class CozmoBridge
                 else if (actions.Length > 0) actions = actions[..^1];
                 else if (places.Length > 0) places = places[..^1];
                 else if (customObjects.Length > 0) customObjects = customObjects[..^1];
+                else if(worldFacts is {Facts.Length:>0} notes)worldFacts=notes with {Omitted=notes.Omitted+1,Facts=notes.Facts[..^1]};
                 else throw new InvalidOperationException("Context exceeds its fixed response budget.");
             }
         }

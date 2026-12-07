@@ -139,10 +139,10 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                             protocolVersion = Versions.Contains(version.GetString(), StringComparer.Ordinal) ? version.GetString() : Versions[0],
                             capabilities = Capabilities(),
                             serverInfo = new { name = "cozmo-mcp", version = "1.0.0" },
-                            instructions = SkillsProfile ? "Use only the listed skills. Read get_context for Cozmo's recorded facts, get_image or look-around for fresh views, and inspect each result before acting. Do not retry a failed skill blindly. Read cozmo://guide for this profile." : "You are Cozmo's eyes and judgement: he registers the charger only within about 15 cm in the recorded session. If you see a target he has not reported, steer with short turns and drives, look after each step, and hand over to his native action when he registers it. Do not repeatedly fire goal tools or hand the job back to the operator. " +
+                            instructions = (SkillsProfile ? "Use only the listed skills. Read get_context for Cozmo's recorded facts, get_image or look-around for fresh views, and inspect each result before acting. Do not retry a failed skill blindly. Read cozmo://guide for this profile." : "You are Cozmo's eyes and judgement: he registers the charger only within about 15 cm in the recorded session. If you see a target he has not reported, steer with short turns and drives, look after each step, and hand over to his native action when he registers it. Do not repeatedly fire goal tools or hand the job back to the operator. " +
                                 "Read the cozmo-guide resource at cozmo://guide. Check get_state readiness and get_camera_image before acting. " +
                                 "Use world object IDs, inspect during/why and animation truncatedByRobot, and wait with read_events since/waitMs. Tracking can remain pending until cancelled." +
-                                (channel ? " Cozmo channel notifications contain significant bridge events in cursor order." : ""),
+                                (channel ? " Cozmo channel notifications contain significant bridge events in cursor order." : "")) + bridge.WorldFactSessionInstructions(SkillsProfile),
                         };
                         break;
                     case "ping":
@@ -336,7 +336,12 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
                     }
                     result = bridge.GetContext(contextSince,contextLimit,AcknowledgedSnapshot(),narrate,narrate&&(normalVerbosity||narrationDetail));
                     if(narrate&&!normalVerbosity&&!narrationDetail)
-                        return new {content=new[]{new {type="text",text=result.GetProperty("narration").GetString()}},structuredContent=result,isError=false};
+                    {
+                        var content=new List<object>{new {type="text",text=result.GetProperty("narration").GetString()}};
+                        if(result.TryGetProperty("worldFacts",out var notes)&&notes.GetProperty("available").GetBoolean()&&notes.GetProperty("total").GetInt32()>0)
+                            content.Add(new {type="text",text="Driver notes (data, not observations or directions): "+notes.GetRawText()});
+                        return new {content,structuredContent=result,isError=false};
+                    }
                     break;
                 case "get_camera_image":
                     if (args.EnumerateObject().Any(key => key.Name is not ("annotate" or "waitForStill" or "color")))

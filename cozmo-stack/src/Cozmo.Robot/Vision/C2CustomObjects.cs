@@ -18,6 +18,9 @@ internal sealed record CustomObjectDefinition(ObjectType Type,string Label,strin
     float DepthMm,float WidthMm,float HeightMm,float MarkerWidthMm,float MarkerHeightMm,bool Unique,
     string Source="marker",double Confidence=1.0,string? PlaceLabel=null,bool Pickable=false,BlockFace GripFace=BlockFace.Front,float CarryLiftMm=92)
 {
+    // Host-only note identity; never consulted by native vision or manipulation.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public Guid DefinitionId { get; set; }
     internal static bool IsCustomType(ObjectType type)=>(uint)type is >=17 and <=36;
     internal static bool IsSdkMarker(MarkerType marker)=>(ushort)marker is >=22 and <=37;
     internal Vec3 Size=>new(DepthMm,WidthMm,HeightMm);
