@@ -1171,6 +1171,7 @@ public sealed class CozmoSensors
                 // UFRS order (M4 C3): the IMU filters and CheckAndUpdateTreadsState (0x00512A72) on BaseStationTimer ms
                 // (A2), gated by the head calibration (A1) and fed the physical flag (A4); the commit consequences run
                 // inside (A8..A14, the platform clear through the hook set in the constructor).
+                EngineRobot? tiltOwner=null;bool tiltAccepted=false,tiltEligible=false;
                 using(var stateFrame=_robot.LocalizationWorld.EnterPoseMutation())
                 {
                     var er = _robot.Engine.Robot;
@@ -1274,6 +1275,15 @@ public sealed class CozmoSensors
                     if(er is not null && er.Engine.Options.C2.HeadingScale)
                         er.C2ObserveHeadingState(s,!treadsChanged && er.LastFullStateResult==0 && er.OriginAccepted(s) &&
                             OffTreads.Current==OffTreadsState.OnTreads && !s.Has(RobotStatusFlag.IsOnCharger) && !s.Has(RobotStatusFlag.CliffDetected));
+                    if(er is not null&&er.Engine.Options.C2.TiltStop)
+                    {
+                        tiltOwner=er;
+                        tiltAccepted=!treadsChanged&&er.LastFullStateResult==0&&er.OriginAccepted(s)&&FrameMatches(s);
+                        tiltEligible=OffTreads.Current==OffTreadsState.OnTreads&&!OnChargerContacts&&!OnChargerPlatform&&
+                            !CliffDetectedByEvent&&!_robot.Carrying.IsCarryingObject&&
+                            (s.Status&(uint)(RobotStatusFlag.IsPickedUp|RobotStatusFlag.IsFalling|RobotStatusFlag.IsOnCharger|
+                             RobotStatusFlag.IsCarryingBlock|RobotStatusFlag.IsPickingOrPlacing|RobotStatusFlag.CliffDetected))==0;
+                    }
                     if(runTail)
                     {
                         DetectGyroDriftAndBias(s);
@@ -1282,6 +1292,8 @@ public sealed class CozmoSensors
                     }
                 }
 
+                // Cancel only after leaving the world frame gate.
+                tiltOwner?.C2ObserveTiltState(_robot,s,OffTreads.PitchRad,tiltAccepted,tiltEligible);
                 bool picked = s.Has(RobotStatusFlag.IsPickedUp);
                 bool charger = s.Has(RobotStatusFlag.IsOnCharger);
                 bool falling = s.Has(RobotStatusFlag.IsFalling);

@@ -1360,7 +1360,7 @@ public sealed partial class EngineRobot
         bool? injected = SendFault?.Invoke(m);
         if (guardOwner && (Lifetime.Destroying || !ReferenceEquals(Engine.Robot, this) || current is not null && !current())) return false;
         bool sent = injected ?? Engine.Handler.SendMessage(m);
-        if (sent) return true;
+        if (sent) { C2ObserveTiltSend(m); return true; }
         // fidelity: M4-020
         // Robot::SendMessage 0x005134F4 makes this warning for every failed send: channel "Robot.SendMessage"
         // (0x00513558), format "Robot %d failed to send a message type %s" (0x0051356C), with Robot+0x10 (the

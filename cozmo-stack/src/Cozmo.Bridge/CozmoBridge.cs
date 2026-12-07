@@ -47,6 +47,7 @@ public sealed partial class CozmoBridge
         });
         engine.RobotObservedObject += OnObject;
         engine.C2CubeMemoryMoved += OnCubeMemoryMoved;
+        engine.C2TiltStopped += OnTiltStop;
         Robot.Cubes.MovementBroadcast += OnCubeMoved;
         Robot.Cubes.TapBroadcast += OnCubeTapped;
         Robot.Cubes.ConnectionStateBroadcast += OnCubeConnection;
@@ -335,6 +336,7 @@ public sealed partial class CozmoBridge
         lock (eventGate) Add(type, report, report.Timestamp, eligible: locatedObjects.Add(report.ObjectId));
     }
 
+    private void OnTiltStop(C2TiltStopReport report)=>Add("tilt-stop",report,report.Timestamp);
     private void OnCubeMemoryMoved(CubeMemoryNotice notice)
     {
         if(!Robot.Engine.Options.C2.MapReanchor||notice.Owner.Lifetime.Destroying||!ReferenceEquals(notice.Owner,Robot.Engine.Robot))return;
@@ -595,6 +597,7 @@ public sealed partial class CozmoBridge
         faceEraseRecipient.Dispose();
         engine.RobotObservedObject -= OnObject;
         engine.C2CubeMemoryMoved -= OnCubeMemoryMoved;
+        engine.C2TiltStopped -= OnTiltStop;
         Robot.Cubes.MovementBroadcast -= OnCubeMoved;
         Robot.Cubes.TapBroadcast -= OnCubeTapped;
         Robot.Cubes.ConnectionStateBroadcast -= OnCubeConnection;

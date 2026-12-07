@@ -15,7 +15,7 @@ public sealed partial class CozmoBridge
     private static readonly HashSet<string> DefaultSignificantTypes = new(StringComparer.Ordinal)
     {
         "face-recognised", "face-seen", "cube-seen", "charger-seen", "object-seen", "object-pose-lost",
-        "cube-tapped", "cube-moved", "cube-connection", "cube-moved-from-memory", "off-treads-changed", "cliff-detected", "unexpected-movement",
+        "cube-tapped", "cube-moved", "cube-connection", "cube-moved-from-memory", "off-treads-changed", "tilt-stop", "cliff-detected", "unexpected-movement",
         "reaction-changed", "behavior-request-not-runnable", "hiccups-started", "action-completed", "going-to-sleep", "sleep-cancelled", "robot-disconnected",
         "low-battery", "on-charger", "off-charger", "link-lost", "link-still-lost", "reconnected", "go-home-stage", "explore-leg", "frontier-nearby", "place-nearby", "place-moved", "place-missing", "custom-object-seen", "custom-object-moved", "custom-object-missing",
     };
@@ -26,7 +26,7 @@ public sealed partial class CozmoBridge
         // Highest priority is independent of routine-significance coalescing.
         // Keep safety, link and native terminal action evidence even when
         // a client selected a narrower significant event set.
-        if(type is "off-treads-changed" or "cliff-detected" or "cliff-cleared" or "unexpected-movement" or
+        if(type is "off-treads-changed" or "tilt-stop" or "cliff-detected" or "cliff-cleared" or "unexpected-movement" or
             "reaction-changed" or "behavior-request-not-runnable" or "action-completed" or "outcome-closed" or
             "animation-cut-off-by-robot" or "animation-aborted" or "robot-disconnected" or "link-lost" or "link-still-lost" or "reconnected" or
             "low-battery" or "on-charger" or "off-charger" or "going-to-sleep" or "sleep-cancelled" or
