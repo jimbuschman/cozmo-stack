@@ -149,21 +149,22 @@ internal sealed partial class C2SurfaceBoundary
         if(_pendingCliffs.Count>0)owner.Engine.EmitStackLog($"{CozmoC2Settings.SurfaceBoundaryName}: {_pendingCliffs.Count} local cliff stops had no charger anchor before origin change; not projecting them");
         _pendingCliffs.Clear();_pendingOrigin=current;
     }
-    internal void ObserveCliff(EngineRobot owner,BlockWorld world,Pose3d historical,byte flags,uint stamp,bool localOnly=false)
+    internal bool ObserveCliff(EngineRobot owner,BlockWorld world,Pose3d historical,byte flags,uint stamp,bool localOnly=false)
     {
-        if(!owner.Engine.Options.C2.SurfaceBoundary||owner.Lifetime.Destroying||!ReferenceEquals(owner.Engine.Robot,owner))return;
+        if(!owner.Engine.Options.C2.SurfaceBoundary||owner.Lifetime.Destroying||!ReferenceEquals(owner.Engine.Robot,owner))return false;
         using var local=new Pose3d();
-        if(!Pose3d.GetWithRespectTo(historical,owner.GetNativeOrigin(owner.CurrentOriginId),local))return;
+        if(!Pose3d.GetWithRespectTo(historical,owner.GetNativeOrigin(owner.CurrentOriginId),local))return false;
         var p=local.Translation;
         var stop=new DeskCliffStop(new(p.X,p.Y,local.AngleAroundZ),flags,stamp,localOnly);
-        if(!stop.Valid)return;
+        if(!stop.Valid)return false;
         Load(owner);PrunePending(owner);
-        if(_pendingCliffs.Contains(stop))return;
+        if(_pendingCliffs.Contains(stop))return true;
         _pendingCliffs.Add(stop);
         owner.Engine.EmitStackLog($"{CozmoC2Settings.SurfaceBoundaryName}: learned native cliff stop ({p.X:F1},{p.Y:F1}), flags={flags:X2}, origin {owner.CurrentOriginId}");
         // Status obtains the existing fresh visual charger anchor; it will
         // also flush a pending local stop when the charger is next seen.
         Status(owner,world);
+        return true;
     }
     internal void ObserveChargerForLearning(EngineRobot owner,BlockWorld world)
     {

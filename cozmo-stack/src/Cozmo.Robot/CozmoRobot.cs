@@ -987,6 +987,7 @@ public sealed partial class CozmoRobot : IDisposable
         // HandleMotorCalibration writes the calibrated flags after the source event and any carry detach.
         if (m is not MotorCalibration) Route(() => State.Handle(m));
         Route(() => Motion.Handle(m));
+        sourceOwner?.C2ObserveTiltInbound(m);
         if (m is RobotState && sourceOwner is not null && _vision is not null && State.HeadCalibrated)
             Route(() => _vision.StoreLiveOuterMarkerCamera(sourceOwner, Motion.ObservationHeadAngleRad)); // 0x0051295A, before the pose-origin gate.
         Route(() => Camera.Handle(m));
