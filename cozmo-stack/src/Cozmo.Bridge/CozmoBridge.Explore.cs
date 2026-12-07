@@ -13,6 +13,7 @@ public sealed partial class CozmoBridge
     private int exploring;
     internal const double ExploreScanShare=.25;
     internal const int ExploreImageLimit=4;
+    internal readonly record struct ExploreBlockedDirection(Vec2 At,double Heading);
     private const int ExploreScanViewMs=250,ExploreLegViewMs=750;
     private sealed record ExploreImage(BridgeCameraImage Image,ReturnedImagePose Pose,int Leg);
     private sealed class ExploreDelivery { internal ExploreImage[] Images=[]; }
@@ -41,7 +42,7 @@ public sealed partial class CozmoBridge
     // Unknown/unlooked is not safe floor; native collision rays 0x0068176E
     // and footprint 0x008515F8 prefilter, then native DriveToPose plans.
     internal static RoomPose? ChooseExploreLeg(MemoryMap map, Vec2 start, double heading, List<Vec2> visited,
-        LatticeEnvironment? obstacles = null,double minimum=150,double preferred=600,HashSet<LookedCell>? looked=null)
+        LatticeEnvironment? obstacles = null,double minimum=150,double preferred=600,HashSet<LookedCell>? looked=null,IReadOnlyList<ExploreBlockedDirection>? blockedDirections=null)
     {
         if(!double.IsFinite(minimum)||minimum<90||minimum>400||!double.IsFinite(preferred)||preferred<400||preferred>1000)
             return null;
@@ -56,6 +57,10 @@ public sealed partial class CozmoBridge
             var forward=new Vec2(Math.Cos(direction),Math.Sin(direction));
             var left=new Vec2(-forward.Y,forward.X);
             var end=start+forward*length;
+            // C2: avoid the failed heading sector near its last obstruction; the
+            // native collision obstacle remains the actual planning safety input.
+            if(blockedDirections?.Any(b=>(b.At-start).Length<minimum&&
+                Math.Abs(Math.IEEERemainder(direction-b.Heading,Math.Tau))<Math.PI/8)==true)continue;
             // Failed or visited frontier neighborhoods are skipped for this call.
             if(visited.Any(v=>(v-end).Length<minimum/2))continue;
             if(obstacles is not null)
@@ -78,6 +83,9 @@ public sealed partial class CozmoBridge
         }
         return clear;
     }
+
+    internal static bool ExploreReactionRefusal(AiDriveActionResult result)=>
+        !result.Admitted&&!result.OwnerRetired&&result.EngineResult is null&&result.Detail=="External actions are disabled by a reaction";
 
     internal static bool ExploreLegReached(uint? result,double remainingMm)=>
         result==0||result==0x04000002u&&double.IsFinite(remainingMm)&&remainingMm<=50;
@@ -102,6 +110,8 @@ public sealed partial class CozmoBridge
         var faces = new ConcurrentDictionary<int, byte>();
         var visited = new List<Vec2>();
         var blockedLegs = new List<object>();
+        var blockedDirections=new List<ExploreBlockedDirection>();
+        int reactionRefusals=0,reactionWaits=0;
         var images=new List<ExploreImage>();var delivery=exploreDelivery.Value;
         var scanBudget=TimeSpan.FromSeconds(maxSeconds*ExploreScanShare);
         TimeSpan scanSpent=TimeSpan.Zero,scanCleanup=TimeSpan.Zero;
@@ -152,6 +162,35 @@ public sealed partial class CozmoBridge
                 ReactionTrigger.RobotShaken or ReactionTrigger.PlacedOnCharger)
                 return "native safety reaction active";
             return null;
+        }
+        // Native external admission gate 0x0053D94C..0x0053D970;
+        // reaction writer at 0x005A2110. Wait on the existing event signal
+        // (same owner-bound contract as waitAdmittedMs), limited by explore's
+        // linked deadline and safety cancellation. No action is fabricated.
+        async Task<string?> WaitForExternalActions()
+        {
+            bool logged=false;
+            while(true)
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                Task signal;
+                lock(eventGate)signal=eventAvailable.Task;
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(Block() is {} blocked)return blocked;
+                    if(!owner.ActionList.ExternalActionsDisabled)
+                    {
+                        if(logged)Log("external actions enabled; resuming exploration");
+                        return null;
+                    }
+                    if(!logged)
+                    {
+                        logged=true;reactionWaits++;
+                        Log($"waiting for native reaction {owner.BehaviorManagerOwner?.CurrentReactionTrigger} to release external actions");
+                    }
+                }
+                await signal.WaitAsync(stop.Token).ConfigureAwait(false);
+            }
         }
         async Task<string?> ScanWithFaceLock()
         {
@@ -312,7 +351,7 @@ public sealed partial class CozmoBridge
                 var shownBlocked=blockedLegs.Take(detail).ToArray();
                 var layers=orderedHazards.GroupBy(h=>h.Origin).Take(detail).Select(g=>new {
                     origin=g.Key,hazardCount=g.Count(),hazardsOmitted=g.Count()-selected.Count(h=>h.Origin==g.Key) }).ToArray();
-                report=JsonSerializer.SerializeToElement(new { reason,completedLegs=legs,legsAttempted=attemptedLegs,legsDriven=drivenLegs,failedLegs,consecutiveFailures,nearArrivals,distanceCoveredMm,minimumLegMm=minimum,preferredFrontierMm=preferred,limit,detailLimit=detail,
+                report=JsonSerializer.SerializeToElement(new { reason,completedLegs=legs,legsAttempted=attemptedLegs,legsDriven=drivenLegs,failedLegs,consecutiveFailures,reactionRefusals,reactionWaits,nearArrivals,distanceCoveredMm,minimumLegMm=minimum,preferredFrontierMm=preferred,limit,detailLimit=detail,
                     scanShare=ExploreScanShare,scanBudgetMs=scanBudget.TotalMilliseconds,
                     scanActiveMs=scanSpent.TotalMilliseconds,scanCleanupMs=scanCleanup.TotalMilliseconds,scanBudgetReached,
                     scans,scanSteps,imageIds,images=imageReports,imageLimit=ExploreImageLimit,imagesSkipped,
@@ -344,14 +383,17 @@ public sealed partial class CozmoBridge
             }
             while (true)
             {
+                if(await WaitForExternalActions().ConfigureAwait(false) is {} initialWaitFailure)return Finish(initialWaitFailure,false);
                 if(needScan)
                 {
                     Log("looking around in place with head low");
                     string? failure=await ScanWithFaceLock().ConfigureAwait(false);
                     stop.Token.ThrowIfCancellationRequested();
+                    if(failure=="External actions are disabled by a reaction")continue;
                     if(failure is not null)return Finish(failure,false);
                     needScan=false;
                 }
+                if(await WaitForExternalActions().ConfigureAwait(false) is {} waitingFailure)return Finish(waitingFailure,false);
                 Task<AiDriveActionResult> drive;
                 RoomPose goal;
                 Vec2 legStart;
@@ -374,14 +416,13 @@ public sealed partial class CozmoBridge
                     if (!obstacles.ImportBlockWorldObstaclesWithCarrying(manipulation.World,
                         () => LatticeCarryingState.FromRaw(carrying.CarriedObjectId), false))
                         return Finish("native obstacle import failed", false);
-                    if (ChooseExploreLeg(map,start,pose.HeadingRad,visited,obstacles,minimum,preferred,CurrentLooked(engine.RoomMap.LookedLayers(owner))) is not { } next)
+                    if (ChooseExploreLeg(map,start,pose.HeadingRad,visited,obstacles,minimum,preferred,CurrentLooked(engine.RoomMap.LookedLayers(owner)),blockedDirections) is not { } next)
                     {
                         if(scanBudgetReached)return Finish("no clear unexplored leg; scan budget exhausted",legs>0);
                         Log("no clear unexplored leg; using remaining scan budget");
                         needScan=true;continue;
                     }
                     goal = next;
-                    visited.Add(new(goal.XMm, goal.YMm));
                     attemptedLegs++;
                     Log(FormattableString.Invariant($"driving leg {attemptedLegs} to ({goal.XMm:F0}, {goal.YMm:F0}) mm"));
                     Add("explore-leg", new { leg = attemptedLegs, goal.XMm, goal.YMm, goal.HeadingRad, state = "started" });
@@ -399,16 +440,37 @@ public sealed partial class CozmoBridge
                     if(ReadWorldPose() is {} here)
                     {
                         var now=new Vec2(here.XMm,here.YMm);
-                        distanceCoveredMm+=(now-legStart).Length;
+                        if(result.Admitted)distanceCoveredMm+=(now-legStart).Length;
                         remaining=(now-new Vec2(goal.XMm,goal.YMm)).Length;
                     }
                 }
-                if(result.Admitted)drivenLegs++;
+                if(!result.Admitted)
+                {
+                    // A rejected action has no physical leg or failed frontier.
+                    // Recompute the goal after the reaction has retired.
+                    if(ExploreReactionRefusal(result))
+                    {
+                        reactionRefusals++;
+                        Add("explore-leg",new {leg=attemptedLegs,state="reaction-refused"});
+                        Log("leg admission refused by native reaction; waiting without counting a failed leg");
+                        if(await WaitForExternalActions().ConfigureAwait(false) is {} refusedFailure)return Finish(refusedFailure,false);
+                        continue;
+                    }
+                    return Finish("leg not admitted: "+result.Detail,false);
+                }
+                drivenLegs++;
+                visited.Add(new(goal.XMm,goal.YMm));
                 bool reached=result.Admitted&&ExploreLegReached(result.EngineResult,remaining);
                 if(reached&&result.EngineResult!=0)nearArrivals++;
                 if(!reached)
                 {
                     var obstruction = Volatile.Read(ref movement);
+                    if(obstruction is not null)
+                    {
+                        using(engine.EnterSynchronousOwner())
+                        using(Robot.LocalizationWorld.EnterPoseMutation())
+                            if(ReadWorldPose() is {} stoppedAt)blockedDirections.Add(new(new(stoppedAt.XMm,stoppedAt.YMm),Math.Atan2(goal.YMm-legStart.Y,goal.XMm-legStart.X)));
+                    }
                     failedLegs++;consecutiveFailures++;
                     Log($"leg {attemptedLegs} failed: {result.EngineResult:X8} {result.Detail}; skipping frontier ({consecutiveFailures}/3)");
                     // Native UnexpectedMovement places its side-specific obstacle
