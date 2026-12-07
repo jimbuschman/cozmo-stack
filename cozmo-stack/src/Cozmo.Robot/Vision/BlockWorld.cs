@@ -3167,6 +3167,10 @@ public sealed partial class BlockWorld
             var (xPad,yPad) = ObservationPads(relative.Translation, camera.Calibration, o.Markers[0]);
             bool visible = o.IsVisibleFrom(camera, VisibilityNormalAngleRad, MinVisibleMarkerSizePx, xPad, yPad,
                                            out var reason, out bool hasNothingBehind, ownedPoses);
+            // CUBE-UNOBSERVED-1: host diagnostic for the exact native decision
+            // inputs, not a new visibility gate (0x006220E2..0x0062218E).
+            Source(EngineLogLevel.Debug,null,"CozmoStack.BlockWorld.CheckForUnobservedObjects.Visibility",
+                FormattableString.Invariant($"t={timestamp} object={o.ObjectId} state={o.PoseState} lastMatched={EntryFor(o.ObjectId)?.LastVisuallyMatchedTime??0} pad=({xPad},{yPad}) visible={visible} reason={reason} hasNothingBehind={hasNothingBehind} occluders={camera.Occluders.Count}"));
             bool dirtyWithNothingBehind = !visible && hasNothingBehind && o.PoseState == PoseState.Dirty;
             if (!visible && !dirtyWithNothingBehind) continue;
             EmitPublicLog($"object {o.ObjectId} unobserved (shouldBeVisible:{visible} hasNothingBehind:{hasNothingBehind} reason:{reason})");

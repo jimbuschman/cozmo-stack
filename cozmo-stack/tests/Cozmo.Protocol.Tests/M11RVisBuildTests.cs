@@ -860,6 +860,45 @@ public class M11RVisBuildTests : IDisposable
         Assert.True(BlockWorld.PaddingIsBuilt);                                       // OV10 O3: distance-dependent full-word pads
     }
 
+    // Dec 6 capture image 24268 (t=1140170), known cube at (-47.81,47.84,28.02),
+    // yaw rounded -85 degrees in the stack log, MAIN state from events line 228172
+    // and raw F0 bracketing the exposure. No other object observations.
+    [Fact]
+    public void DecemberSixKnownCubeWithoutSomethingBehindMatchesNativeForgetGate()
+    {
+        var cal=new CameraCalibration{FocalLengthX=294.716431,FocalLengthY=294.899353,CenterX=143.162918,
+            CenterY=117.454437,Rows=240,Columns=320}; // logged NV; engine ignored distortion
+        using var root=new Pose3d("Origin3");
+        using var main=new Pose3d(Mat3.AboutZ(2.1716952),new Vec3(12.629909,-64.559387,12.031384));main.SetParent(root);
+        var pd=new VisionPoseData(1140170,main,-.115653634,-.207360327,false,false);
+        using var camPose=pd.CameraPose;camPose.SetParent(root);
+        var camera=new CameraModel(cal,camPose);
+        var w=new BlockWorld();
+        using var capturedCube=At(-47.81,47.84,28.02,-85*Math.PI/180);capturedCube.SetParent(root);
+        var o=Locate(w,Cube(w,3,capturedCube));
+        w.EntryFor(3)!.LastVisuallyMatchedTime=1010525;
+        w.SetPhysicalRobot(true);
+        var log=new List<string>();w.SourceLog=(_,_,key,message)=>log.Add(key+" "+message);
+        // Empty-list native frame path 0x00625020..0x00625052 clears and
+        // rebuilds lift occlusion, then uses owned marker/camera poses.
+        w.UpdateObservedMarkers([],camera,1140170,pd,_=>false,null,_=>main);
+        Assert.Equal(0,o.UnobservedCount);
+        Assert.Contains(log,l=>l.Contains("object=3")&&l.Contains("state=Known")&&l.Contains("reason=NothingBehind")&&l.Contains("hasNothingBehind=True"));
+    }
+
+    [Fact]
+    public void KnownCubeAt130MmWithNativeBackgroundOccluderGoesThroughMarkObjectUnobserved()
+    {
+        var w=new BlockWorld();var cube=Locate(w,Cube(w,3,At(130,0)));
+        var pd=Pd(1000);var camera=CameraOf(pd);
+        // 0x008783C8: a strictly deeper overlapping rectangle suffices.
+        camera.Occluders.Add([new(0,0),new(0,240),new(320,0),new(320,240)],500);
+        w.EntryFor(3)!.LastVisuallyMatchedTime=1;
+        w.CheckForUnobservedObjects(camera,1000,false,false);
+        Assert.Equal(1,cube.UnobservedCount);Assert.NotNull(w.GetLocatedObjectById(3));
+        w.CheckForUnobservedObjects(camera,1001,false,false);
+        Assert.Null(w.GetLocatedObjectById(3)); // 0x00506FDE second miss
+    }
     /// <summary>
     /// M11-037 (0x00625020..0x00625052, 0x0062521A): the empty-list branch and UpdateMarkerlessObjects use <c>Robot::GetLastImageTimeStamp()</c>, not the frame's timestamp: with the last
     /// image timestamp 0 the branch skips the occluders and the unobserved check whatever the frame's timestamp is, and the markerless expiry is measured against it.
