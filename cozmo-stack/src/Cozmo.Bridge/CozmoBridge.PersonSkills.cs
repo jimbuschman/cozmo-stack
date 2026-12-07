@@ -116,7 +116,7 @@ public sealed partial class CozmoBridge
     {
         ThrowIfDisposed();name=string.IsNullOrWhiteSpace(name)?null:name.Trim();
         long since=CurrentEventCursor();LookAroundReply? scan=null,raisedScan=null;AiTurnToFaceActionResult? turn=null;PersonFace? selected=null;
-        SmartFaceID? identity=null;
+        SmartFaceID? identity=null; EngineRobot? confirmationOwner=null; uint confirmationStart=0;
         PersonSkillReply Finish(string status,string reason,bool success,bool error)
         {
             string summary=success?$"Cozmo found {(string.IsNullOrWhiteSpace(selected?.Name)?"a face":selected.Name)} and turned toward the face.":
@@ -126,6 +126,15 @@ public sealed partial class CozmoBridge
             var metadata=JsonSerializer.SerializeToNode(new {status,success,summary,reason,faceId=name is null?turn?.FaceId??selected?.Id:selected?.Id??turn?.FaceId,
                 name=selected?.Name,engineResult=turn?.EngineResult,images=success?null:scan?.Metadata.GetProperty("images"),
                 imageIds=returned.Select(i=>i.Metadata.GetProperty("imageId").GetUInt32()).ToArray()},Json)!.AsObject();
+            if(Robot.Engine.Options.C2.OutcomeConfirm)
+            {
+                Confirmation evidence=new("engine result only",null,null,null);
+                using(Robot.Engine.EnterSynchronousOwner())
+                    if(success&&selected is {} found&&confirmationOwner is {} original&&ReferenceEquals(Robot.Engine.Robot,original))
+                        evidence=FaceConfirmation(original,found.Id,confirmationStart);
+                metadata["confirmed"]=JsonSerializer.SerializeToNode(evidence,Json);
+                if(evidence.How=="engine result only")metadata["summary"]=summary+" Engine result only.";
+            }
             if(detail)
             {
                 metadata["report"]=JsonSerializer.SerializeToNode(new {requestedName=name,scan=scan?.Metadata,raisedScan=raisedScan?.Metadata,recognitionWaitMs=PersonRecognitionWaitMs,turn},Json);
@@ -137,7 +146,7 @@ public sealed partial class CozmoBridge
         if(scope is null)return Finish("not-admitted",blocked??"robot unavailable",false,true);
         using var exposure=Robot.CameraSettings.BeginC2Exposure(scope.Owner);
         var engine=Robot.Engine;uint start;
-        using(engine.EnterSynchronousOwner())start=scope.Owner.StoredState?.Timestamp??0;
+        using(engine.EnterSynchronousOwner()){start=scope.Owner.StoredState?.Timestamp??0;confirmationOwner=scope.Owner;confirmationStart=start;}
         try
         {
             // Neutral scan supplies floor images for approach-person. If no

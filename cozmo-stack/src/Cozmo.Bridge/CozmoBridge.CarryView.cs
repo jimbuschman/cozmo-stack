@@ -102,18 +102,21 @@ public sealed partial class CozmoBridge
         var stages=new List<object>();
         uint? objectId=null;bool declared=false,lowered=false,restored=false;
         bool customInspection=false,customConfirmed=false;float? customHeight=null;
-        C2CarryViewReport? clamp=null;
+        C2CarryViewReport? clamp=null; uint? confirmedFrame=null,confirmedTimestamp=null;
         PersonSkillReply Finish(string? reason)
         {
             bool? loadConfirmed=customInspection?customConfirmed&&reason is null:declared && objectId is null?null:restored;
             string summary=reason is null?"Look while carrying completed.":"Look while carrying stopped: "+reason+".";
             if(customInspection)summary+=loadConfirmed==true?" Fresh grip marker was seen in the lift image.":" The load is not visually confirmed; inspect the returned image.";
             if(declared && objectId is null)summary+=" The stack cannot confirm that the unmarked load is still held.";
-            var report=JsonSerializer.SerializeToElement(new {status=reason is null?"completed":"interrupted",
+            var report=JsonSerializer.SerializeToNode(new {status=reason is null?"completed":"interrupted",
                 success=reason is null,reason,summary,objectId,unmarked=declared&&objectId is null,lowered,restored,
                 loadConfirmed,carryHeightMm=customHeight??C2CarryView.CarryHeightMm,headClamp=clamp,stages,
-                images=images.Select(i=>i.Metadata)},Json);
-            return new(report,images.ToArray(),reason is not null);
+                images=images.Select(i=>i.Metadata)},Json)!.AsObject();
+            if(engine.Options.C2.OutcomeConfirm&&confirmedFrame.HasValue) {
+                report["confirmedFrame"]=confirmedFrame; report["confirmedTimestamp"]=confirmedTimestamp;
+            }
+            return new(JsonSerializer.SerializeToElement(report,Json),images.ToArray(),reason is not null);
         }
         if(!engine.Options.C2.CarryGuard&&!engine.Options.C2.CustomPickup)return Finish("C2:carry-guard is disabled");
         if(!float.IsFinite(headRadians)||imageCount is <1 or >4)return Finish("head angle must be finite and imageCount 1 through 4");
@@ -177,9 +180,10 @@ public sealed partial class CozmoBridge
                         ProcessedCameraCapture? commit;
                         lock(cameraGate)commit=cameraCommits.GetValueOrDefault(selected.Frame)??selected.MatchingReports;
                         var (visible,region)=Robot.Vision.GetLiftImageCoverage(owner,selected.Frame.Timestamp);
-                        customConfirmed|=inspectionDefinition.Unique&&visible==true&&region is {} lift&&commit is not null&&
+                        bool frameConfirmed=inspectionDefinition.Unique&&visible==true&&region is {} lift&&commit is not null&&
                             ReferenceEquals(commit.Frame,selected.Frame)&&commit.Markers?.Any(m=>inspectionDefinition.Markers.Contains(m.Code)&&
                             m.Timestamp==selected.Frame.Timestamp&&MarkerInLift(m,lift))==true;
+                        if(frameConfirmed){customConfirmed=true;confirmedFrame=selected.Frame.ImageId;confirmedTimestamp=selected.Frame.Timestamp;}
                     }
                     images.Add(image);
                 }
