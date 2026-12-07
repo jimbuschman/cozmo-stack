@@ -78,6 +78,36 @@ public sealed class C2DeskEdgeTests
     }
 
     [Fact]
+    public void RecordedDecemberSixCliffStopReproducesMeasuredOverrun()
+    {
+        string? bundle=Environment.GetEnvironmentVariable("COZMO_DEC6_DESK_EDGE_BUNDLE");
+        if(string.IsNullOrEmpty(bundle))return;
+        var samples=RecordedRobotInput.ReadInbound(bundle,t=>t>=1274900,1275500,[0xF0],discardRetries:true)
+            .Select(e=>(RobotState)e.Message).Where(s=>s.PoseOriginId==3&&s.PoseFrameId==15).ToArray();
+        int flag=Array.FindIndex(samples,s=>s.Timestamp==1280535);
+        Assert.True(flag>0);
+        Assert.False(samples[flag-1].Has(RobotStatusFlag.CliffDetected));
+        Assert.True(samples[flag].Has(RobotStatusFlag.CliffDetected));
+        Assert.Equal(1280505u,samples[flag-1].Timestamp);
+        int zero=Array.FindIndex(samples,flag,s=>s.LwheelSpeedMmps==0&&s.RwheelSpeedMmps==0);
+        Assert.True(zero>flag);
+        Assert.Equal(210u,samples[zero].Timestamp-samples[flag].Timestamp);
+        double travel=0;
+        for(int i=flag;i<=zero;i++)
+        {
+            Assert.Equal(0u,samples[i].Status&(uint)(RobotStatusFlag.IsOnCharger|RobotStatusFlag.IsPickedUp|RobotStatusFlag.IsFalling));
+            if(i==flag)continue;
+            double dx=samples[i].Pose.X-samples[i-1].Pose.X,dy=samples[i].Pose.Y-samples[i-1].Pose.Y;
+            travel+=Math.Sqrt(dx*dx+dy*dy);
+        }
+        Assert.InRange(travel,6.53,6.57);
+        // Even infinite braking cannot meet half this measured displacement
+        // at the ordinary native planner reverse default (80 mm/s, 0x00C535E0),
+        // with the observed 210 ms interval alone. No guessed crossing speed.
+        Assert.True(PathMotionProfile.Default.ReverseSpeedMmps*.210>travel/2);
+    }
+
+    [Fact]
     public void RecordedDecemberSixMapAndCommandRefuseObservedUnverifiedEdge()
     {
         string? bundle=Environment.GetEnvironmentVariable("COZMO_DEC6_DESK_EDGE_BUNDLE");
