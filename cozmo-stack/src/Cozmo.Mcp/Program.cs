@@ -153,7 +153,7 @@ public static class Program
                 try
                 {
                     if (http is null)
-                        await new CozmoMcpServer(bridge, Log, evidence.Record, channel, toolProfile).RunAsync(Console.In, protocolOutput, cancel.Token);
+                        await new CozmoMcpServer(bridge, Log, evidence.Record, channel, toolProfile).RunAsync(Console.In, protocolOutput, cancel.Token, cancel.Cancel);
                     else
                     {
                         // Only the supervisor owns this pipe. EOF closes the worker

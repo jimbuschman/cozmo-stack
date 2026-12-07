@@ -19,6 +19,45 @@ public sealed class ChargerMountCliffReplayTests
     private static string? SessionFive => Environment.GetEnvironmentVariable("COZMO_SESSION5_CHARGER_BUNDLE");
     private static string? SessionSix => Environment.GetEnvironmentVariable("COZMO_SESSION6_CHARGER_BUNDLE");
 
+    [Fact]
+    public async Task InitialRejectedConnectionRetriesWithoutRobotDisconnectedBroadcast()
+    {
+        using var rig=new M4ControlTests.Rig();
+        using var bridge=new CozmoBridge(rig.Robot);
+        using var cancellation=new CancellationTokenSource();
+        var attempt=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var restored=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int attempts=0, disconnects=0;
+        rig.Engine.RobotDisconnected+=_=>Interlocked.Increment(ref disconnects);
+        await using var recovery=new Cozmo.Mcp.C2LinkRecovery(rig.Robot,bridge,M4ControlTests.Rig.RobotIp,
+            _=>{},(kind,data)=>{if(kind=="reconnect-attempt")
+            {
+                Assert.Equal("ConnectionRejected",data.GetProperty("reason").GetString());
+                Interlocked.Increment(ref attempts);
+            } if(kind=="reconnected")restored.TrySetResult();},cancellation.Token,ct=>
+            {
+                rig.Robot.ConnectToRobot(M4ControlTests.Rig.RobotIp);
+                attempt.TrySetResult();
+                return new Cozmo.Conformance.HarnessStartup.Gate(Cozmo.Conformance.HarnessStartup.Outcome.Ready,0,null,1);
+            },retryInterval:TimeSpan.FromMilliseconds(40));
+        rig.Engine.ConnectToRobot(M4ControlTests.Rig.RobotIp);rig.Tick();
+        rig.Port.Raise(ReceiverMarker.OnDisconnected,M4ControlTests.Rig.RobotEp);rig.Tick();
+        await attempt.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(1,Volatile.Read(ref attempts));
+        Assert.Equal(0,Volatile.Read(ref disconnects));
+        Assert.Contains(bridge.ReadEvents().GetProperty("events").EnumerateArray(),e=>
+            e.GetProperty("type").GetString()=="link-lost"&&e.GetProperty("payload").GetProperty("reason").GetString()=="ConnectionRejected");
+        await Task.Delay(100);
+        Assert.Equal(1,Volatile.Read(ref attempts));
+        rig.Tick();
+        rig.Port.Raise(ReceiverMarker.OnConnected,M4ControlTests.Rig.RobotEp);rig.Tick();
+        rig.Data(new RobotAvailable{SerialNumberHead=1,HwVersion=5});
+        rig.Data(new FirmwareVersion{RobotId=1,Signature=System.Text.Encoding.UTF8.GetBytes("""{"version":2381,"time":1546972025,"build":"DEVELOPMENT"}""")});rig.Tick();
+        rig.Data(new ManufacturingID{SerialNumber=2,BodyHwVersion=7,BodyColor=2});rig.Tick();
+        await restored.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(1,Volatile.Read(ref attempts));
+    }
+
     [Theory]
     [InlineData(0, false)]
     [InlineData(2, false)]

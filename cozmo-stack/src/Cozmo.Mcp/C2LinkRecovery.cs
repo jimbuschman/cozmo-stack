@@ -66,7 +66,7 @@ internal sealed class C2LinkRecovery : IAsyncDisposable
 
     private async Task Run(CancellationToken token)
     {
-        bool recovering = false, awaitingAnswer = false, manual = false;
+        bool recovering = false, awaitingAnswer = false, manual = false, initialRejected = false;
         // Host retry/report policy; the native watchdog, keepalive and 0x004ED020
         // connection request remain unchanged. Native charger sleep sets reason 4 at
         // 0x00606D18..20 and invokes the idle timeout at 0x00606D24..32.
@@ -83,6 +83,7 @@ internal sealed class C2LinkRecovery : IAsyncDisposable
                     switch (signal)
                     {
                         case Lost { Reason: RobotDisconnectReason.SleepPlacedOnCharger }:
+                            initialRejected = false;
                             recovering = awaitingAnswer = manual = false;
                             Interlocked.Exchange(ref sleepConnectAvailable, 1);
                             Event("link-lost", "SleepPlacedOnCharger");
@@ -99,6 +100,7 @@ internal sealed class C2LinkRecovery : IAsyncDisposable
                             Event("link-still-lost", "requested connection failed");
                             break;
                         case Lost { Reason: RobotDisconnectReason.WifiTimeout } when !recovering:
+                            initialRejected = false;
                             Interlocked.Exchange(ref sleepConnectAvailable, 0);
                             recovering = true;
                             awaitingAnswer = false;
@@ -114,9 +116,18 @@ internal sealed class C2LinkRecovery : IAsyncDisposable
                             recovering = awaitingAnswer = manual = false;
                             Interlocked.Exchange(ref sleepConnectAvailable, 0);
                             break;
+                        case Answer { Result: RobotConnectionResult.ConnectionRejected } when !recovering:
+                            // Initial rejection answers RIC instead of broadcasting RobotDisconnected (M1-015, 0x0062FAEE..F4, 0x0052F248).
+                            initialRejected = recovering = true;
+                            awaitingAnswer = manual = false;
+                            nextAttempt = clock.Elapsed + retryInterval;
+                            nextNotice = clock.Elapsed + lostInterval;
+                            Event("link-lost", "ConnectionRejected");
+                            break;
                         case Answer { Result: RobotConnectionResult.Success } when recovering:
                             recovering = awaitingAnswer = manual = false;
                             Event("reconnected", "native connection handshake succeeded");
+                            initialRejected = false;
                             break;
                         case Answer failure when recovering && manual:
                             recovering = awaitingAnswer = manual = false;
@@ -139,7 +150,7 @@ internal sealed class C2LinkRecovery : IAsyncDisposable
                 {
                     token.ThrowIfCancellationRequested();
                     log($"{CozmoC2Settings.LinkReconnectName}: reconnect-attempt");
-                    record("reconnect-attempt", JsonSerializer.SerializeToElement(new { reason = manual ? "SleepPlacedOnCharger" : "WifiTimeout" }));
+                    record("reconnect-attempt", JsonSerializer.SerializeToElement(new { reason = manual ? "SleepPlacedOnCharger" : initialRejected ? "ConnectionRejected" : "WifiTimeout" }));
                     var gate = await Task.Run(() => connectGate(token), token).ConfigureAwait(false);
                     log($"{CozmoC2Settings.LinkReconnectName}: {gate.Describe()}");
                     record("reconnect-gate", JsonSerializer.SerializeToElement(gate.ToJson()));

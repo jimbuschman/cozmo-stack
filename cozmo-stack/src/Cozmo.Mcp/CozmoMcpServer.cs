@@ -34,7 +34,7 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
     private readonly TaskCompletionSource<long> channelReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Reads newline-delimited UTF-8 JSON-RPC. EOF cancels outstanding calls.</summary>
-    public async Task RunAsync(TextReader input, TextWriter output, CancellationToken token = default)
+    public async Task RunAsync(TextReader input, TextWriter output, CancellationToken token = default, Action? clientClosed = null)
     {
         using var session = CancellationTokenSource.CreateLinkedTokenSource(token);
         var pending = new List<Task>();
@@ -58,7 +58,9 @@ public sealed class CozmoMcpServer(CozmoBridge bridge, Action<string>? diagnosti
         catch (OperationCanceledException) when (session.IsCancellationRequested) { }
         finally
         {
+            clientClosed?.Invoke();
             session.Cancel();
+            diagnostic?.Invoke("MCP input ended; cancelling the session and retiring outstanding calls.");
             foreach (var request in requests.Values)
             {
                 try { request.Cancel(); }

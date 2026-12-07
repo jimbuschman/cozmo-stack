@@ -31,7 +31,7 @@ internal static class SessionProcessSupervisor
     }
 
     internal static async Task<int> RunAsync(string directory, string[] arguments, ProcessStartInfo start,
-        Stream input, Stream protocol, Stream diagnostics, CancellationToken cancellation = default)
+        Stream input, Stream protocol, Stream diagnostics, CancellationToken cancellation = default, TimeSpan? shutdownGrace = null)
     {
         directory = Path.GetFullPath(directory);
         Directory.CreateDirectory(directory);
@@ -53,8 +53,10 @@ internal static class SessionProcessSupervisor
             if (!child.Start()) throw new InvalidOperationException("Could not start the MCP session worker");
             started = true;
             using var stopInput = new CancellationTokenSource();
+            var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             void CloseInput()
             {
+                closing.TrySetResult();
                 try { child.StandardInput.Close(); }
                 catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException) { }
             }
@@ -67,14 +69,26 @@ internal static class SessionProcessSupervisor
             });
             var output = ForwardAsync(child.StandardOutput.BaseStream, protocol, null, CloseInput);
             var errors = ForwardAsync(child.StandardError.BaseStream, diagnostics, stderr, null);
-            await child.WaitForExitAsync().ConfigureAwait(false);
+            var exited = child.WaitForExitAsync();
+            if (await Task.WhenAny(exited, closing.Task).ConfigureAwait(false) == closing.Task)
+            {
+                try { await exited.WaitAsync(shutdownGrace ?? TimeSpan.FromSeconds(15)).ConfigureAwait(false); }
+                catch (TimeoutException)
+                {
+                    supervisorError = "MCP client pipe closed; worker failed to exit within shutdown grace.";
+                    if (!child.HasExited) child.Kill(entireProcessTree: true);
+                }
+            }
+            await exited.ConfigureAwait(false);
             exitCode = child.ExitCode;
             stopInput.Cancel(); // a client may retain stdin after a hard worker exit; never wait on that pipe.
             CloseInput();
             if (feeding.IsCompleted) await feeding.ConfigureAwait(false);
-            await Task.WhenAll(output, errors).ConfigureAwait(false);
-            supervisorError = errors.Result;
-            if (output.Result is { } outputError) supervisorError = supervisorError is null ? outputError : supervisorError + "; " + outputError;
+            try { await Task.WhenAll(output, errors).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
+            catch (TimeoutException) { supervisorError = (supervisorError is null ? "" : supervisorError + "; ") + "Worker stream drain timed out."; }
+            foreach (var forwarding in new[] { output, errors })
+                if (forwarding.IsCompletedSuccessfully && forwarding.Result is { } forwardError)
+                    supervisorError = supervisorError is null ? forwardError : supervisorError + "; " + forwardError;
         }
         catch (Exception error)
         {
