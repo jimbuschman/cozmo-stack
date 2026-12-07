@@ -78,7 +78,7 @@ public sealed partial class CozmoBridge
 
     // Wait on actual delivered camera and state observations, never a synthetic sleep.
     private async Task<ReceivedCameraFrame> WaitSettledCamera(EngineRobot owner, uint origin, uint? after,
-        CameraFrame? previous, CancellationToken token, bool preferReports = false, bool requireColor = false, bool firstFresh = false)
+        CameraFrame? previous, CancellationToken token, bool preferReports = false, bool requireColor = false, bool firstFresh = false, uint? requiredMode = null)
     {
         using var deadline = new CancellationTokenSource(SettledCameraTimeoutMs);
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
@@ -109,19 +109,22 @@ public sealed partial class CozmoBridge
                         // MCP's newest received frame is often one or several exposures
                         // ahead of that commit. Prefer the newest matching processed
                         // still frame within the bounded lag; never relabel raw pixels.
-                        if(newest is not null && unchecked((int)(newest.Frame.Timestamp-stamp))>ProcessedStillLagMs)break;
-                        if(cameraCommits.TryGetValue(frame.Frame,out var reports))
+                        // A required mode proves this stop, not general image
+                        // freshness: any retained verified still exposure
+                        // AFTER the turn is valid, even if vision lags raw frames.
+                        if(requiredMode is null && newest is not null && unchecked((int)(newest.Frame.Timestamp-stamp))>ProcessedStillLagMs)break;
+                        if(cameraCommits.TryGetValue(frame.Frame,out var reports) && (requiredMode is null || reports.Modes?.Contains(requiredMode.Value)==true))
                             return frame with { MatchingReports=reports };
-                        if (!preferReports || firstFresh) return frame;
+                        if (requiredMode is null && (!preferReports || firstFresh)) return frame;
                         newest ??= frame;
                     }
-                    if (newest is not null) return newest;
+                    if (newest is not null && requiredMode is null) return newest;
                 }
             }
             try { await changed.WaitAsync(wait.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) when (deadline.IsCancellationRequested && !token.IsCancellationRequested)
             {
-                throw new InvalidOperationException($"No verified still camera image within {SettledCameraTimeoutMs} ms (wheel/head/lift motion or capture-time state unavailable).");
+                throw new InvalidOperationException(requiredMode is uint mode?$"No verified still camera image with processed vision mode {mode} within {SettledCameraTimeoutMs} ms.":$"No verified still camera image within {SettledCameraTimeoutMs} ms (wheel/head/lift motion or capture-time state unavailable).");
             }
         }
     }
@@ -461,8 +464,10 @@ public sealed partial class CozmoBridge
                     if (!ReferenceEquals(motionOwner,owner) || motionMoving != false || motionEndStamp is not { } end ||
                         unchecked((int)(selected.Frame.Timestamp-end)) <= 0 || MovingAtCapture(owner,selected.Frame.Timestamp) != false)
                         throw new InvalidOperationException("Motion resumed before the still frame could be returned.");
-                    reports = cameraCommits.GetValueOrDefault(selected.Frame)
-                        ?? (ReferenceEquals(selected.MatchingReports?.Frame,selected.Frame)?selected.MatchingReports:null)
+                    // Preserve the exact report that satisfied the selected
+                    // settled-frame requirement, even after mailbox eviction.
+                    reports = (ReferenceEquals(selected.MatchingReports?.Frame,selected.Frame)?selected.MatchingReports:null)
+                        ?? cameraCommits.GetValueOrDefault(selected.Frame)
                         ?? (ReferenceEquals(reports?.Frame,selected.Frame)?reports:null);
                     frame = selected.Frame;
                     head = selected.Head;

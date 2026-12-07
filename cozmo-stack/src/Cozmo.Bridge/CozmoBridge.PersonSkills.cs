@@ -19,6 +19,17 @@ public sealed partial class CozmoBridge
     internal const int PersonRecognitionWaitMs=20000;
     internal const float PersonDefaultStopShortMm=300f;
     private const int PersonFaceWaitMs=2000;
+    // Native camera NV calibration (ReadCameraCalibration 0x0065AB68);
+    // overlap each side by using at most the smaller optical half-angle.
+    // Host coverage policy, not the inherited FindFaces random turn rule.
+    internal static int PersonScanHeadings(CameraCalibration cal)
+    {
+        double left=Math.Atan2(cal.CenterX,cal.FocalLengthX),right=Math.Atan2(cal.Columns-cal.CenterX,cal.FocalLengthX);
+        double step=Math.Min(left,right);
+        if(!double.IsFinite(step)||step<=0||cal.FocalLengthX<=0||Math.Tau/step>36)
+            throw new InvalidOperationException("camera calibration cannot provide bounded overlapping person scan");
+        return Math.Max(4,(int)Math.Ceiling(Math.Tau/step));
+    }
     private sealed record PersonFace(int Id,string? Name,uint Timestamp);
     internal sealed record PersonSkillReply(JsonElement Metadata,BridgeCameraImage[] Images,bool IsError);
 
@@ -121,10 +132,24 @@ public sealed partial class CozmoBridge
         {
             string summary=success?$"Cozmo found {(string.IsNullOrWhiteSpace(selected?.Name)?"a face":selected.Name)} and turned toward the face.":
                 status=="not-found"?"Cozmo has no fresh matching face pose; select a floor pixel at the person's feet in the scan images.":$"Cozmo stopped looking for a person: {reason}.";
-            var returned=success?Array.Empty<BridgeCameraImage>():scan?.Images??[];
-            foreach(var delivered in returned)RecordLookedImageId(delivered.Metadata.GetProperty("imageId").GetUInt32());
+            var returned=success?Array.Empty<BridgeCameraImage>(): (scan?.Images??[]).Concat(raisedScan?.Images??[]).ToArray();
+            var imageMetadata=new JsonArray();
+            if(!success)
+            {
+                foreach(var (phase,part) in new[]{("neutral",scan),("raised",raisedScan)})
+                {
+                    part?.PublishImages?.Invoke();
+                    if(part is null)continue;
+                    foreach(var entry in part.Metadata.GetProperty("images").EnumerateArray())
+                    {
+                        var item=JsonNode.Parse(entry.GetRawText())!.AsObject();
+                        item["scanPhase"]=phase;item["contentIndex"]=imageMetadata.Count+1;imageMetadata.Add(item);
+                    }
+                }
+                foreach(var delivered in returned)RecordLookedImageId(delivered.Metadata.GetProperty("imageId").GetUInt32());
+            }
             var metadata=JsonSerializer.SerializeToNode(new {status,success,summary,reason,faceId=name is null?turn?.FaceId??selected?.Id:selected?.Id??turn?.FaceId,
-                name=selected?.Name,engineResult=turn?.EngineResult,images=success?null:scan?.Metadata.GetProperty("images"),
+                name=selected?.Name,engineResult=turn?.EngineResult,images=success?null:imageMetadata,
                 imageIds=returned.Select(i=>i.Metadata.GetProperty("imageId").GetUInt32()).ToArray()},Json)!.AsObject();
             if(Robot.Engine.Options.C2.OutcomeConfirm)
             {
@@ -157,8 +182,15 @@ public sealed partial class CozmoBridge
             PersonFace? Candidate(EngineRobot owner) =>
                 RecentPerson(owner,faces,name,start) ??
                 (name is not null?RecentUnnamedPerson(owner,faces,start):null);
-            scan=await LookAround(6,0f,true,scope.Token,waitForStill:true,
-                stopAfterHeading:owner=>Candidate(owner) is not null,markLooked:false).ConfigureAwait(false);
+            int headings;
+            using(engine.EnterSynchronousOwner())
+            {
+                if(Robot.CameraSettings.Calibration is not {} calibration)
+                    return Finish("interrupted","camera calibration unavailable for overlapping person scan",false,true);
+                try{headings=PersonScanHeadings(calibration);}catch(InvalidOperationException e){return Finish("interrupted",e.Message,false,true);}
+            }
+            scan=await LookAround(headings,0f,true,scope.Token,waitForStill:true,
+                stopAfterHeading:owner=>Candidate(owner) is not null,markLooked:false,requiredProcessedMode:(uint)VisionMode.DetectingFaces,deferDelivery:true).ConfigureAwait(false);
             using(engine.EnterSynchronousOwner())
             {
                 if(scope.Block() is { } stop)return Finish("interrupted",stop,false,true);
@@ -168,8 +200,8 @@ public sealed partial class CozmoBridge
             }
             if(selected is null)
             {
-                raisedScan=await LookAround(6,PersonRaisedScanRadians,true,scope.Token,waitForStill:true,
-                    stopAfterHeading:owner=>Candidate(owner) is not null,markLooked:false).ConfigureAwait(false);
+                raisedScan=await LookAround(headings,PersonRaisedScanRadians,true,scope.Token,waitForStill:true,
+                    stopAfterHeading:owner=>Candidate(owner) is not null,markLooked:false,requiredProcessedMode:(uint)VisionMode.DetectingFaces,deferDelivery:true).ConfigureAwait(false);
                 using(engine.EnterSynchronousOwner())
                 {
                     if(scope.Block() is { } stop)return Finish("interrupted",stop,false,true);
