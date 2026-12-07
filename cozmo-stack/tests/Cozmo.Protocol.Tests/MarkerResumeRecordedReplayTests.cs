@@ -12,6 +12,40 @@ namespace Cozmo.Protocol.Tests;
 [Collection("SteppedBehavior missing-report statics")]
 public sealed class MarkerResumeRecordedReplayTests(ITestOutputHelper output)
 {
+    // Exact received pixels and native image IMU for the CUBE-UNOBSERVED-1
+    // window. Frame 24268 is the user's empty view, not a synthetic marker.
+    [Fact]
+    public void DecemberSixEmptyCubeViewHasNoMarkerAndRealStillImuBracket()
+    {
+        if(Environment.GetEnvironmentVariable("COZMO_DEC6_DESK_EDGE_BUNDLE") is not {Length:>0} bundle)return;
+        var camera=new CozmoCamera();var history=new NativeImageImuHistory();var detector=new MarkerDetector();
+        bool decoded=false;NativeImageImu before=default,after=default;
+        camera.FrameReceived+=frame=>
+        {
+            history.Associate(frame.ImageId,frame.Timestamp,frame.Height);
+            if(frame.ImageId!=24268)return;
+            Assert.Equal(1140170u,frame.Timestamp);
+            Assert.True(frame.TryDecodeGray(out var gray,out var error),error);
+            Assert.Empty(detector.Detect(VisionSystem.SelectMarkerImage(gray!),frame.Timestamp));
+            decoded=true;
+        };
+        foreach(var (at,message) in RecordedRobotInput.ReadInbound(bundle,
+            at=>at is >=1134800 and <=1135700,1135700,[0xF2,0xF4]))
+        {
+            if(message is ImageImuData imu)history.Add(imu);
+            else if(message is ImageChunk chunk)camera.Handle(chunk);
+            if(decoded&&NativeImageImuHistory.TryBracket(history.Snapshot(),1140170,ref before,ref after))break;
+        }
+        Assert.True(decoded);
+        Assert.True(NativeImageImuHistory.TryBracket(history.Snapshot(),1140170,ref before,ref after));
+        float threshold=BitConverter.UInt32BitsToSingle(0x3E32B8C2); // 0x00621C9A..AE
+        Assert.All(new[]{before,after},sample=>
+        {
+            Assert.InRange(Math.Abs(sample.RateY),0,threshold);
+            Assert.InRange(Math.Abs(sample.RateZ),0,threshold);
+        });
+        output.WriteLine($"Empty image 24268, native rotation gate bracket Y={before.RateY:R},{after.RateY:R}, Z={before.RateZ:R},{after.RateZ:R}");
+    }
     [Fact]
     public void SessionTwelveStillPixelsAndImu()
     {
