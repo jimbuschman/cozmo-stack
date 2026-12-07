@@ -238,7 +238,7 @@ public sealed partial class MemoryMap
     // C2 desk-edge policy: only a traversal-proven local seam is soft.
     internal bool HasPlanningCollisionRay(Vec2 from,Vec2 to)
     {
-        if(ReadC2SurfaceBoundary?.Invoke() is {} surface && (!surface.Allows(from)||!surface.Allows(to)))return true;
+        if(ReadC2SurfaceBoundary?.Invoke() is {} surface && !surface.AllowsRay(from,to))return true;
         if(ReadC2Hazards is null)return HasCollisionRayWithTypes(from,to);
         if(HasCollisionRayWithTypes(from,to,type=>MemoryMapTypes.BlocksTheRobot(type)&&!C2RoomMap.IsVisualEdge(type)))return true;
         if(C2UnverifiedEdgeBlocksRay(from,to))return true;

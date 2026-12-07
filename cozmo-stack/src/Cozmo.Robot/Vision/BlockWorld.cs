@@ -2344,6 +2344,8 @@ public sealed partial class BlockWorld
             if (c2Owner is { } anchorOwner && before is null && instance.Type==ObjectType.Charger_Basic &&
                 anchorOwner.Engine.Options.C2.ChargerLocalize)
                 C2EstablishChargerAnchor(anchorOwner,located,pd.CameraMoving,nativeCameraMovingAt);
+            if(instance.Type==ObjectType.Charger_Basic && c2Owner is {} learnedOwner && learnedOwner.Engine.Options.C2.SurfaceBoundary)
+                learnedOwner.Engine.SurfaceBoundary.ObserveChargerForLearning(learnedOwner,this);
             if (!correctedCharger && potentials.Insert(instance, located, dist, flag, pd.CameraMoving) == 1)   // 0x0062115E
                 foreach (var kv in byOrigin.OrderBy(k => k.Key))
                     if (!ReferenceEquals(kv.Value, located)) potentials.Insert(instance, kv.Value, dist, true, pd.CameraMoving);   // 0x00621182

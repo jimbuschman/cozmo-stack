@@ -171,6 +171,7 @@ internal sealed class NativeLatticePlannerRuntime : INativePathPlanner,IDisposab
             var environment = _backend.Env;
             if(environment.SurfaceBoundary is {} surface && !surface.AllowsPath(path))return false;
             var primitives = environment.Primitives;
+            bool hardLogged=false;
             return NativePlanDependencies.PathIsSafe(path, new List<PathSegment>(), heading, NativePlanDependencies.Describe,
                 (segment, geometry, state) =>
                 {
@@ -182,7 +183,10 @@ internal sealed class NativeLatticePlannerRuntime : INativePathPlanner,IDisposab
                         float delta=EngineF.RadiansMinus(geometry.End.Theta,state.Theta);
                         int samples=Math.Max(1,(int)Math.Ceiling(Math.Abs(delta)*primitives.InverseAngleStep*2));
                         for(int i=0;i<=samples;i++)if(environment.IsInCollision(state.X,state.Y,state.Theta+delta*i/samples))
-                            return (state,LatticeEnvironment.HardPenalty);
+                            {
+                                environment.LogC2HardCollision("path turn",state with {Theta=state.Theta+delta*i/samples});
+                                return (state,LatticeEnvironment.HardPenalty);
+                            }
                     }
                     float penalty = NativePlanDependencies.ApplyPathSegment(segment, geometry, ref state, true,
                         EngineF.Bits(0x3727C5AC), primitives.NumAngles, primitives.InverseAngleStep,
@@ -193,7 +197,12 @@ internal sealed class NativeLatticePlannerRuntime : INativePathPlanner,IDisposab
             IEnumerable<float> ContainedPenalties(int bucket, float x, float y)
             {
                 foreach (var (polygon, penalty) in environment.Bucket(bucket))
-                    if (!environment.IsC2VisualEdge(polygon) && polygon.Contains(x, y)) yield return penalty;
+                    if (!environment.IsC2VisualEdge(polygon) && polygon.Contains(x, y))
+                    {
+                        if(!hardLogged && penalty>=LatticeEnvironment.HardPenalty)
+                        {hardLogged=true;environment.LogC2HardCollision("path sample",bucket,x,y);}
+                        yield return penalty;
+                    }
             }
         }
     }

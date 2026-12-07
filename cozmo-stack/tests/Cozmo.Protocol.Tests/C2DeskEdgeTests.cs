@@ -157,6 +157,7 @@ public sealed class C2DeskEdgeTests
         Vec2[] fragment=[new(226.87435913085938,reversed?14.835428237915039:12.859073638916016),new(232.15133666992188,reversed?12.859073638916016:14.835428237915039)];
         var map=f.M.World.Maps.Current!;
         map.ReadC2Hazards=()=>[new(new(1,1),MemoryMapContentType.InterestingEdge,null,fragment,fragment,20150,ObservedTimestamp:50000)];
+        var diagnostics=new List<string>();map.C2HazardDecision=diagnostics.Add;
         string obb=Path.GetDirectoryName(Path.GetDirectoryName(PickupPyramidNativeExecutionTests.Resources()))!;
         var env=new LatticeEnvironment(MotionPrimitiveSet.FromObb(obb)!);
         env.ImportBlockWorldObstacles(f.M.World,uint.MaxValue,false,[]);
@@ -164,6 +165,11 @@ public sealed class C2DeskEdgeTests
         bool GoalCollision()=>env.IsInCollision(goalX-20*MathF.Cos(goalYaw),goalY-20*MathF.Sin(goalYaw),goalYaw);
         Assert.True(StartCollision());
         Assert.True(GoalCollision());
+        var planner=new LatticePlanner(env);
+        Assert.False(planner.CheckContextStart(new(startX-20*MathF.Cos(startYaw),startY-20*MathF.Sin(startYaw),startYaw),out _));
+        Assert.False(planner.GoalIsValid(new(goalX-20*MathF.Cos(goalYaw),goalY-20*MathF.Sin(goalYaw),goalYaw)));
+        Assert.Contains(diagnostics,l=>l.Contains("hard collision start: InterestingEdge")&&l.Contains("226.87"));
+        Assert.Contains(diagnostics,l=>l.Contains("hard collision goal: InterestingEdge")&&l.Contains("226.87"));
 
         // Two exact recorded consecutive safe moving samples (the earlier
         // one starts the continuity chain; only the latter supplies the quad).
