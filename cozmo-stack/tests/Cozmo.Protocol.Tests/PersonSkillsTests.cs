@@ -17,10 +17,11 @@ public sealed class PersonSkillsTests
     private sealed class Detector(string? name,bool detect):IFaceDetector
     {
         internal bool DetectNow=detect;
+        internal string? CurrentName=name;
         public bool IsAvailable=>true;
         public string Description=>"offline supplied face detector observation";
         public IReadOnlyList<DetectedFace> Detect(GrayImage image,uint timestamp)=>DetectNow?
-            [new DetectedFace(name is null?-7:7,new FaceRect(65,35,90,90),new Vec2(75,80),new Vec2(115,80),Name:name,RollRad:0){NativeNewEntryRotatingTooFast=false}]:[];
+            [new DetectedFace(CurrentName is null?-7:7,new FaceRect(65,35,90,90),new Vec2(75,80),new Vec2(115,80),Name:CurrentName,RollRad:0){NativeNewEntryRotatingTooFast=false}]:[];
     }
     private static JsonElement Data(JsonElement reply)=>reply.GetProperty("result").GetProperty("structuredContent");
     [Theory]
@@ -71,6 +72,71 @@ public sealed class PersonSkillsTests
         Assert.Contains(expected?"completed":"failed: not-found",action.GetProperty("outcome").GetString()!);
     }
 
+    [Fact]
+    public async Task FindPersonRepeatsAtRaisedAngleWhenNeutralHasNoFace()
+    {
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true);
+        f.Rig.Robot.SetEnableFreeplayActivity(false);f.Motors();
+        f.M.Vision.SetNativeOuterCalibration(f.M.Vision.Calibration!);
+        var detector=new Detector(null,false);f.M.Vision.FaceDetector=detector;
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        var pending=bridge.FindPerson(null,true,CancellationToken.None);
+        bool raised=false;uint image=1400;int mark=f.Rig.Mark();
+        for(int i=0;i<300&&!pending.IsCompleted;i++)
+        {
+            f.Motors();raised|=f.Head>=CozmoBridge.PersonRaisedScanRadians-.02;
+            detector.DetectNow=raised;f.Image(image++,modes:1<<2);await Task.Delay(10);
+        }
+        var reply=await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(raised,reply.Metadata.GetRawText());
+        Assert.True(reply.Metadata.GetProperty("success").GetBoolean(),reply.Metadata.GetRawText());
+        Assert.Equal(-7,reply.Metadata.GetProperty("faceId").GetInt32());
+        Assert.Equal(6,reply.Metadata.GetProperty("report").GetProperty("scan").GetProperty("capturedHeadings").GetInt32());
+        Assert.Equal(JsonValueKind.True,reply.Metadata.GetProperty("report").GetProperty("raisedScan").GetProperty("goalReached").ValueKind);
+        Assert.Contains(f.Rig.SentSince(mark).OfType<SetHeadAngle>(),h=>Math.Abs(h.AngleRad-CozmoBridge.PersonRaisedScanRadians)<.01);
+    }
+
+    [Theory]
+    [InlineData("Jim",true)]
+    [InlineData("Taylor",false)]
+    public async Task NamedFindHoldsUnnamedFaceUntilNativeIdentityRemap(string recognized,bool expected)
+    {
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true);
+        f.Rig.Robot.SetEnableFreeplayActivity(false);f.Motors();
+        f.M.Vision.SetNativeOuterCalibration(f.M.Vision.Calibration!);
+        var detector=new Detector(null,true);f.M.Vision.FaceDetector=detector;
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        var pending=bridge.FindPerson("Jim",true,CancellationToken.None);
+        uint image=1700;NativeLastFaceRunner? turn=null;int held=0;
+        for(int i=0;i<300&&!pending.IsCompleted;i++)
+        {
+            turn??=f.Robot.ActionList.GetCurrentAction() as NativeLastFaceRunner;
+            f.Motors();f.Image(image++,modes:1<<2);
+            if(turn is not null&&!ReferenceEquals(turn,f.Robot.ActionList.GetCurrentAction()))
+            {
+                held++;
+                Assert.False(pending.IsCompleted);
+                if(held==8)
+                {
+                    Assert.True(f.M.Vision.Faces.ChangeFaceID(-7,7,recognized));
+                    detector.CurrentName=recognized;
+                }
+            }
+            await Task.Delay(10);
+            if(held>=8)break;
+        }
+        for(int i=0;i<100&&!pending.IsCompleted;i++)
+        {f.Motors();f.Image(image++,modes:1<<2);await Task.Delay(10);}
+        var reply=await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(held>=8,reply.Metadata.GetRawText());
+        Assert.Equal(expected,reply.Metadata.GetProperty("success").GetBoolean());
+        if(expected)
+        {
+            Assert.Equal(7,reply.Metadata.GetProperty("faceId").GetInt32());
+            Assert.Equal("Jim",reply.Metadata.GetProperty("name").GetString());
+        }
+        else Assert.Contains("different person",reply.Metadata.GetProperty("reason").GetString());
+    }
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
