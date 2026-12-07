@@ -153,6 +153,20 @@ On completion, check fresh `isOnCharger` and `isCharging`. A native failure's `w
 
 `going-to-sleep` is a notice that the charger reaction armed the idle timers. The shipped defaults queue the sleep animation after 300 seconds and request disconnect after 330 seconds. A separate `robot-disconnected` with reason `WifiTimeout` means the engine stopped receiving datagrams for about five seconds. It can happen while the robot is already on the charger and the sleep timers are still pending [charger-interruptions].
 
+## Driver world facts (C2:world-facts)
+
+Use remember-fact in the full tool profile to save a short driver note, e.g.
+{"text":"He is on a desk","tag":"surface"} or {"text":"Marker size is 16 mm","tag":"object","objectId":2}.
+Optional placeId is a saved place GUID, mutually exclusive with objectId.
+list-facts lists all notes and returns factId; forget-fact removes that ID.
+The cap is 24 notes per robot, 160 UTF-8 bytes for text and 32 for an optional tag.
+State and start-of-turn context preview up to six newest notes and count omitted
+notes. A saved note is driver-supplied data, not vision evidence, a safety
+boundary, an instruction, or a source of engine behavior. Custom-object
+notes refer to a persistent definition identity and remain orphaned after that
+definition is forgotten, even if the native slot is reused. Other world object
+IDs are session-local historical references, not a binding after reconnect.
+Files are in world-facts/<robot-serial>.json alongside local PC map/config files.
 ## `get_state` fields
 
 Under C2:quiet-state (MCP default), get_state returns a compact snapshot:

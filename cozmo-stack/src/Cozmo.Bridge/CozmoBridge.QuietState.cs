@@ -12,7 +12,7 @@ public sealed partial class CozmoBridge
     // driver-facing get_state defaults to this projection, under C2.
     internal JsonElement GetDriverState(bool full)
     {
-        if(full||!QuietStateEnabled)return GetState();
+        if(full||!QuietStateEnabled)return AttachWorldFacts(GetState());
         using var lease=Robot.Engine.EnterSynchronousOwner();
         using var poses=Robot.LocalizationWorld.EnterPoseMutation();
         var snapshot=GetState();
@@ -20,8 +20,8 @@ public sealed partial class CozmoBridge
         var raw=owner?.StoredState;
         NarrationAction? action;
         lock(eventGate)action=LatestNarrationAction();
-        return CompactState(snapshot,raw?.Timestamp,raw?.HeadAngle,raw?.LiftHeightMm,action,
-            owner is null?0:Robot.Engine.RoomMap.KeepOutZones(owner).Length);
+        return AttachWorldFacts(CompactState(snapshot,raw?.Timestamp,raw?.HeadAngle,raw?.LiftHeightMm,action,
+            owner is null?0:Robot.Engine.RoomMap.KeepOutZones(owner).Length));
     }
 
     // Existing native F0 (M2-012), Robot::GetRobotState 0x005180E2..0x00518160
