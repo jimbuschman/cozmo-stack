@@ -15,6 +15,8 @@ public sealed partial class CozmoBridge
     // The fixed look-up angle is a host choice within FindFaces' native 20..40
     // degree look-up range (0x005C1A9A..0x005C1AC2), not a measured face height.
     internal const float PersonLookUpRadians=30f*MathF.PI/180f;
+    internal const float PersonRaisedScanRadians=40f*MathF.PI/180f;
+    internal const int PersonRecognitionWaitMs=20000;
     internal const float PersonDefaultStopShortMm=300f;
     private const int PersonFaceWaitMs=2000;
     private sealed record PersonFace(int Id,string? Name,uint Timestamp);
@@ -31,6 +33,16 @@ public sealed partial class CozmoBridge
             .Select(f=>new PersonFace(f!.Id,f.Name,f.LastObservedTimestamp)).FirstOrDefault();
     }
 
+    private static PersonFace? RecentUnnamedPerson(EngineRobot owner,FaceWorld faces,uint since)
+    {
+        if(owner.StoredState is not {} state)return null;
+        return faces.GetNativeFaceIds(owner).Select(id=>faces.GetNativeFace(owner,id)).Where(f=>f is
+            {NativeTrackingTranslation:not null,NativeTrackingRotation:not null}&&f.Id!=0&&
+            f.HeadPose.Node is not null&&string.IsNullOrWhiteSpace(f.Name)&&
+            unchecked((int)(f.LastObservedTimestamp-since))>=0&&unchecked(state.Timestamp-f.LastObservedTimestamp)<=2000)
+            .OrderBy(f=>unchecked(state.Timestamp-f!.LastObservedTimestamp)).ThenBy(f=>f!.Id)
+            .Select(f=>new PersonFace(f!.Id,f.Name,f.LastObservedTimestamp)).FirstOrDefault();
+    }
     private sealed class PersonSkillScope:IDisposable
     {
         private readonly CozmoBridge _bridge;
@@ -103,19 +115,20 @@ public sealed partial class CozmoBridge
     internal async Task<PersonSkillReply> FindPerson(string? name,bool detail,CancellationToken token)
     {
         ThrowIfDisposed();name=string.IsNullOrWhiteSpace(name)?null:name.Trim();
-        long since=CurrentEventCursor();LookAroundReply? scan=null;AiTurnToFaceActionResult? turn=null;PersonFace? selected=null;
+        long since=CurrentEventCursor();LookAroundReply? scan=null,raisedScan=null;AiTurnToFaceActionResult? turn=null;PersonFace? selected=null;
+        SmartFaceID? identity=null;
         PersonSkillReply Finish(string status,string reason,bool success,bool error)
         {
             string summary=success?$"Cozmo found {(string.IsNullOrWhiteSpace(selected?.Name)?"a face":selected.Name)} and turned toward the face.":
                 status=="not-found"?"Cozmo has no fresh matching face pose; select a floor pixel at the person's feet in the scan images.":$"Cozmo stopped looking for a person: {reason}.";
             var returned=success?Array.Empty<BridgeCameraImage>():scan?.Images??[];
             foreach(var delivered in returned)RecordLookedImageId(delivered.Metadata.GetProperty("imageId").GetUInt32());
-            var metadata=JsonSerializer.SerializeToNode(new {status,success,summary,reason,faceId=turn?.FaceId??selected?.Id,
+            var metadata=JsonSerializer.SerializeToNode(new {status,success,summary,reason,faceId=name is null?turn?.FaceId??selected?.Id:selected?.Id??turn?.FaceId,
                 name=selected?.Name,engineResult=turn?.EngineResult,images=success?null:scan?.Metadata.GetProperty("images"),
                 imageIds=returned.Select(i=>i.Metadata.GetProperty("imageId").GetUInt32()).ToArray()},Json)!.AsObject();
             if(detail)
             {
-                metadata["report"]=JsonSerializer.SerializeToNode(new {requestedName=name,scan=scan?.Metadata,turn},Json);
+                metadata["report"]=JsonSerializer.SerializeToNode(new {requestedName=name,scan=scan?.Metadata,raisedScan=raisedScan?.Metadata,recognitionWaitMs=PersonRecognitionWaitMs,turn},Json);
                 if(!disposed)AttachDuring(metadata,since,true,null);
             }
             return new(JsonSerializer.SerializeToElement(metadata,Json),returned,error);
@@ -127,38 +140,90 @@ public sealed partial class CozmoBridge
         using(engine.EnterSynchronousOwner())start=scope.Owner.StoredState?.Timestamp??0;
         try
         {
-            // Neutral head scan keeps some floor in view so undetected people can
-            // be approached from a floor pixel. Stop early only for a fresh native pose.
-            scan=await LookAround(6,0f,true,scope.Token,waitForStill:true,stopAfterHeading:owner=>
-                RecentPerson(owner,scope.Runtime.Manipulation!.Vision.Faces,name,start) is not null,markLooked:false).ConfigureAwait(false);
-            Task<AiTurnToFaceActionResult>? pending=null;
+            // Neutral scan supplies floor images for approach-person. If no
+            // matching or unnamed fresh face is found, repeat at the top of
+            // the native FindFaces look-up range (0x005C1A9A..0x005C1AC2).
+            // Host policy, not a new face detector or native movement rule.
+            var faces=scope.Runtime.Manipulation!.Vision.Faces;
+            PersonFace? Candidate(EngineRobot owner) =>
+                RecentPerson(owner,faces,name,start) ??
+                (name is not null?RecentUnnamedPerson(owner,faces,start):null);
+            scan=await LookAround(6,0f,true,scope.Token,waitForStill:true,
+                stopAfterHeading:owner=>Candidate(owner) is not null,markLooked:false).ConfigureAwait(false);
             using(engine.EnterSynchronousOwner())
             {
                 if(scope.Block() is { } stop)return Finish("interrupted",stop,false,true);
                 if(scan.Metadata.GetProperty("status").GetString()!="completed")
                     return Finish("interrupted",scan.Metadata.GetProperty("stopReason").GetString()??"scan interrupted",false,true);
-                selected=RecentPerson(scope.Owner,scope.Runtime.Manipulation!.Vision.Faces,name,start);
-                if(selected is not null)pending=Robot.Motion.QueueAiTurnToFaceAsync(selected.Id,MathF.PI,scope.Token);
+                selected=Candidate(scope.Owner);
             }
-            if(pending is null)return Finish("not-found",scan.Metadata.GetProperty("goalReached").ValueKind==JsonValueKind.True
-                ?"a matching face was seen, but its fresh native pose was lost before turning":"no fresh matching native face detected during the scan",false,false);
+            if(selected is null)
+            {
+                raisedScan=await LookAround(6,PersonRaisedScanRadians,true,scope.Token,waitForStill:true,
+                    stopAfterHeading:owner=>Candidate(owner) is not null,markLooked:false).ConfigureAwait(false);
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(scope.Block() is { } stop)return Finish("interrupted",stop,false,true);
+                    if(raisedScan.Metadata.GetProperty("status").GetString()!="completed")
+                        return Finish("interrupted",raisedScan.Metadata.GetProperty("stopReason").GetString()??"raised scan interrupted",false,true);
+                    selected=Candidate(scope.Owner);
+                }
+            }
+            Task<AiTurnToFaceActionResult>? pending=null;
+            using(engine.EnterSynchronousOwner())
+            {
+                if(scope.Block() is { } stop)return Finish("interrupted",stop,false,true);
+                if(selected is not null)
+                {
+                    // Follow native FaceWorld id remaps while the engine recognizes
+                    // this specific tracking identity (0x004F597E/SmartFaceID).
+                    identity=faces.GetSmartFaceID(selected.Id);
+                    pending=Robot.Motion.QueueAiTurnToFaceAsync(selected.Id,MathF.PI,scope.Token);
+                }
+            }
+            if(pending is null)return Finish("not-found","no fresh matching native face detected during neutral and raised scans",false,false);
             turn=await pending.ConfigureAwait(false);
             using(engine.EnterSynchronousOwner())
             {
                 if(scope.Block() is { } stop)return Finish("interrupted",stop,false,true);
                 if(!turn.Admitted||turn.OwnerRetired||turn.EngineResult!=0||turn.FacePoseAvailable!=true)
                     return Finish("interrupted",turn.Detail??"native face turn failed",false,true);
-                if(name is not null)
+            }
+            if(name is not null)
+            {
+                // The December 6 capture took 18s to remap the face to the
+                // enrolled identity. A host 20s bounded recognition window
+                // holds the selected face; no scan through a different person.
+                long began=timeProvider.GetTimestamp();
+                while(true)
                 {
-                    var observed=turn.FaceId is int id?scope.Runtime.Manipulation!.Vision.Faces.GetNativeFace(scope.Owner,id):null;
-                    if(observed is null||!string.Equals(observed.Name,name,StringComparison.OrdinalIgnoreCase))
-                        return Finish("interrupted","matching face identity unavailable after the turn",false,true);
+                    Task signal;
+                    using(engine.EnterSynchronousOwner())
+                    {
+                        if(scope.Block() is { } stop)return Finish("interrupted",stop,false,true);
+                        lock(eventGate)signal=eventAvailable.Task;
+                        var observed=identity is null?null:faces.GetNativeFace(scope.Owner,identity.Id);
+                        uint now=scope.Owner.StoredState?.Timestamp??0;
+                        if(observed is not null&&unchecked(now-observed.LastObservedTimestamp)<=2000&&
+                            observed.NativeTrackingTranslation is not null&&observed.NativeTrackingRotation is not null)
+                        {
+                            if(string.Equals(observed.Name,name,StringComparison.OrdinalIgnoreCase))
+                            {selected=new(observed.Id,observed.Name,observed.LastObservedTimestamp);break;}
+                            if(!string.IsNullOrWhiteSpace(observed.Name))
+                                return Finish("not-found","held face recognized as a different person",false,false);
+                        }
+                    }
+                    var remaining=TimeSpan.FromMilliseconds(PersonRecognitionWaitMs)-timeProvider.GetElapsedTime(began);
+                    if(remaining<=TimeSpan.Zero)return Finish("not-found","selected face was not recognized within 20 seconds",false,false);
+                    try{await signal.WaitAsync(remaining,timeProvider,scope.Token).ConfigureAwait(false);}
+                    catch(TimeoutException){return Finish("not-found","selected face was not recognized within 20 seconds",false,false);}
                 }
             }
             return Finish("completed","fresh native face pose and successful native face turn",true,false);
         }
         catch(OperationCanceledException) when(scope.Token.IsCancellationRequested)
         {using(engine.EnterSynchronousOwner())return Finish("interrupted",scope.Block()??"cancelled",false,true);}
+        finally{identity?.Dispose();}
     }
 
     private async Task<CommandResult> ApproachPerson(uint id,int x,int y,float stopShort,CancellationToken token)
