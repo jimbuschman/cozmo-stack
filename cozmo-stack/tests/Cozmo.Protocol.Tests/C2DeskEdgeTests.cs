@@ -143,4 +143,109 @@ public sealed class C2DeskEdgeTests
         // The baseline does not import the C2 overlay; its original native
         // type-3-only import is unchanged. No actual hardware safety claim.
     }
+    // The recorded report disclosed the fragment's bounding box rather than
+    // its endpoint ordering; both possible diagonals must have the same result.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DecemberSevenDisclosedFragmentBlocksCapturedPoseUntilCovered(bool reversed)
+    {
+        using var f=new Fixture(engineOptions:new CozmoEngineOptions{ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",C2=new(){ObstacleMemory=true}});
+        f.Rig.Robot.SetEnableFreeplayActivity(false);
+        const float startX=247.968475f,startY=-11.066286f,startYaw=-2.3496768f;
+        const float goalX=196.25061f,goalY=-.18751669f,goalYaw=3.140484f;
+        Vec2[] fragment=[new(226.87435913085938,reversed?14.835428237915039:12.859073638916016),new(232.15133666992188,reversed?12.859073638916016:14.835428237915039)];
+        var map=f.M.World.Maps.Current!;
+        map.ReadC2Hazards=()=>[new(new(1,1),MemoryMapContentType.InterestingEdge,null,fragment,fragment,20150,ObservedTimestamp:50000)];
+        var diagnostics=new List<string>();map.C2HazardDecision=diagnostics.Add;
+        string obb=Path.GetDirectoryName(Path.GetDirectoryName(PickupPyramidNativeExecutionTests.Resources()))!;
+        var env=new LatticeEnvironment(MotionPrimitiveSet.FromObb(obb)!);
+        env.ImportBlockWorldObstacles(f.M.World,uint.MaxValue,false,[]);
+        bool StartCollision()=>env.IsInCollision(startX-20*MathF.Cos(startYaw),startY-20*MathF.Sin(startYaw),startYaw);
+        bool GoalCollision()=>env.IsInCollision(goalX-20*MathF.Cos(goalYaw),goalY-20*MathF.Sin(goalYaw),goalYaw);
+        Assert.True(StartCollision());
+        Assert.True(GoalCollision());
+        var planner=new LatticePlanner(env);
+        Assert.False(planner.CheckContextStart(new(startX-20*MathF.Cos(startYaw),startY-20*MathF.Sin(startYaw),startYaw),out _));
+        Assert.False(planner.GoalIsValid(new(goalX-20*MathF.Cos(goalYaw),goalY-20*MathF.Sin(goalYaw),goalYaw)));
+        Assert.Contains(diagnostics,l=>l.Contains("hard collision start: InterestingEdge")&&l.Contains("226.87"));
+        Assert.Contains(diagnostics,l=>l.Contains("hard collision goal: InterestingEdge")&&l.Contains("226.87"));
+
+        // Two exact recorded consecutive safe moving samples (the earlier
+        // one starts the continuity chain; only the latter supplies the quad).
+        var first=State(220,56305);first.Pose.X=218.6139221f;first.Pose.Y=.5371906f;first.Pose.Angle=.01201232f;first.PoseFrameId=0;
+        var second=State(221,56335);second.Pose.X=220.5517273f;second.Pose.Y=.5521431f;second.Pose.Angle=.0110288f;second.PoseFrameId=0;
+        map.ObserveC2EdgeTravel(first,true);map.ObserveC2EdgeTravel(second,true);
+        Assert.True(Assert.Single(map.PlanningHazards()).Crossable);
+        env.ImportBlockWorldObstacles(f.M.World,uint.MaxValue,false,[]);
+        Assert.False(StartCollision());Assert.False(GoalCollision());
+        Assert.False(map.C2UnverifiedEdgeBlocksRay(new(230,0),new(230,30)));
+    }
+
+    [Fact]
+    public void FootprintProofIsLocalLaterThanObservationAndNeverSurvivesUnsafeSampleOrFrameChange()
+    {
+        var map=new MemoryMap();
+        Vec2[] near=[new(-3,-3),new(3,3)],far=[new(0,60),new(0,70)];
+        var origin=new RoomOrigin(1,1);
+        MappedHazard Edge(Vec2[] p,uint observed,RoomOrigin? source=null)=>new(source??origin,MemoryMapContentType.InterestingEdge,null,p,p,0,ObservedTimestamp:observed);
+        var hazards=new[]{Edge(near,1),Edge(near,91),Edge(far,1),Edge(near,1,new(1,1,Guid.NewGuid()))};
+        map.ReadC2Hazards=()=>hazards;
+        // In-place turn: accepted wheel motion with no straight crossing.
+        var a=State(0,30);var b=State(0,60);b.Pose.Angle=.3f;
+        map.ObserveC2EdgeTravel(a,true);map.ObserveC2EdgeTravel(b,true);
+        Assert.Equal(new[]{true,false,false,false},map.PlanningHazards().Select(h=>h.Crossable).ToArray());
+        map.ObserveC2EdgeTravel(State(0,90,flags:RobotStatusFlag.CliffDetected),false);
+        Assert.DoesNotContain(map.PlanningHazards(),h=>h.Crossable);
+        map.ObserveC2EdgeTravel(State(0,120),true);map.ObserveC2EdgeTravel(State(0,150),true);
+        Assert.True(map.PlanningHazards().First().Crossable);
+        map.ObserveC2EdgeTravel(State(0,180,frame:2),true);
+        Assert.DoesNotContain(map.PlanningHazards(),h=>h.Crossable);
+        // A line partly covered must remain an unverified drop at its outer end.
+        Vec2[] longEdge=[new(0,-80),new(0,80)];
+        map.ReadC2Hazards=()=>[Edge(longEdge,1)];
+        map.ObserveC2EdgeTravel(State(0,210,frame:2),true);
+        Assert.Contains(map.PlanningHazards(),h=>h.Crossable);
+        Assert.True(map.C2UnverifiedEdgeBlocksRay(new(-30,60),new(30,60)));
+    }
+
+    [Fact]
+    public void RecordedDecemberSevenCliffFreeDriveCoversTheDisclosedFragment()
+    {
+        string? bundle=Environment.GetEnvironmentVariable("COZMO_DEC7_DESK_EDGE_BUNDLE");
+        if(string.IsNullOrEmpty(bundle))return;
+        using var stream=new FileStream(Path.Combine(bundle,"events.jsonl"),FileMode.Open,FileAccess.Read,FileShare.ReadWrite);
+        using var reader=new StreamReader(stream);JsonElement result=default;double replyAt=0;
+        while(reader.ReadLine() is {} line)
+        {
+            using var doc=JsonDocument.Parse(line);var row=doc.RootElement;
+            if(row.TryGetProperty("id",out var id)&&id.ValueKind==JsonValueKind.Number&&id.GetInt32()==14&&
+                row.TryGetProperty("result",out var value))
+            {result=value.GetProperty("structuredContent").Clone();replyAt=row.TryGetProperty("atMs",out var at)?at.GetDouble():70271;break;}
+        }
+        Assert.Equal(50331667u,result.GetProperty("engineResult").GetUInt32());
+        var report=result.GetProperty("report").GetProperty("plannerContext").GetProperty("points")[0];
+        var hazard=report.GetProperty("rememberedHazards")[0];
+        var bounds=hazard.GetProperty("bounds").EnumerateArray().Select(x=>x.GetDouble()).ToArray();
+        Vec2[][] alternatives=[[new(bounds[0],bounds[1]),new(bounds[2],bounds[3])],[new(bounds[0],bounds[3]),new(bounds[2],bounds[1])]];
+        // Age is host time, not exact robot observation timestamp. Begin
+        // 500 ms AFTER the age-derived host cutoff, then use the first raw
+        // robot stamp as a conservative later threshold for physical proof.
+        double cutoff=replyAt-hazard.GetProperty("ageMs").GetInt64()+500;
+        var travel=new C2EdgeTravel();uint? afterObservation=null;int accepted=0;
+        foreach(var (_,message) in RecordedRobotInput.ReadInbound(bundle,t=>t>=cutoff,replyAt,[0xF0],discardRetries:true))
+        {
+            var state=(RobotState)message;
+            if(state.PoseOriginId!=1||state.PoseFrameId!=0)continue;
+            afterObservation??=state.Timestamp;
+            bool safe=(state.Status&(uint)(RobotStatusFlag.IsOnCharger|RobotStatusFlag.IsPickedUp|RobotStatusFlag.IsFalling|RobotStatusFlag.CliffDetected))==0;
+            travel.Observe(state,safe);if(safe)accepted++;
+        }
+        Assert.True(accepted>100);Assert.NotNull(afterObservation);
+        foreach(var fragment in alternatives)
+        {
+            Assert.False(travel.Verifies(fragment)); // former long straight-crossing criterion did not certify it
+            Assert.True(travel.CoveredSince(new(1,1),afterObservation,fragment));
+        }
+    }
 }

@@ -1017,6 +1017,8 @@ public sealed class CozmoSensors
                     if (result == 1)
                     {
                         _robot.LocalizationWorld.AddCliffFromCheckedPose(pose, c.Timestamp, _robot.Engine.EmitStackLog);
+                        if(originalCliffOwner.Engine.Options.C2.SurfaceBoundary && OffTreads.Current==OffTreadsState.OnTreads && !OnChargerContacts && !OnChargerPlatform)
+                            originalCliffOwner.Engine.SurfaceBoundary.ObserveCliff(originalCliffOwner,_robot.LocalizationWorld,pose,c.DetectedFlags,c.Timestamp);
                         _robot.Engine.EmitSourceLog(EngineLogLevel.Info, "Unnamed", "RobotImplMessaging.HandleCliffEvent.Detected", FormattableString.Invariant($"at {(double)(float)pose.Translation.X:F3},{(double)(float)pose.Translation.Y:F3}. DetectedFlags = 0x{c.DetectedFlags:X2}"));
                     }
                     else if (result is not null)

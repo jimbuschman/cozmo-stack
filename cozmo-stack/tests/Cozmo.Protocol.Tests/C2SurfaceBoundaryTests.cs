@@ -147,4 +147,94 @@ public sealed class C2SurfaceBoundaryTests
         Assert.True(CozmoC2Settings.McpDefaults.SurfaceBoundary);
         Assert.False(CozmoC2Settings.McpDefaults.Without([CozmoC2Settings.SurfaceBoundaryName]).SurfaceBoundary);
     }
+    [Fact]
+    public void LearnedNativeCliffPersistsAndRefusesBeyondItAfterFreshCharger()
+    {
+        var directory=Directory.CreateTempSubdirectory("cozmo-learned-boundary-").FullName;
+        try
+        {
+        RoomPose firstAnchor;
+        using(var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(directory,fresh:true)))
+        {
+            SeeCharger(f,150);firstAnchor=ChargerPose(f);
+            using var stop=new Pose3d(Rotation3d.FromAngleAxis(0,new(0,0,1)),new Vec3(250,0,0),parent:f.Robot.GetNativeOrigin(f.Robot.CurrentOriginId));
+            f.Rig.Robot.Sensors.CliffHistoricalPoseForTest=_=>(0,new Pose3d(stop));
+            Assert.Equal(OffTreadsState.OnTreads,f.Rig.Robot.Sensors.OffTreadsState);
+            f.Rig.Robot.Sensors.SetCliffSensorEnabled(true);
+            f.Rig.Data(new CliffEvent {Timestamp=f.Robot.StoredState!.Timestamp,DetectedFlags=3,DidStopForCliff=true});f.Rig.Tick();
+            var status=f.Rig.Engine.SurfaceBoundary.Status(f.Robot,f.M.World);
+            Assert.True(status.LearnedChargerAnchored,status.Reason+"; "+string.Join("\n",f.Rig.Log.TakeLast(25)));Assert.Single(status.LearnedStops!);
+            var boundary=f.Rig.Engine.SurfaceBoundary.Current(f.Robot,f.M.World)!;
+            Assert.True(boundary.Allows(new(100,0)));Assert.False(boundary.Allows(new(300,0)));
+            Assert.False(boundary.AllowsPath([NativePlanDependencies.DefineLine(100,0,300,0,40,100,100)]));
+        }
+        using(var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(directory,fresh:true)))
+        {
+            var status=f.Rig.Engine.SurfaceBoundary.Status(f.Robot,f.M.World);
+            Assert.True(status.Active);Assert.False(status.Anchored);
+            SeeCharger(f,200);var anchor=ChargerPose(f);
+            status=f.Rig.Engine.SurfaceBoundary.Status(f.Robot,f.M.World);
+            var expected=anchor.Apply(firstAnchor.Inverse().Apply(new RoomPose(250,0,0)));
+            var stop=Assert.Single(status.LearnedStops!);
+            Assert.Equal(expected.XMm,stop.Pose.XMm,4);Assert.Equal(expected.YMm,stop.Pose.YMm,4);
+            var beyond=new Vec2(stop.Pose.XMm+50*Math.Cos(stop.Pose.HeadingRad),stop.Pose.YMm+50*Math.Sin(stop.Pose.HeadingRad));
+            Assert.False(f.Rig.Engine.SurfaceBoundary.Current(f.Robot,f.M.World)!.Allows(beyond));
+            using var goal=new Pose3d(Rotation3d.FromAngleAxis((float)stop.Pose.HeadingRad,new(0,0,1)),new Vec3(beyond.X,beyond.Y,0),parent:f.Robot.GetNativeOrigin(f.Robot.CurrentOriginId));
+            int mark=f.Rig.Mark();
+            Assert.Equal(1,f.Rig.Robot.Motion.Path.StartNativeDrivingToPose(f.M,[goal],new PathGoalIndex(),false));
+            Assert.Empty(f.Rig.SentSince(mark).OfType<ExecutePath>());
+            Assert.Contains(f.Rig.Log,l=>l.Contains("goal or start outside surface boundary"));
+        }
+        }
+        finally { Directory.Delete(directory,true); }
+    }
+    [Fact]
+    public void UnanchoredCliffStaysLocalUntilActualChargerAndMixedFlagsRemainHard()
+    {
+        string directory=Directory.CreateTempSubdirectory("cozmo-learned-local-").FullName;
+        try
+        {
+            using var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(directory,fresh:true));
+            f.Rig.Robot.SetEnableFreeplayActivity(false);f.Motors();
+            using var stop=new Pose3d(Rotation3d.FromAngleAxis(0,new(0,0,1)),new Vec3(250,100,0),parent:f.Robot.GetNativeOrigin(f.Robot.CurrentOriginId));
+            var boundary=f.Rig.Engine.SurfaceBoundary;
+            boundary.ObserveCliff(f.Robot,f.M.World,stop,15,f.Robot.StoredState!.Timestamp);
+            var local=boundary.Status(f.Robot,f.M.World);
+            Assert.True(local.Applied);Assert.False(local.LearnedChargerAnchored);
+            Assert.Empty(Directory.EnumerateFiles(directory,"*-learned.json",SearchOption.AllDirectories));
+            Assert.False(boundary.Current(f.Robot,f.M.World)!.AllowsRay(new(100,100),new(400,100)));
+            Assert.True(boundary.Current(f.Robot,f.M.World)!.AllowsRay(new(100,-100),new(400,-100)));
+            SeeCharger(f,150);
+            Assert.Single(Directory.EnumerateFiles(directory,"*-learned.json",SearchOption.AllDirectories));
+            Assert.True(boundary.Status(f.Robot,f.M.World).LearnedChargerAnchored);
+            f.Robot.C2RoomPickup();f.Robot.Delocalize(false);f.Motors();
+            Assert.False(boundary.Status(f.Robot,f.M.World).Anchored);
+        }
+        finally { Directory.Delete(directory,true); }
+    }
+    [Fact]
+    public void SavingNewCliffMergesIndependentPersistedEvidence()
+    {
+        string directory=Directory.CreateTempSubdirectory("cozmo-learned-merge-").FullName;
+        try
+        {
+            using var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(directory,fresh:true));
+            SeeCharger(f,150);
+            var boundary=f.Rig.Engine.SurfaceBoundary;
+            using var first=new Pose3d(Rotation3d.FromAngleAxis(0,new(0,0,1)),new Vec3(250,0,0),parent:f.Robot.GetNativeOrigin(f.Robot.CurrentOriginId));
+            boundary.ObserveCliff(f.Robot,f.M.World,first,3,100);
+            string file=Assert.Single(Directory.EnumerateFiles(directory,"*-learned.json",SearchOption.AllDirectories));
+            using var saved=JsonDocument.Parse(File.ReadAllText(file));
+            var serial=saved.RootElement.GetProperty("Serial").GetUInt32();
+            var prior=saved.RootElement.GetProperty("Stops").Deserialize<DeskCliffStop[]>()!;
+            var independent=new DeskCliffStop(new RoomPose(0,250,Math.PI/2),3,200);
+            File.WriteAllText(file,JsonSerializer.Serialize(new {Version=1,Serial=serial,Stops=prior.Append(independent).ToArray()}));
+            using var second=new Pose3d(Rotation3d.FromAngleAxis(MathF.PI,new(0,0,1)),new Vec3(-250,0,0),parent:f.Robot.GetNativeOrigin(f.Robot.CurrentOriginId));
+            boundary.ObserveCliff(f.Robot,f.M.World,second,3,300);
+            using var combined=JsonDocument.Parse(File.ReadAllText(file));
+            var stops=combined.RootElement.GetProperty("Stops").Deserialize<DeskCliffStop[]>()!;
+            Assert.Equal(new uint[]{100,200,300},stops.Select(stop=>stop.Timestamp).Order().ToArray());
+        }
+        finally { Directory.Delete(directory,true); }
+    }
 }

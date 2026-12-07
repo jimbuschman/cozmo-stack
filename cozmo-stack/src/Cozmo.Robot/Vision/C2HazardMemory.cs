@@ -3,7 +3,7 @@ namespace Cozmo.Robot.Vision;
 internal sealed record RememberedHazard(MemoryMapContentType Type, Vec2[] Polygon, uint? ObjectId,
     uint Timestamp, DateTimeOffset SeenAt, bool LowConfidence=false,Guid SurfaceId=default);
 internal sealed record MappedHazard(RoomOrigin Origin, [property: System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<MemoryMapContentType>))] MemoryMapContentType Type, uint? ObjectId,
-    Vec2[] LocalPolygon, Vec2[]? CurrentPolygon, long AgeMs, bool LowConfidence=false,bool PlanningEligible=true,[property: System.Text.Json.Serialization.JsonIgnore] bool Crossable=false);
+    Vec2[] LocalPolygon, Vec2[]? CurrentPolygon, long AgeMs, bool LowConfidence=false,bool PlanningEligible=true,[property: System.Text.Json.Serialization.JsonIgnore] bool Crossable=false,[property:System.Text.Json.Serialization.JsonIgnore] uint? ObservedTimestamp=null);
 
 internal sealed partial class C2RoomMap
 {
@@ -101,7 +101,7 @@ internal sealed partial class C2RoomMap
                             (source!=current || h.Timestamp!=live!.LastObservedTimestamp));
                     if (forPlanning && !eligible) continue;
                     result.Add(new(source, h.Type, h.ObjectId, h.Polygon.ToArray(), polygon,
-                        ageMs,h.LowConfidence||!eligible||(anchored&&path.Hint),eligible));
+                        ageMs,h.LowConfidence||!eligible||(anchored&&path.Hint),eligible,ObservedTimestamp:h.Timestamp));
                 }
             }
         }

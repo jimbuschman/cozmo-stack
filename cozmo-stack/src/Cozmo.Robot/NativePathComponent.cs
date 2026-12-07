@@ -179,7 +179,7 @@ internal sealed partial class PathComponent
                 var surface=_robot.Engine.SurfaceBoundary.Status(owner,_robot.LocalizationWorld);
                 if(surface is {Anchored:true,Points:{} points})
                 {
-                    var boundary=new Vision.SurfacePolygon(points);
+                    var boundary=new Vision.SurfacePolygon(points,surface.LearnedStops);
                     var here=owner.MainPose.Translation;
                     if(!boundary.Allows(new(here.X,here.Y))||originalGoals.Any(g=>!boundary.Allows(new(g.Translation.X,g.Translation.Y)))||
                         goals.Any(g=>!boundary.Allows(new(g.Translation.X,g.Translation.Y))))
@@ -199,6 +199,8 @@ internal sealed partial class PathComponent
                     new(originalGoals[0].Translation.X,originalGoals[0].Translation.Y)))
             {
                 _robot.Engine.EmitStackLog(CozmoC2Settings.ObstacleMemoryName+": goal beyond unverified visual edge; refusing path");
+                if(_robot.Engine.Options.C2.SurfaceBoundary)
+                    Behavior.SteppedBehavior.ReportMissing("C2-DESK-EDGE-2: firmware cliff-stop braking distance and sensor setback unavailable (0x0053539C..0x00535480 receives RobotStopped after stop); no source-supported cautious crossing speed, retaining hard edge");
                 SetStatus(0,scopedGuard);return 1;
             }
             var planners=m.GetNativePlanners();planners.ConfigureNative(start,goals,NativeMotionProfile);SetNativePlanners(planners);

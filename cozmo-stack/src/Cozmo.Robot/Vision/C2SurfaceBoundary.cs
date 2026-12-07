@@ -6,7 +6,7 @@ namespace Cozmo.Robot.Vision;
 
 // Explicit convex surface in the fixed charger's coordinate frame. Host policy,
 // not a native map content type. Inscribed surface only: never hull concave points.
-internal sealed record SurfacePolygon(Vec2[] Points)
+internal sealed record SurfacePolygon(Vec2[] Points,DeskCliffStop[]? LearnedStops=null)
 {
     internal const int MaximumVertices=32;
     internal static readonly double Clearance=Math.Sqrt(Math.Pow(Math.Max(Math.Abs(LatticeEnvironment.RobotBackMm),
@@ -38,7 +38,8 @@ internal sealed record SurfacePolygon(Vec2[] Points)
         }
         return true;
     }
-    internal bool Allows(Vec2 point)=>Contains(point,Clearance);
+    internal bool Allows(Vec2 point)=>(Points.Length==0||Contains(point,Clearance))&&(LearnedStops?.All(stop=>stop.Allows(point))??true);
+    internal bool AllowsRay(Vec2 from,Vec2 to)=>Allows(from)&&Allows(to)&&(LearnedStops?.All(stop=>stop.AllowsRay(from,to))??true);
     internal SurfacePolygon Transform(RoomPose transform)=>new(Points.Select(p=>
     {var moved=transform.Apply(new(p.X,p.Y,0));return new Vec2(moved.XMm,moved.YMm);}).ToArray());
 
@@ -64,6 +65,7 @@ internal sealed record SurfacePolygon(Vec2[] Points)
         {
             var g=NativePlanDependencies.Describe(segment); // native 0x0085BF5C
             if(!Allows(new(g.Start.X,g.Start.Y))||!Allows(new(g.End.X,g.End.Y)))return false;
+            if(LearnedStops is {} stops && stops.Any(stop=>!stop.AllowsSegment(g)))return false;
             if(g.Kind!=2)continue;
             // Analytic extreme of every inward half-plane over the arc.
             // Endpoints already checked; if the farthest outward direction is
@@ -81,8 +83,8 @@ internal sealed record SurfacePolygon(Vec2[] Points)
     }
 }
 
-internal sealed record SurfaceBoundaryStatus(bool Active,bool Anchored,string Reason,Vec2[]? Points=null,uint? OriginId=null,int CliffConstraints=0) { public bool Applied=>Active&&Anchored; }
-internal sealed class C2SurfaceBoundary
+internal sealed record SurfaceBoundaryStatus(bool Active,bool Anchored,string Reason,Vec2[]? Points=null,uint? OriginId=null,int CliffConstraints=0,DeskCliffStop[]? LearnedStops=null,bool LearnedChargerAnchored=false) { public bool Applied=>Active&&Anchored; }
+internal sealed partial class C2SurfaceBoundary
 {
     private sealed record Stored(int Version,uint Serial,Vec2[] Points,int CliffConstraints);
     private uint _serial;
@@ -95,7 +97,7 @@ internal sealed class C2SurfaceBoundary
     {
         uint serial=owner.Engine.AcquiredSerialNumber??0;
         if(_loaded&&serial==_serial)return;
-        _loaded=true;_serial=serial;_stored=null;_anchor=null;_error=null;
+        _loaded=true;_serial=serial;_stored=null;_anchor=null;_error=null;LoadLearned(owner,serial);
         if(serial==0)return;
         try
         {
@@ -129,18 +131,27 @@ internal sealed class C2SurfaceBoundary
         if(owner is null||owner.Lifetime.Destroying||!ReferenceEquals(owner.Engine.Robot,owner))return new(false,false,"robot unavailable");
         if(!owner.Engine.Options.C2.SurfaceBoundary)return new(false,false,"disabled");
         Load(owner);
-        if(_stored is null)return new(false,false,_error??"no saved boundary");
+        PrunePending(owner);
         if(_anchor is not {} a||a.Epoch!=owner.C2MapOwnerEpoch||a.Origin!=owner.CurrentOriginId||a.Surface!=owner.C2RoomSurfaceId)
         {
             _anchor=null;
             if(FreshCharger(owner,world) is {} charger)_anchor=(owner.C2MapOwnerEpoch,owner.CurrentOriginId,owner.C2RoomSurfaceId,charger);
         }
-        if(_anchor is not {} anchored)return new(true,false,"saved boundary unanchored: see the fixed charger in this origin",CliffConstraints:_stored.CliffConstraints);
-        var local=new SurfacePolygon(_stored.Points).Transform(anchored.Pose);
-        return new(true,true,"active charger-anchored boundary",local.Points,owner.CurrentOriginId,_stored.CliffConstraints);
+        if(_anchor is not {} anchored)
+        {
+            var pending=_pendingCliffs.ToArray();
+            if(pending.Length>0)return new(true,true,"local confirmed cliff stops; see charger to persist",[],owner.CurrentOriginId,pending.Length,pending);
+            if(_stored is null && _learnedCliffs.Count==0)return new(false,false,_error??"no saved boundary");
+            return new(true,false,"saved boundary unanchored: see the fixed charger in this origin",CliffConstraints:(_stored?.CliffConstraints??0)+_learnedCliffs.Count);
+        }
+        FlushLearned(owner,anchored.Pose);
+        var limits=_learnedCliffs.Select(stop=>stop with {Pose=anchored.Pose.Apply(stop.Pose)}).Concat(_pendingCliffs).ToArray();
+        if(_stored is null&&limits.Length==0)return new(false,false,_error??"no saved boundary");
+        var points=_stored is not null?new SurfacePolygon(_stored.Points).Transform(anchored.Pose).Points:[];
+        return new(true,true,"active charger-anchored boundary",points,owner.CurrentOriginId,(_stored?.CliffConstraints??0)+limits.Length,limits,true);
     }
     internal SurfacePolygon? Current(EngineRobot? owner,BlockWorld world)
-        => Status(owner,world) is {Anchored:true,Points:{} points}?new(points):null;
+        => Status(owner,world) is {Anchored:true,Points:{} points} status?new(points,status.LearnedStops):null;
 
     internal string? Define(EngineRobot owner,BlockWorld world,IEnumerable<Vec2> points,Vec2 robot,bool includeCliffs)
     {
