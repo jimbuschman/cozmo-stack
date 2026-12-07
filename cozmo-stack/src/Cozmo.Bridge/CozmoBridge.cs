@@ -382,7 +382,9 @@ public sealed partial class CozmoBridge
         lock (eventGate)
         {
             locatedObjects.Remove(report.ObjectId);
-            Add("object-pose-lost", report);
+            if(Robot.Engine.DriverPoseUnknownReason(report) is {} reason)
+                Add("object-pose-lost",new {report.ObjectId,source="driver-judgement",reason});
+            else Add("object-pose-lost", report);
         }
     }
     private void OnBehaviorRequestBlocked(BehaviorRequestBlockedReport report) => Add("behavior-request-not-runnable", report);
