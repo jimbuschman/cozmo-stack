@@ -1343,6 +1343,20 @@ public sealed partial class EngineRobot
         // A test seam (not a production path): a non-null result forces that send's outcome so a test can make
         // one step of SyncTime fail without a real transport. It never runs in production.
         if (guardOwner && (Lifetime.Destroying || !ReferenceEquals(Engine.Robot, this) || current is not null && !current())) return false;
+        // C2-DESK-EDGE-4 applies to direct body turns as well as planned
+        // point turns (native MovementComponent::TurnInPlace 0x00640898).
+        // Use the complete rotational envelope because the firmware's exact
+        // interpolation and half-revolution direction are not host inputs.
+        if(Engine.Options.C2.SurfaceBoundary && (m is SetBodyAngle || m is TurnInPlaceAtSpeed {SpeedRadPerSec: not 0}) &&
+           Engine.DelocalizationWorld is {} world && Engine.SurfaceBoundary.Current(this,world) is {LearnedStops:{Length:>0}} boundary)
+        {
+            var centre=GetCheckedForwardPose().Translation;
+            if(!boundary.AllowsTurn(new(centre.X,centre.Y)))
+            {
+                Engine.EmitStackLog(CozmoC2Settings.SurfaceBoundaryName+": body turn swept footprint too close to learned cliff; refusing turn");
+                return false;
+            }
+        }
         bool? injected = SendFault?.Invoke(m);
         if (guardOwner && (Lifetime.Destroying || !ReferenceEquals(Engine.Robot, this) || current is not null && !current())) return false;
         bool sent = injected ?? Engine.Handler.SendMessage(m);

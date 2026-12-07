@@ -181,27 +181,14 @@ internal sealed partial class PathComponent
                 {
                     var boundary=new Vision.SurfacePolygon(points,surface.LearnedStops);
                     var here=owner.MainPose.Translation;
-                    if(!boundary.Allows(new(here.X,here.Y))||originalGoals.Any(g=>!boundary.Allows(new(g.Translation.X,g.Translation.Y)))||
-                        goals.Any(g=>!boundary.Allows(new(g.Translation.X,g.Translation.Y))))
+                    if(!boundary.Allows(new(here.X,here.Y))||!boundary.AllowsPose(new(start.Translation.X,start.Translation.Y),start.AngleAroundZ)||originalGoals.Any(g=>!boundary.Allows(new(g.Translation.X,g.Translation.Y)))||
+                        goals.Any(g=>!boundary.AllowsPose(new(g.Translation.X,g.Translation.Y),g.AngleAroundZ)))
                     {
                         _robot.Engine.EmitStackLog(CozmoC2Settings.SurfaceBoundaryName+": goal or start outside surface boundary; refusing path");
                         SetStatus(0,scopedGuard);return 1;
                     }
                 }
                 else if(surface.Active)_robot.Engine.EmitStackLog(CozmoC2Settings.SurfaceBoundaryName+": "+surface.Reason);
-            }
-            // C2 host gate before the native 0x0064ACC4 planner selection:
-            // do not route around the unverified end of a local visual edge
-            // merely to reach a commanded goal on its other side.
-            if(_robot.Engine.Options.C2.ObstacleMemory && goals.Count==1 &&
-                _robot.LocalizationWorld.Maps.Current is {ReadC2Hazards:not null} c2Map &&
-                c2Map.C2UnverifiedEdgeBlocksRay(new(owner.MainPose.Translation.X,owner.MainPose.Translation.Y),
-                    new(originalGoals[0].Translation.X,originalGoals[0].Translation.Y)))
-            {
-                _robot.Engine.EmitStackLog(CozmoC2Settings.ObstacleMemoryName+": goal beyond unverified visual edge; refusing path");
-                if(_robot.Engine.Options.C2.SurfaceBoundary)
-                    Behavior.SteppedBehavior.ReportMissing("C2-DESK-EDGE-3: recorded stopping bound admits no ordinary native path speed (20261207-c2-desk-edge-3.md); sensor setback remains unknown (0x00634980); retaining hard edge");
-                SetStatus(0,scopedGuard);return 1;
             }
             var planners=m.GetNativePlanners();planners.ConfigureNative(start,goals,NativeMotionProfile);SetNativePlanners(planners);
             if(scopedGuard is not null&&!scopedGuard())return 1;
@@ -290,23 +277,12 @@ internal sealed partial class PathComponent
     internal int ExecutePath(IReadOnlyList<PathSegment> path,bool manual,Action<ushort>? reserve=null,Func<bool>? current=null,Func<RobotMessage,bool>? send=null)
     {
         if((byte)path.Count==0){Warning("PathComponent.ExecutePath.EmptyPath","");Field47=false;ErasePath();SetStatus(4);return 0;} // Native Path+4 is u8.
-        // 0x0064A348..0x0064A426 clears/doles/sends a completed native
-        // path. C2 rejects a swept corridor crossing an unverified visual
-        // edge here as well (short and lattice planners). Custom/native reaction
-        // paths keep their stock lifecycle and cliff-stop handling.
-        if(_robot.Engine.Options.C2.ObstacleMemory && _nativePlanners?.Current is not null &&
-            _robot.LocalizationWorld.Maps.Current is {ReadC2Hazards:not null} map &&
-            Vision.C2PlanningFootprint.Capture(map).Any(h=>h.VisualEdge&&h.Hard&&path.Any(h.Along)))
+        if(_robot.Engine.Options.C2.SurfaceBoundary &&
+            _robot.Engine.SurfaceBoundary.Current(_robot.Engine.Robot,_robot.LocalizationWorld) is {} boundary &&
+            (_nativePlanners?.Current is not null||boundary.LearnedStops is {Length:>0}) && !boundary.AllowsPath(path) &&
+            !(_nativePlanners?.Current is null&&_robot.Engine.Robot?.StoredState?.Has(RobotStatusFlag.CliffDetected)==true&&boundary.AllowsCliffRetreat(path)))
         {
-            _robot.Engine.EmitStackLog(CozmoC2Settings.ObstacleMemoryName+": refusing execution across unverified visual edge");
-            if(IsActive)ClearPath(send??SendNative,current);
-            if(current is null||current())SetStatus(6,current);
-            return 1;
-        }
-        if(_robot.Engine.Options.C2.SurfaceBoundary && _nativePlanners?.Current is not null &&
-            _robot.Engine.SurfaceBoundary.Current(_robot.Engine.Robot,_robot.LocalizationWorld) is {} boundary && !boundary.AllowsPath(path))
-        {
-            _robot.Engine.EmitStackLog(CozmoC2Settings.SurfaceBoundaryName+": path crosses surface boundary; refusing execution");
+            _robot.Engine.EmitStackLog(CozmoC2Settings.SurfaceBoundaryName+": path swept footprint crosses surface boundary/learned cliff; refusing execution");
             if(IsActive)ClearPath(send??SendNative,current);
             if(current is null||current())SetStatus(6,current);
             return 1;

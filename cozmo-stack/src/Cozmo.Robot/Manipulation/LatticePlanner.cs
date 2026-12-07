@@ -812,7 +812,7 @@ public sealed class LatticeEnvironment
             var escape=includeVisualCost?StartingVisualEdges(state.Theta,x,y):null;
             foreach(var sample in primitive.Intermediate)
             {
-                if(SurfaceBoundary is {} surface && !surface.Allows(new(x+sample.X,y+sample.Y)))return(state,HardPenalty);
+                if(SurfaceBoundary is {} surface && !surface.AllowsPose(new(x+sample.X,y+sample.Y),sample.Theta))return(state,HardPenalty);
                 float edgeCost=escape is null?0:VisualEdgeCost(sample.ThetaIndex,x+sample.X,y+sample.Y,escape);
                 foreach(var obstacle in OrdinaryBucket(sample.ThetaIndex))
                     if(obstacle.Poly.Contains(x+sample.X,y+sample.Y))
@@ -1114,7 +1114,7 @@ public sealed class LatticeEnvironment
             var expanded=PolygonF.RadialExpand(PolygonF.ConvexPolygon(outline),padding);
             if(C2RoomMap.IsVisualEdge(hazard.Type))
             {
-                if(!hazard.Crossable){hard.Add(new(hazard.Type.ToString(),points,expanded));continue;}
+                // C2-DESK-EDGE-4: camera-only edges are soft, not physical cliff evidence.
                 float cost=C2RoomMap.VisualEdgePenalty(hazard.AgeMs);
                 if(cost>0)visualEdges.Add((expanded,cost));
             }
@@ -1128,7 +1128,7 @@ public sealed class LatticeEnvironment
         }
         if (!BuildObstacleBuckets(soft,tightPadding,carrying,ObstaclePenalty,append:false,hard:hard,visualEdges:visualEdges)) return false;
         if (hard.Count + soft.Count + visualEdges.Count > polygons.Count)
-            map.C2HazardDecision?.Invoke($"planner imported {hard.Count} hard cliff/keep-out/unverified edge, {visualEdges.Count} verified soft visual edge and {soft.Count-polygons.Count} remembered obstacle footprints");
+            map.C2HazardDecision?.Invoke($"planner imported {hard.Count} hard cliff/keep-out, {visualEdges.Count} soft visual edge and {soft.Count-polygons.Count} remembered obstacle footprints");
         return true;
     }
 
@@ -1139,7 +1139,7 @@ public sealed class LatticeEnvironment
     // fidelity: M13-003
     public bool IsInCollision(float xMm, float yMm, float thetaRad)
     {
-        if(SurfaceBoundary is {} surface && !surface.Allows(new(xMm,yMm)))return true;
+        if(SurfaceBoundary is {} surface && !surface.AllowsPose(new(xMm,yMm),thetaRad))return true;
         int idx = EngineF.ThetaIndex(thetaRad, Primitives.InverseAngleStep, Primitives.NumAngles);
         foreach (var (poly, penalty) in OrdinaryBucket(idx))
             if (poly.Contains(xMm, yMm) && penalty >= HardPenalty) return true;
@@ -1196,7 +1196,7 @@ public sealed class LatticeEnvironment
             float soft = 0f; bool hard = false;
             bool nonTurning = prim.EndTheta == prim.StartTheta;
             var inter = prim.Intermediate;
-            if(SurfaceBoundary is {} surface && (!surface.Allows(new(x0f,y0f)) || !surface.Allows(new(res*nx,res*ny)) || inter.Any(p=>!surface.Allows(new(ox+p.X,oy+p.Y)))))continue;
+            if(SurfaceBoundary is {} surface && (!surface.AllowsPose(new(x0f,y0f),Primitives.Angles[s.Theta]) || !surface.AllowsPose(new(res*nx,res*ny),Primitives.Angles[prim.EndTheta]) || inter.Any(p=>!surface.AllowsPose(new(ox+p.X,oy+p.Y),p.Theta))))continue;
             var escape=StartingVisualEdges(prim.StartTheta,ox,oy);
             // 0x00851286 -> 0x008514DC yields the primitive with no soft penalty when the bounds miss.
             bool checkObstacles = !_boundsMatchBuckets || HasOverlappingObstacleBounds(prim.Bounds, ox, oy);

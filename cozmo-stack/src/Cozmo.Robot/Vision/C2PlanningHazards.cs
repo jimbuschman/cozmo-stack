@@ -40,12 +40,12 @@ internal sealed record C2PlanningFootprint(string Key,Vec2[] Polygon,bool Visual
         {
             if(hazard.CurrentPolygon is not {Length:>=2} polygon)continue;
             bool edge=C2RoomMap.IsVisualEdge(hazard.Type);
-            // Quantize only verified soft visual jitter to one source map cell; hard
-            // cliffs, unverified visual edges and other obstacles keep exact vertices.
-            string vertices=string.Join(";",polygon.Select(v=>(X:edge&&hazard.Crossable?Math.Round(v.X/MemoryMap.ContentPrecisionMm):v.X,
-                Y:edge&&hazard.Crossable?Math.Round(v.Y/MemoryMap.ContentPrecisionMm):v.Y)).OrderBy(v=>v.X).ThenBy(v=>v.Y)
+            // Quantize soft visual jitter to one source map cell; hard
+            // cliffs and other obstacles keep exact vertices.
+            string vertices=string.Join(";",polygon.Select(v=>(X:edge?Math.Round(v.X/MemoryMap.ContentPrecisionMm):v.X,
+                Y:edge?Math.Round(v.Y/MemoryMap.ContentPrecisionMm):v.Y)).OrderBy(v=>v.X).ThenBy(v=>v.Y)
                 .Select(v=>FormattableString.Invariant($"{v.X:R},{v.Y:R}")));
-            list.Add(new($"hazard:{hazard.Type}:{hazard.ObjectId}:{hazard.Crossable}:{vertices}",polygon,edge,hazard.Type==MemoryMapContentType.Cliff||(edge&&!hazard.Crossable)));
+            list.Add(new($"hazard:{hazard.Type}:{hazard.ObjectId}:{hazard.Crossable}:{vertices}",polygon,edge,hazard.Type==MemoryMapContentType.Cliff));
         }
         foreach(var zone in map.ReadC2KeepOutZones?.Invoke()??[])
             list.Add(new(FormattableString.Invariant($"zone:{zone.PlaceId}:{zone.Center.X:R},{zone.Center.Y:R},{zone.RadiusMm:R}"),zone.Polygon(),false,true));
@@ -56,8 +56,7 @@ internal sealed record C2PlanningFootprint(string Key,Vec2[] Polygon,bool Visual
     {
         var old=previous.Select(h=>h.Key).ToHashSet();var now=current.Select(h=>h.Key).ToHashSet();
         var changed=current.Where(h=>!old.Contains(h.Key)).Concat(previous.Where(h=>!h.VisualEdge&&!now.Contains(h.Key)));
-        // Only verified visual seams stay soft. Newly observed unverified edges
-        // invalidate the remaining path before any further segment is sent.
+        // Camera-only edges never invalidate an otherwise safe path.
         return changed.Any(h=>(!h.VisualEdge||h.Hard) && path.Skip(Math.Max(0,first)).Any(h.Along));
     }
 }

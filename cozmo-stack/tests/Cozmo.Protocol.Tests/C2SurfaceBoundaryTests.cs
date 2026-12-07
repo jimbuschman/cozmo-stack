@@ -93,6 +93,55 @@ public sealed class C2SurfaceBoundaryTests
     }
 
     [Fact]
+    public void LearnedCliffChecksWholeBodyAndTurnEnvelopeNotJustCentre()
+    {
+        var surface=new SurfacePolygon([], [new DeskCliffStop(new(250,0,0),3,100)]);
+        Assert.True(surface.Allows(new(210,0)));
+        Assert.False(surface.AllowsPose(new(210,0),0)); // front extends 42.1 mm plus pad
+        Assert.True(surface.AllowsPose(new(210,0),Math.PI/2));
+        Assert.False(surface.AllowsTurn(new(210,0)));
+        Assert.False(surface.AllowsPath([new PathSegment.PointTurn(210,0,0,.1f,1,1,1,true)]));
+        Assert.True(surface.AllowsTurn(new(100,0)));
+        Assert.False(surface.AllowsPath([new PathSegment.Line(100,0,210,0,30,100,100)]));
+        Assert.True(surface.AllowsPath([new PathSegment.Line(100,0,180,0,30,100,100)]));
+        Assert.True(surface.AllowsCliffRetreat([new PathSegment.Line(235,0,150,0,-30,100,100)]));
+        Assert.False(surface.AllowsCliffRetreat([new PathSegment.Line(235,0,260,0,-30,100,100)]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FlaggedNativeStopWithoutDirectionLearnsLocalLimitAndRefusesDirectTurn(bool enabled)
+    {
+        string directory=Directory.CreateTempSubdirectory("cozmo-learned-d4-").FullName;
+        try
+        {
+            using var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(directory,enabled:enabled,fresh:true));
+            f.Rig.Robot.SetEnableFreeplayActivity(false);
+            f.X=250;f.Y=0;f.Yaw=0;f.Motors(RobotStatusFlag.CliffDetected);
+            f.Rig.Robot.Sensors.SetCliffSensorEnabled(true);
+            f.Rig.Data(new RobotStopped {Field0=1});f.Rig.Tick();
+            var status=f.Rig.Engine.SurfaceBoundary.Status(f.Robot,f.M.World);
+            if(!enabled)
+            {
+                Assert.False(status.Active);
+                Assert.True(f.Robot.SendChecked(new SetBodyAngle{AngleRad=1,MaxSpeedRadPerSec=1}));
+                return;
+            }
+            var stop=Assert.Single(status.LearnedStops!);
+            Assert.True(stop.LocalOnly);Assert.Equal(0,stop.Flags);
+            Assert.Equal(250,stop.Pose.XMm,3);
+            int mark=f.Rig.Mark();
+            Assert.False(f.Robot.SendChecked(new SetBodyAngle{AngleRad=1,MaxSpeedRadPerSec=1}));
+            Assert.Empty(f.Rig.SentSince(mark).OfType<SetBodyAngle>());
+            Assert.Contains(f.Rig.Log,l=>l.Contains("swept footprint too close to learned cliff"));
+            f.X=100;f.Motors();
+            Assert.True(f.Robot.SendChecked(new SetBodyAngle{AngleRad=1,MaxSpeedRadPerSec=1}));
+        }
+        finally{Directory.Delete(directory,true);}
+    }
+
+    [Fact]
     public void ConvexEdgesTrimCliffAndRejectAnArcThatLeavesTheSurface()
     {
         var polygon=Rect(-300,300);

@@ -1070,6 +1070,20 @@ public sealed class CozmoSensors
                 lock (_gate) stoppedEnabled = _cliffEnabled;
                 if (stoppedEnabled)
                 {
+                    // C2-DESK-EDGE-4: D4 can precede a C0 directional event
+                    // that never arrives (Dec6 fall). H1..H4 0x0053539C..80
+                    // use the last state stamp. Learn only its checked, current
+                    // flagged pose as a local exclusion; D4 has no sensor bits.
+                    if(rs.Field0==1&&stoppedOwner.Engine.Options.C2.SurfaceBoundary&&
+                       OffTreads.Current==OffTreadsState.OnTreads&&!OnChargerContacts&&!OnChargerPlatform&&
+                       stoppedOwner.StoredState is {} stoppedState&&stoppedOwner.OriginAccepted(stoppedState)&&
+                       stoppedState.Has(RobotStatusFlag.CliffDetected)&&
+                       (stoppedState.Status&(uint)(RobotStatusFlag.IsPickedUp|RobotStatusFlag.IsFalling|RobotStatusFlag.IsOnCharger))==0)
+                    {
+                        using var history=new Vision.HistRobotState();uint time=0;
+                        if(stoppedOwner.PoseHistory.ComputeStateAt(stoppedState.Timestamp,ref time,history,true)==0)
+                            stoppedOwner.Engine.SurfaceBoundary.ObserveCliff(stoppedOwner,_robot.LocalizationWorld,history.Pose,0,stoppedState.Timestamp,localOnly:true);
+                    }
                     stoppedOwner.C2ObserveRobotStopped(_robot);
                     if(stoppedOwner.Lifetime.Destroying || !ReferenceEquals(_robot.Engine.Robot,stoppedOwner))break;
                     if (RobotStoppedEndRequestForTest is { } request) request("HandleRobotStopped");
