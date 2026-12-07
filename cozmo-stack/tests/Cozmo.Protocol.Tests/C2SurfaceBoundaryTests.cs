@@ -13,10 +13,10 @@ public sealed class C2SurfaceBoundaryTests
 {
     private static SurfacePolygon Rect(double min=-400,double max=400)=>SurfacePolygon.Create(
         [new(min,min),new(max,min),new(max,max),new(min,max)])!;
-    private static CozmoEngineOptions Options(string path,bool enabled=true)=>new()
+    private static CozmoEngineOptions Options(string path,bool enabled=true,bool fresh=false)=>new()
     {
         ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",FilesPath=path,
-        C2=CozmoC2Settings.Baseline with {SurfaceBoundary=enabled}
+        C2=CozmoC2Settings.Baseline with {SurfaceBoundary=enabled,MapFreshOrigin=fresh}
     };
     private static void SeeCharger(Fixture f,float x)
     {
@@ -31,14 +31,16 @@ public sealed class C2SurfaceBoundaryTests
         Assert.True(Pose3d.GetWithRespectTo(charger.NativePose,f.Robot.GetNativeOrigin(f.Robot.CurrentOriginId),relative));
         return new(relative.Translation.X,relative.Translation.Y,relative.AngleAroundZ);
     }
-    [Fact]
-    public async Task PersistedBoundaryRestoresOnlyAfterFreshChargerAndRejectsGoal()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PersistedBoundaryRestoresOnlyAfterFreshChargerAndRejectsGoal(bool fresh)
     {
         var path=Directory.CreateTempSubdirectory("cozmo-boundary-").FullName;
         try
         {
             Vec2[] firstPoints; RoomPose originalAnchor;
-            using(var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(path)))
+            using(var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(path,fresh:fresh)))
             using(var b=new CozmoBridge(f.Rig.Robot))
             {
                 SeeCharger(f,150);
@@ -55,7 +57,7 @@ public sealed class C2SurfaceBoundaryTests
                 Assert.Empty(f.Rig.SentSince(mark).OfType<ExecutePath>());
                 Assert.True(b.GetState().GetProperty("surfaceBoundary").GetProperty("anchored").GetBoolean());
             }
-            using(var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(path)))
+            using(var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(path,fresh:fresh)))
             using(var b=new CozmoBridge(f.Rig.Robot))
             {
                 var status=f.Rig.Engine.SurfaceBoundary.Status(f.Robot,f.M.World);

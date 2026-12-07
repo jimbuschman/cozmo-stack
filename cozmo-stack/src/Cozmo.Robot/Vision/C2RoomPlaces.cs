@@ -100,10 +100,20 @@ internal sealed partial class C2RoomMap
         lock(_gate)
         {
             var current=new RoomOrigin(owner.C2MapOwnerEpoch,owner.CurrentOriginId);
-            var paths=PathsTo(current);
+            var paths=PathsTo(current,freshOnly:owner.Engine.Options.C2.MapFreshOrigin);
+            // Only label coordinates are carried in charger-relative space. Do not
+            // create a map edge or project hazards, cubes or explored cells.
+            if(owner.Engine.Options.C2.MapFreshOrigin && _layers.TryGetValue(current,out var live) &&
+                live.Objects.Values.Where(o=>o.IsNativeMarker&&o.Type==Cozmo.Protocol.ObjectType.Charger_Basic).ToArray() is [var anchor])
+                foreach(var (origin,layer) in _layers.Where(p=>p.Key.Epoch==current.Epoch&&p.Key!=current))
+                {
+                    var chargers=layer.Objects.Values.Where(o=>o.IsNativeMarker&&o.Type==Cozmo.Protocol.ObjectType.Charger_Basic).ToArray();
+                    if(chargers.Length==1)
+                        paths[origin]=new(anchor.Pose.Apply(chargers[0].Pose.Inverse()),null,null,false,true,false,default,true);
+                }
             return _layers.Where(p=>p.Key.Epoch==current.Epoch).SelectMany(pair=>pair.Value.Places.Values.Select(place=>
                 new MappedPlace(pair.Key,ReportPlace(owner,place),paths.TryGetValue(pair.Key,out var path)?path.Pose.Apply(place.Pose):null,path.Hint,
-                    place.KeepOut&&owner.Engine.Options.C2.ObstacleMemory&&path.Verified&&SameSurface(owner,place.SurfaceId,path))))
+                    place.KeepOut&&owner.Engine.Options.C2.ObstacleMemory&&path.Verified&&(SameSurface(owner,place.SurfaceId,path)||owner.Engine.Options.C2.MapFreshOrigin&&path.ChargerRelative))))
                 .OrderBy(p=>p.Place.Name,StringComparer.OrdinalIgnoreCase).ThenBy(p=>p.Origin.Id).ThenBy(p=>p.Origin.ArchiveId).ToArray();
         }
     }

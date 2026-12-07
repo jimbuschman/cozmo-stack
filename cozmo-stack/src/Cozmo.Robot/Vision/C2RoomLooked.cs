@@ -72,7 +72,7 @@ internal sealed partial class C2RoomMap
         lock(_gate)
         {
             var current=new RoomOrigin(owner.C2MapOwnerEpoch,owner.CurrentOriginId);
-            var paths=PathsTo(current);
+            var paths=PathsTo(current,freshOnly:owner.Engine.Options.C2.MapFreshOrigin);
             return _layers.Where(p=>p.Key.Epoch==current.Epoch&&p.Value.Looked.Count>0).Select(p=>
             {
                 bool anchored=paths.TryGetValue(p.Key,out var path);

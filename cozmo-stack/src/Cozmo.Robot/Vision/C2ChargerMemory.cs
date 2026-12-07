@@ -150,7 +150,7 @@ internal sealed class C2ChargerMemory
     internal void Reanchor(EngineRobot owner, uint oldOriginId, uint newOriginId, Pose3d oldInNew)
     {
         if (!owner.Engine.Options.C2.ChargerMemory || owner.Lifetime.Destroying ||
-            !ReferenceEquals(owner.Engine.Robot,owner) || oldOriginId==newOriginId) return;
+            !ReferenceEquals(owner.Engine.Robot,owner) || oldOriginId==newOriginId || owner.Engine.Options.C2.MapFreshOrigin) return;
         long count;
         lock (_gate)
         {

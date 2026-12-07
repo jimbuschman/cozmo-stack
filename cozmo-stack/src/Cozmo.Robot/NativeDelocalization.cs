@@ -197,7 +197,7 @@ public sealed partial class EngineRobot
             OriginNames.Flatten(id, targetId);
         }
     }
-    internal void Delocalize(bool suppliedCarrying)
+    internal void Delocalize(bool suppliedCarrying, string? freshReason=null)
     {
         using var frameMutation=Engine.DelocalizationWorld?.EnterPoseMutation();
         using var scope=Pose3d.UseSourceLog((l,c,k,t)=>Engine.EmitSourceLog(l,c,k,t),()=>Engine.Das.ForceFlushNow());
@@ -244,6 +244,11 @@ public sealed partial class EngineRobot
         // (0x00620948..0x00620952), unchanged on a failure; the argument reaches only CreateLocalizedMemoryMap (0x006249D6).
         // Constructor delocalization runs before the new owner is inserted into Robots.
         bool Current()=>!Lifetime.Destroying && (Engine.Robot is null || ReferenceEquals(Engine.Robot,this));
+        if(Engine.Options.C2.MapFreshOrigin && CurrentOriginId==newId)
+        {
+            C2FreshMap=new(DateTimeOffset.UtcNow,freshReason??(ReferenceEquals(Engine.Robot,this)?"delocalization":"connection"),newId);
+            Engine.EmitStackLog($"C2:map-fresh-origin: fresh origin {newId}; {C2FreshMap.Reason}");
+        }
         world?.FinishDelocalization(CurrentOriginId,newId,this,Current);
         if(!Current())return;
         // C2:charger-memory retains the old origin estimate across 0x00510D5A..62.

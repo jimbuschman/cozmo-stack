@@ -78,7 +78,7 @@ internal sealed partial class C2RoomMap
         var result = new List<MappedHazard>();
         lock (_gate)
         {
-            var paths = PathsTo(current);
+            var paths = PathsTo(current,freshOnly:owner.Engine.Options.C2.MapFreshOrigin);
             foreach (var (source, layer) in _layers)
             {
                 if (source.Epoch != current.Epoch) continue;
