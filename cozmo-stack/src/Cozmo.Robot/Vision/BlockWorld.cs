@@ -2827,7 +2827,7 @@ public sealed partial class BlockWorld
     /// (0x005073F4); the confirmer entry is not erased. The deleted objects are returned, and <see cref="PoseStateChanged"/> reports each deletion.
     /// </summary>
     // fidelity: M11-007
-    internal IReadOnlyList<ObservableObject> MarkObjectUnknown(ObservableObject obj, bool propagate, EngineRobot? expectedOwner = null, Func<bool>? admissionCurrent = null)
+    internal IReadOnlyList<ObservableObject> MarkObjectUnknown(ObservableObject obj, bool propagate, EngineRobot? expectedOwner = null, Func<bool>? admissionCurrent = null, string? driverReason=null)
     {
         var owner = expectedOwner ?? NativeSnapshotOwner?.Invoke();
         using var frameMutation=EnterPoseMutation();
@@ -2858,7 +2858,7 @@ public sealed partial class BlockWorld
         foreach (var _ in f.AllowedIds)
         {
             if (!Current()) return Array.Empty<ObservableObject>();
-            if (owner?.HasExternalInterface == true) owner.Engine.PublishObjectPoseUnknown(obj.ObjectId);
+            if (owner?.HasExternalInterface == true) owner.Engine.PublishObjectPoseUnknown(obj.ObjectId,driverReason);
         }
         if (!Current()) return Array.Empty<ObservableObject>();
         return DeleteLocatedObjects(f);

@@ -16,10 +16,10 @@ public sealed class C2CustomObjectsTests
         {"label":"Desk box","kind":"box","markers":["Sdk2Circles","Sdk3Circles","Sdk4Circles","Sdk5Circles","Sdk2Diamonds","Sdk3Diamonds"],
          "sizes":{"depthMm":60,"widthMm":80,"heightMm":60,"markerWidthMm":32,"markerHeightMm":32},"unique":true}
         """;
-    private static CozmoEngineOptions Options(string path,bool enabled=true,bool mapPlaces=false,bool pickup=false)=>new()
+    private static CozmoEngineOptions Options(string path,bool enabled=true,bool mapPlaces=false,bool pickup=false,bool markGone=false)=>new()
     {
         ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",FilesPath=path,
-        C2=CozmoC2Settings.Baseline with {CustomObjects=enabled,MapImage=enabled,MapPlaces=mapPlaces,CustomPickup=pickup,CarryGuard=pickup}
+        C2=CozmoC2Settings.Baseline with {CustomObjects=enabled,MapImage=enabled,MapPlaces=mapPlaces,CustomPickup=pickup,CarryGuard=pickup,MarkGone=markGone}
     };
     private sealed class TempFolder:IDisposable
     {
@@ -61,6 +61,25 @@ public sealed class C2CustomObjectsTests
         f.Rig.CameraGrayFrame(id,stamp,image.Pixels);vision.WaitForProcessorIdle();f.Rig.Engine.VisionUpdateAllResultsFailed!();f.Rig.Tick();
     }
 
+    [Fact]
+    public async Task MarkGoneRetiresOnlyCustomLocationAndKeepsDefinition()
+    {
+        using var dir=new TempFolder();using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path,markGone:true));
+        Prepare(f);using var bridge=new CozmoBridge(f.Rig.Robot);
+        var definition=await Define(f,bridge);
+        for(uint i=700;i<705;i++){f.Motors();Frame(f,definition,i,150);}
+        var cube=Assert.Single(f.M.World.LocatedObjects.Where(o=>o.Type==definition.Type));
+        var id=cube.ObjectId;uint stamp=f.Robot.StoredState!.Timestamp;
+        while(unchecked(f.Robot.StoredState!.Timestamp-stamp)<=1200)f.Motors();
+        var result=await BridgeCommandTests.Invoke(bridge,"mark-object-gone",JsonSerializer.Serialize(new {objectId=id,reason="Marker no longer at its former position"}));
+        Assert.Equal("confirmed",result.GetProperty("status").GetString());
+        Assert.Null(f.M.World.GetLocatedObjectById(id));
+        Assert.Same(definition,Assert.Single(f.Robot.C2CustomObjectDefinitions));
+        var listed=await BridgeCommandTests.Invoke(bridge,"list-custom-objects","{}");
+        Assert.False(Assert.Single(listed.GetProperty("report").GetProperty("objects").EnumerateArray()).GetProperty("located").GetBoolean());
+        for(uint i=710;i<715;i++){f.Motors();Frame(f,definition,i,170);}
+        Assert.Contains(f.M.World.LocatedObjects,o=>o.Type==definition.Type&&o.IsLocated);
+    }
     [Fact]
     public async Task RenderedBoxIsSeenWithNativeIdMovesAndMissingRequiresVisibleWindow()
     {
