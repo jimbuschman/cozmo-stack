@@ -360,6 +360,45 @@ public sealed class McpServerTests
     }
 
     [Fact]
+    public async Task SupervisorReapsOwnWorkerThatIgnoresClientEof()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string path = Path.Combine(Path.GetTempPath(), "cozmo-mcp-supervisor-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        try
+        {
+            var child = new System.Diagnostics.ProcessStartInfo("powershell.exe") { WorkingDirectory = path };
+            child.ArgumentList.Add("-NoProfile"); child.ArgumentList.Add("-NonInteractive"); child.ArgumentList.Add("-Command");
+            child.ArgumentList.Add("Start-Sleep -Seconds 60");
+            using var input = new MemoryStream();
+            using var output = new MemoryStream();
+            using var errors = new MemoryStream();
+            int code = await SessionProcessSupervisor.RunAsync(path, [], child, input, output, errors,
+                shutdownGrace: TimeSpan.FromMilliseconds(250)).WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.NotEqual(0,code);
+            using var metadata = JsonDocument.Parse(File.ReadAllText(Path.Combine(path,"result.json")));
+            Assert.Contains("worker failed to exit",metadata.RootElement.GetProperty("supervisorError").GetString());
+            int pid=metadata.RootElement.GetProperty("workerPid").GetInt32();
+            try { using var process=System.Diagnostics.Process.GetProcessById(pid); Assert.True(process.HasExited); }
+            catch(ArgumentException) { }
+        }
+        finally { Directory.Delete(path,true); }
+    }
+
+    [Fact]
+    public async Task ClientEofCancelsOuterSessionBeforeRetiringChannel()
+    {
+        using var rig=new M4ControlTests.Rig();
+        using var bridge=new CozmoBridge(rig.Robot);
+        using var outer=new CancellationTokenSource();
+        using var input=new StringReader("");
+        using var output=new StringWriter();
+        await new CozmoMcpServer(bridge,channel:true).RunAsync(input,output,outer.Token,outer.Cancel)
+            .WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(outer.IsCancellationRequested);
+    }
+
+    [Fact]
     public async Task SupervisorRecordsUnexpectedExitAndReconstructsDecodedJournal()
     {
         if (!OperatingSystem.IsWindows()) return;

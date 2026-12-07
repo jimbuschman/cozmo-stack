@@ -9,7 +9,7 @@ namespace Cozmo.Bridge;
 
 public sealed partial class CozmoBridge
 {
-    internal sealed record LookAroundReply(JsonElement Metadata,BridgeCameraImage[] Images);
+    internal sealed record LookAroundReply(JsonElement Metadata,BridgeCameraImage[] Images,Action? PublishImages=null);
     private sealed record ScanImage(BridgeCameraImage Image,ReturnedImagePose Pose,double RequestedHeading);
     private int lookAroundInFlight;
 
@@ -18,10 +18,14 @@ public sealed partial class CozmoBridge
     // (0x00545D50, 0x0054642C); image time/pose follows 0x0051879C.
     // Hold the normal command/Selection bracket across the scan, not any
     // reaction lock. Every cliff/pickup/unexpected movement remains live.
-    internal async Task<LookAroundReply> LookAround(int headings,float? headRadians,bool returnToStart,CancellationToken token,bool waitForStill=false,Func<EngineRobot,bool>? stopAfterHeading=null,bool markLooked=true)
+    internal async Task<LookAroundReply> LookAround(int headings,float? headRadians,bool returnToStart,CancellationToken token,bool waitForStill=false,Func<EngineRobot,bool>? stopAfterHeading=null,bool markLooked=true,uint? requiredProcessedMode=null,bool deferDelivery=false)
     {
         ThrowIfDisposed();
-        if(headings is <4 or >8)throw new ArgumentException("headings must be 4 through 8");
+        if(requiredProcessedMode==(uint)VisionMode.DetectingFaces)
+        {
+            if(!waitForStill||headings is <4 or >36)throw new ArgumentException("face scan requires 4–36 verified still headings");
+        }
+        else if(headings is <4 or >8)throw new ArgumentException("headings must be 4 through 8");
         if(headRadians is { } angle && !float.IsFinite(angle))throw new ArgumentException("headRadians must be finite");
         var engine=Robot.Engine;
         EngineRobot? owner=null;
@@ -66,15 +70,19 @@ public sealed partial class CozmoBridge
         {
             // All IDs become deliverable now, and thus receive the full 60 s
             // host window even for a long scan; don't re-resolve old history.
-            lock(cameraGate)
+            void Publish()
             {
-                var now=timeProvider.GetUtcNow();
-                CullReturnedImages(now);
-                foreach(var item in images)
-                    if(ReferenceEquals(item.Pose.Owner,engine.Robot)&&!item.Pose.Owner.Lifetime.Destroying)
-                        returnedImages[item.Image.Metadata.GetProperty("imageId").GetUInt32()]=item.Pose with { DeliveredAt=now };
+                lock(cameraGate)
+                {
+                    var now=timeProvider.GetUtcNow();
+                    CullReturnedImages(now);
+                    foreach(var item in images)
+                        if(ReferenceEquals(item.Pose.Owner,engine.Robot)&&!item.Pose.Owner.Lifetime.Destroying)
+                            returnedImages[item.Image.Metadata.GetProperty("imageId").GetUInt32()]=item.Pose with { DeliveredAt=now };
+                }
+                if(markLooked)foreach(var item in images)RecordLookedImage(item.Pose);
             }
-            if(markLooked)foreach(var item in images)RecordLookedImage(item.Pose);
+            if(!deferDelivery)Publish();
             var metadata=JsonSerializer.SerializeToElement(new { status=reason is null?"completed":images.Count>0||admitted?"interrupted":"not-admitted",
                 engineResult=lastResult, stopReason=reason, requestedHeadings=headings, capturedHeadings=images.Count,
                 startHeadingRad=start,originId=origin,returnToStartRequested=returnToStart,returnedToStart=returned,
@@ -87,6 +95,7 @@ public sealed partial class CozmoBridge
                     contentIndex=index+1,width=EncodedImageDecoder.Columns,height=EncodedImageDecoder.Rows,
                     isColor=item.Image.Metadata.GetProperty("isColor").GetBoolean(),
                     visionProcessed=item.Image.Metadata.GetProperty("visionProcessed").GetBoolean(),
+                    processedModes=item.Image.Metadata.GetProperty("processedModes"),
                     observationReportsAvailable=item.Image.Metadata.GetProperty("observationReportsAvailable").GetBoolean(),
                     hasObservations=item.Image.Metadata.GetProperty("hasObservations").GetBoolean() }) },Json);
             if(carryView is not null)
@@ -95,7 +104,7 @@ public sealed partial class CozmoBridge
                 node["carryView"]=JsonSerializer.SerializeToNode(carryView,Json);
                 metadata=JsonSerializer.SerializeToElement(node,Json);
             }
-            return new(metadata,images.Select(i=>i.Image).ToArray());
+            return new(metadata,images.Select(i=>i.Image).ToArray(),deferDelivery?Publish:null);
         }
         if(Interlocked.CompareExchange(ref lookAroundInFlight,1,0)!=0)return Finish("another look-around is in progress");
         Robot.Sensors.CliffDetectedInternal+=Cliff;
@@ -190,8 +199,12 @@ public sealed partial class CozmoBridge
             {
                 try
                 {
-                    var selected = await WaitSettledCamera(owner!,origin,stamp,previous,stop.Token,preferReports:true).ConfigureAwait(false);
+                    var selected = await WaitSettledCamera(owner!,origin,stamp,previous,stop.Token,preferReports:true,requiredMode:requiredProcessedMode).ConfigureAwait(false);
                     var image = GetCameraImageCore(false,false,out var pose,selected);
+                    if(requiredProcessedMode is uint mode &&
+                        (image.Metadata.GetProperty("processedModes").ValueKind!=JsonValueKind.Array ||
+                         !image.Metadata.GetProperty("processedModes").EnumerateArray().Any(m=>m.GetUInt32()==mode)))
+                    {Halt($"selected still image lost required processed vision mode {mode}");return null;}
                     using (engine.EnterSynchronousOwner())
                         return Block() is null && pose is { Failure:null, Position:not null } && ReferenceEquals(pose.Owner,owner) && pose.Origin==origin
                             ? new(image,pose,relative) : null;

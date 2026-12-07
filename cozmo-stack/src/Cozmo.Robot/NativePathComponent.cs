@@ -200,7 +200,7 @@ internal sealed partial class PathComponent
             {
                 _robot.Engine.EmitStackLog(CozmoC2Settings.ObstacleMemoryName+": goal beyond unverified visual edge; refusing path");
                 if(_robot.Engine.Options.C2.SurfaceBoundary)
-                    Behavior.SteppedBehavior.ReportMissing("C2-DESK-EDGE-2: firmware cliff-stop braking distance and sensor setback unavailable (0x0053539C..0x00535480 receives RobotStopped after stop); no source-supported cautious crossing speed, retaining hard edge");
+                    Behavior.SteppedBehavior.ReportMissing("C2-DESK-EDGE-3: recorded stopping bound admits no ordinary native path speed (20261207-c2-desk-edge-3.md); sensor setback remains unknown (0x00634980); retaining hard edge");
                 SetStatus(0,scopedGuard);return 1;
             }
             var planners=m.GetNativePlanners();planners.ConfigureNative(start,goals,NativeMotionProfile);SetNativePlanners(planners);
