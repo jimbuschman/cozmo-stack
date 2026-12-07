@@ -782,6 +782,7 @@ public sealed class LatticeEnvironment
 
     // fidelity: M13-034
     // xythetaEnvironment::ApplyAction 0x00850478..0x0085060C; distinct from SuccessorIterator.
+    internal SurfacePolygon? SurfaceBoundary { get; set; }
     internal (LatticeState State,float Penalty) ApplyAction(LatticeState state,int actionIndex,bool check,bool includeVisualCost=true)
     {
         if(state.Theta>=Primitives.ByAngle.Count || actionIndex<0 || actionIndex>=Primitives.ByAngle[state.Theta].Count)
@@ -793,6 +794,7 @@ public sealed class LatticeEnvironment
             var escape=includeVisualCost?StartingVisualEdges(state.Theta,x,y):null;
             foreach(var sample in primitive.Intermediate)
             {
+                if(SurfaceBoundary is {} surface && !surface.Allows(new(x+sample.X,y+sample.Y)))return(state,HardPenalty);
                 float edgeCost=escape is null?0:VisualEdgeCost(sample.ThetaIndex,x+sample.X,y+sample.Y,escape);
                 foreach(var obstacle in OrdinaryBucket(sample.ThetaIndex))
                     if(obstacle.Poly.Contains(x+sample.X,y+sample.Y))
@@ -1062,6 +1064,7 @@ public sealed class LatticeEnvironment
             if(data is ObservableMapData observable)polygons.Add(observable.Polygon.ToArray());
             else StackDiagnostics.Write("M1-034 M13-003/M11-074 skip forged type-3 polygon layout read at 0x004FDF64; other obstacles retained");
         }
+        SurfaceBoundary=map.ReadC2SurfaceBoundary?.Invoke();
         if (map.ReadC2Hazards is null) return ImportObstaclePolygons(polygons,tightPadding,carrying);
         // C2 adds remembered geometry to the native 0x004FDF18..0x004FDF8C
         // import. The planner expands each footprint by the same robot profile.
@@ -1109,6 +1112,7 @@ public sealed class LatticeEnvironment
     // fidelity: M13-003
     public bool IsInCollision(float xMm, float yMm, float thetaRad)
     {
+        if(SurfaceBoundary is {} surface && !surface.Allows(new(xMm,yMm)))return true;
         int idx = EngineF.ThetaIndex(thetaRad, Primitives.InverseAngleStep, Primitives.NumAngles);
         foreach (var (poly, penalty) in OrdinaryBucket(idx))
             if (poly.Contains(xMm, yMm) && penalty >= HardPenalty) return true;
@@ -1165,6 +1169,7 @@ public sealed class LatticeEnvironment
             float soft = 0f; bool hard = false;
             bool nonTurning = prim.EndTheta == prim.StartTheta;
             var inter = prim.Intermediate;
+            if(SurfaceBoundary is {} surface && (!surface.Allows(new(x0f,y0f)) || !surface.Allows(new(res*nx,res*ny)) || inter.Any(p=>!surface.Allows(new(ox+p.X,oy+p.Y)))))continue;
             var escape=StartingVisualEdges(prim.StartTheta,ox,oy);
             // 0x00851286 -> 0x008514DC yields the primitive with no soft penalty when the bounds miss.
             bool checkObstacles = !_boundsMatchBuckets || HasOverlappingObstacleBounds(prim.Bounds, ox, oy);
@@ -1303,7 +1308,7 @@ public class LatticePlanner
                 return false;
             }
             uint sampled = map.LastObservedTime;
-            if (tightPadding && map.ReadC2Hazards is null && _lastImportedMapTimestamp >= sampled) return false; // unsigned, including backward clocks
+            if (tightPadding && map.ReadC2Hazards is null && map.ReadC2SurfaceBoundary is null && _lastImportedMapTimestamp >= sampled) return false; // unsigned, including backward clocks
             _lastImportedMapTimestamp = sampled; // 0x004FD5CE: before any obstacle rebuild
             return Env.ImportBlockWorldObstaclesWithCarrying(world, carrying, tightPadding, ignore);
         }

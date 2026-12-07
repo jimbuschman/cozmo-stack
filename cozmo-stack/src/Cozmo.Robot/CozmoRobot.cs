@@ -393,7 +393,7 @@ public sealed partial class CozmoRobot : IDisposable
             // fidelity: M13-030 — seed each map from Robot+0x2C, the stored RobotState timestamp (zero before the first state).
             // Separate construction input: existing producer-clock gaps are not changed by this job.
             LocalizationWorld.Maps.ConstructionRobotTimestamp = () => Engine.Robot?.StoredState?.Timestamp ?? 0u;
-            if (Engine.Options.C2.ObstacleMemory)
+            if (Engine.Options.C2.ObstacleMemory || Engine.Options.C2.SurfaceBoundary)
             {
                 var component = LocalizationWorld.Maps;
                 component.ConfigureHazardMemory = (origin, map) =>
@@ -402,10 +402,11 @@ public sealed partial class CozmoRobot : IDisposable
                         ReferenceEquals(component.Current, map) && Engine.Robot?.CurrentOriginId == origin;
                     map.RememberC2Hazard = (polygon, data) =>
                     {
-                        if (Current() && Engine.Robot is { } owner)
+                        if (Current() && Engine.Robot is { } owner && (Engine.Options.C2.ObstacleMemory || data.Type == Cozmo.Robot.Vision.MemoryMapContentType.Cliff))
                             Engine.RoomMap.RememberHazard(owner, origin, polygon, data);
                     };
-                    map.ReadC2Hazards = () => Current() ? Engine.RoomMap.Hazards(Engine.Robot,forPlanning:true) : [];
+                    if(Engine.Options.C2.ObstacleMemory) map.ReadC2Hazards = () => Current() ? Engine.RoomMap.Hazards(Engine.Robot,forPlanning:true) : [];
+                    if(Engine.Options.C2.SurfaceBoundary) map.ReadC2SurfaceBoundary = () => Current() ? Engine.SurfaceBoundary.Current(Engine.Robot,LocalizationWorld) : null;
                     map.ReadC2KeepOutZones = () => Current() ? Engine.RoomMap.KeepOutZones(Engine.Robot) : [];
                     map.C2HazardDecision = message => Engine.EmitStackLog(CozmoC2Settings.ObstacleMemoryName + ": " + message);
                 };

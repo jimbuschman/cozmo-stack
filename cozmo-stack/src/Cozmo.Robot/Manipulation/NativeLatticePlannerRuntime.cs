@@ -166,9 +166,10 @@ internal sealed class NativeLatticePlannerRuntime : INativePathPlanner,IDisposab
         lock (ContextMutex)
         {
             // Short planners can ask for safety before any lattice search imported this map.
-            if (_world.Maps.Current?.ReadC2Hazards is not null &&
+            if ((_world.Maps.Current?.ReadC2Hazards is not null || _world.Maps.Current?.ReadC2SurfaceBoundary is not null) &&
                 !_backend.ImportBlockWorldObstaclesWithCarrying(_world, _carried, true)) return false;
             var environment = _backend.Env;
+            if(environment.SurfaceBoundary is {} surface && !surface.AllowsPath(path))return false;
             var primitives = environment.Primitives;
             return NativePlanDependencies.PathIsSafe(path, new List<PathSegment>(), heading, NativePlanDependencies.Describe,
                 (segment, geometry, state) =>

@@ -172,6 +172,24 @@ internal sealed partial class PathComponent
                 goal.Node!.Transform=new(goal.Quaternion,new Vision.Vec3(x,y,0));
                 if(!Vision.PoseTreeNode.HasSameRoot(goal.Node,currentOrigin.Node)){SetStatus(0);return 1;}
             }
+            // C2 surface is independent of native obstacle memory.
+            // 0x0064ACC4 selects the planner only after checking its goals.
+            if(_robot.Engine.Options.C2.SurfaceBoundary)
+            {
+                var surface=_robot.Engine.SurfaceBoundary.Status(owner,_robot.LocalizationWorld);
+                if(surface is {Anchored:true,Points:{} points})
+                {
+                    var boundary=new Vision.SurfacePolygon(points);
+                    var here=owner.MainPose.Translation;
+                    if(!boundary.Allows(new(here.X,here.Y))||originalGoals.Any(g=>!boundary.Allows(new(g.Translation.X,g.Translation.Y)))||
+                        goals.Any(g=>!boundary.Allows(new(g.Translation.X,g.Translation.Y))))
+                    {
+                        _robot.Engine.EmitStackLog(CozmoC2Settings.SurfaceBoundaryName+": goal or start outside surface boundary; refusing path");
+                        SetStatus(0,scopedGuard);return 1;
+                    }
+                }
+                else if(surface.Active)_robot.Engine.EmitStackLog(CozmoC2Settings.SurfaceBoundaryName+": "+surface.Reason);
+            }
             // C2 host gate before the native 0x0064ACC4 planner selection:
             // do not route around the unverified end of a local visual edge
             // merely to reach a commanded goal on its other side.
@@ -279,6 +297,14 @@ internal sealed partial class PathComponent
             Vision.C2PlanningFootprint.Capture(map).Any(h=>h.VisualEdge&&h.Hard&&path.Any(h.Along)))
         {
             _robot.Engine.EmitStackLog(CozmoC2Settings.ObstacleMemoryName+": refusing execution across unverified visual edge");
+            if(IsActive)ClearPath(send??SendNative,current);
+            if(current is null||current())SetStatus(6,current);
+            return 1;
+        }
+        if(_robot.Engine.Options.C2.SurfaceBoundary && _nativePlanners?.Current is not null &&
+            _robot.Engine.SurfaceBoundary.Current(_robot.Engine.Robot,_robot.LocalizationWorld) is {} boundary && !boundary.AllowsPath(path))
+        {
+            _robot.Engine.EmitStackLog(CozmoC2Settings.SurfaceBoundaryName+": path crosses surface boundary; refusing execution");
             if(IsActive)ClearPath(send??SendNative,current);
             if(current is null||current())SetStatus(6,current);
             return 1;
@@ -484,6 +510,13 @@ internal sealed partial class PathComponent
                 return;
             }
             RejiggerTargetsAndReplan(owner); // H6 0x006498C0..0x006498D2
+            return;
+        }
+        if(!Field47 && _robot.Engine.Options.C2.SurfaceBoundary && _robot.Engine.SurfaceBoundary.Current(owner,_robot.LocalizationWorld) is {} boundary &&
+            !boundary.AllowsPath(_dolerPath.Skip(Math.Max(0,(int)(sbyte)Field40))))
+        {
+            _robot.Engine.EmitStackLog(CozmoC2Settings.SurfaceBoundaryName+": remaining path outside active boundary, aborting");
+            Abort(send??SendNative,current);if(IsCurrent())SetStatus(6,current);
             return;
         }
         if(!Field47 && C2RestartForChangedHazards(owner,_dolerPath,Math.Max(0,(int)(sbyte)Field40)))return;

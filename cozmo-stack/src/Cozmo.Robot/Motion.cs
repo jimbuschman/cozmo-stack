@@ -645,6 +645,9 @@ public sealed partial class CozmoMotion
                     engine.EmitStackLog("MISSING: M12-023 GotoPose handler world origin (0x0052A146) unavailable");
                     return new(false, null, "MISSING: original world origin unavailable");
                 }
+                if(engine.Options.C2.SurfaceBoundary && engine.SurfaceBoundary.Current(owner,manipulation.World) is {} surface &&
+                    !surface.Allows(new(xMm,yMm)))
+                    return new(false,null,"Goal outside the charger-anchored surface boundary or footprint clearance");
                 // 0x0052A128..0x0052A196: Radians about Z, (x,y,0), GetWorldOrigin, then name.
                 var rotation = Vision.Rotation3d.FromAngleAxis(new Radians(angleRad).Value, new Vision.Vec3(0, 0, 1));
                 using var goal = new Vision.Pose3d(rotation, new Vision.Vec3(xMm, yMm, 0), "GotoPoseTarget", origin);
