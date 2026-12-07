@@ -38,23 +38,26 @@ public sealed class C2DeskEdgeTests
     }
 
     [Fact]
-    public void VerifiedCrossingRelaxesOnlyLocalFragmentsAndNewUnverifiedEdgeInvalidatesPath()
+    public void VerificationIsLocalButNeitherCameraFragmentInvalidatesPath()
     {
         var map=new MemoryMap();Vec2[] line=[new(0,-100),new(0,100)];
         map.ReadC2Hazards=()=>[new(default,MemoryMapContentType.InterestingEdge,null,line,line,130000)];
-        Assert.True(map.C2UnverifiedEdgeBlocksRay(new(-90,0),new(90,0)));
+        Assert.True(map.C2HasUnverifiedEdgeOnRay(new(-90,0),new(90,0)));
         uint stamp=1;
         for(int x=-90;x<=90;x+=5,stamp+=30)map.ObserveC2EdgeTravel(State(x,stamp),true);
         Assert.Contains(map.PlanningHazards(),h=>h.Crossable);
         Assert.Contains(map.PlanningHazards(),h=>!h.Crossable);
-        Assert.False(map.C2UnverifiedEdgeBlocksRay(new(-90,0),new(90,0)));
-        Assert.True(map.C2UnverifiedEdgeBlocksRay(new(-90,80),new(90,80)));
+        Assert.False(map.C2HasUnverifiedEdgeOnRay(new(-90,0),new(90,0)));
+        Assert.True(map.C2HasUnverifiedEdgeOnRay(new(-90,80),new(90,80)));
         var previous=C2PlanningFootprint.Capture(map);
         Vec2[] newEdge=[new(50,-10),new(50,10)];
         var prior=map.ReadC2Hazards;
         map.ReadC2Hazards=()=>prior().Append(new(default,MemoryMapContentType.InterestingEdge,null,newEdge,newEdge,0)).ToArray();
         // This edge was not crossed far enough on both sides (x=90 only).
         PathSegment[] path=[NativePlanDependencies.DefineLine(-90,0,90,0,50,100,100)];
+        Assert.False(C2PlanningFootprint.ChangedAlong(previous,C2PlanningFootprint.Capture(map),path,0,new(-90,0)));
+        Assert.False(map.HasPlanningCollisionRay(new(-90,0),new(90,0)));
+        map.ReadC2Hazards=()=>[new(default,MemoryMapContentType.Cliff,null,newEdge,newEdge,0)];
         Assert.True(C2PlanningFootprint.ChangedAlong(previous,C2PlanningFootprint.Capture(map),path,0,new(-90,0)));
     }
 
@@ -67,14 +70,14 @@ public sealed class C2DeskEdgeTests
         f.Rig.Robot.SetEnableFreeplayActivity(false);f.X=-90;f.Y=0;f.Motors();
         var map=f.M.World.Maps.Current!;Vec2[] line=[new(0,-10),new(0,10)];
         map.ReadC2Hazards=()=>[new(default,MemoryMapContentType.InterestingEdge,null,line,line,0)];
-        Assert.True(map.C2UnverifiedEdgeBlocksRay(new(-90,0),new(90,0)));
+        Assert.True(map.C2HasUnverifiedEdgeOnRay(new(-90,0),new(90,0)));
         for(int x=-85;x<=90;x+=5)
         {
             f.X=x;var flags=RobotStatusFlag.AreWheelsMoving|RobotStatusFlag.IsMoving;
             if(cliff&&x==0)flags|=RobotStatusFlag.CliffDetected;
             f.Motors(flags);
         }
-        Assert.Equal(cliff,map.C2UnverifiedEdgeBlocksRay(new(-90,0),new(90,0)));
+        Assert.Equal(cliff,map.C2HasUnverifiedEdgeOnRay(new(-90,0),new(90,0)));
     }
 
     [Fact]
@@ -82,7 +85,7 @@ public sealed class C2DeskEdgeTests
     {
         string? bundle=Environment.GetEnvironmentVariable("COZMO_DEC6_DESK_EDGE_BUNDLE");
         if(string.IsNullOrEmpty(bundle))return;
-        var samples=RecordedRobotInput.ReadInbound(bundle,t=>t>=1274900,1275500,[0xF0],discardRetries:true)
+        var samples=RecordedRobotInput.ReadInbound(bundle,t=>t>=1274900,1275560,[0xF0],discardRetries:true)
             .Select(e=>(RobotState)e.Message).Where(s=>s.PoseOriginId==3&&s.PoseFrameId==15).ToArray();
         int flag=Array.FindIndex(samples,s=>s.Timestamp==1280535);
         Assert.True(flag>0);
@@ -101,6 +104,16 @@ public sealed class C2DeskEdgeTests
             travel+=Math.Sqrt(dx*dx+dy*dy);
         }
         Assert.InRange(travel,6.53,6.57);
+        Assert.Equal(7,samples[flag-1].CurrPathSegment);
+        Assert.True(samples[flag-1].Pose.Pitch<-.7f); // already pitching before firmware reports cliff
+        Assert.Equal(-1,samples[flag].CurrPathSegment);
+        var inAir=Array.FindIndex(samples,zero,s=>s.Has(RobotStatusFlag.IsPickedUp));
+        Assert.True(inAir>zero);
+        Assert.All(samples[zero..(inAir+1)],s=>{Assert.Equal(0f,s.LwheelSpeedMmps);Assert.Equal(0f,s.RwheelSpeedMmps);});
+        var outbound=RecordedRobotInput.ReadOutbound(bundle,t=>t>=1275070,1275507.5,
+            Enumerable.Range(0,256).Select(t=>(byte)t).ToArray()).Select(e=>e.Message.Id).ToArray();
+        Assert.Contains(RobotMessageId.Stop,outbound);
+        Assert.All(outbound,id=>Assert.Contains(id,new[]{RobotMessageId.Stop,RobotMessageId.SetBackpackLightsMiddle,RobotMessageId.SetBackpackLightsTurnSignals}));
         // Even infinite braking cannot meet half this measured displacement
         // at the ordinary native planner reverse default (80 mm/s, 0x00C535E0),
         // with the observed 210 ms interval alone. No guessed crossing speed.
@@ -108,7 +121,7 @@ public sealed class C2DeskEdgeTests
     }
 
     [Fact]
-    public void RecordedDecemberSixMapAndCommandRefuseObservedUnverifiedEdge()
+    public void RecordedDecemberSixCameraEdgesAreSoftButLearnedStopRefusesTheGoal()
     {
         string? bundle=Environment.GetEnvironmentVariable("COZMO_DEC6_DESK_EDGE_BUNDLE");
         if(string.IsNullOrEmpty(bundle))return;
@@ -161,15 +174,28 @@ public sealed class C2DeskEdgeTests
             Assert.False(travel.Verifies(line));
             hazards.Add(new(default,MemoryMapContentType.InterestingEdge,null,line,line,hazard.GetProperty("ageMs").GetInt64()));
         }
-        using var f=new Fixture(engineOptions:new CozmoEngineOptions{ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",C2=new(){ObstacleMemory=true}});
+        string directory=Directory.CreateTempSubdirectory("cozmo-dec6-stop-").FullName;
+        try
+        {
+        using var f=new Fixture(engineOptions:new CozmoEngineOptions{ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",FilesPath=directory,C2=new(){ObstacleMemory=true,SurfaceBoundary=true}});
         f.X=(float)cx;f.Y=(float)cy;f.Yaw=pose.GetProperty("headingRad").GetSingle();f.Motors();
         var map=f.M.World.Maps.Current!;map.ReadC2Hazards=()=>hazards.ToArray();
-        Assert.True(map.C2UnverifiedEdgeBlocksRay(new(cx,cy),new(-290,-100)));
+        Assert.True(map.C2HasUnverifiedEdgeOnRay(new(cx,cy),new(-290,-100)));
         using var goal=new Pose3d(Rotation3d.FromAngleAxis(3.14f,new(0,0,1)),new(-290,-100,0),parent:f.Robot.GetNativeOrigin(f.Robot.CurrentOriginId));
         int mark=f.Rig.Mark();
+        Assert.False(map.HasPlanningCollisionRay(new(cx,cy),new(-290,-100)));
+        var physicalStop=new DeskCliffStop(new(-240.297,-91.964,-2.015),0,1280535,true);
+        var boundary=new SurfacePolygon([], [physicalStop]);
+        Assert.False(boundary.Allows(new(-290,-100)));
+        // The captured F0 position is a conservative local constraint, not a guessed detector line.
+        Assert.False(boundary.AllowsPath([new PathSegment.Line(-170,-10,-252.928924f,-92.928932f,55.205547f,99.634453f,80.365547f)]));
+        using(var learned=new Pose3d(Rotation3d.FromAngleAxis((float)physicalStop.Pose.HeadingRad,new(0,0,1)),new(physicalStop.Pose.XMm,physicalStop.Pose.YMm,0),parent:f.Robot.GetNativeOrigin(f.Robot.CurrentOriginId)))
+            f.Rig.Engine.SurfaceBoundary.ObserveCliff(f.Robot,f.M.World,learned,0,physicalStop.Timestamp,localOnly:true);
         Assert.Equal(1,f.Rig.Robot.Motion.Path.StartNativeDrivingToPose(f.M,[goal],new PathGoalIndex(),false));
         Assert.Empty(f.Rig.SentSince(mark).OfType<ExecutePath>());
-        Assert.Contains(f.Rig.Log,l=>l.Contains("goal beyond unverified visual edge"));
+        Assert.Contains(f.Rig.Log,l=>l.Contains("goal or start outside surface boundary"));
+        }
+        finally{Directory.Delete(directory,true);}
         // The baseline does not import the C2 overlay; its original native
         // type-3-only import is unchanged. No actual hardware safety claim.
     }
@@ -178,7 +204,7 @@ public sealed class C2DeskEdgeTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void DecemberSevenDisclosedFragmentBlocksCapturedPoseUntilCovered(bool reversed)
+    public void DecemberSevenDisclosedCameraFragmentAdmitsCapturedStartAndChargerGoal(bool reversed)
     {
         using var f=new Fixture(engineOptions:new CozmoEngineOptions{ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",C2=new(){ObstacleMemory=true}});
         f.Rig.Robot.SetEnableFreeplayActivity(false);
@@ -193,13 +219,15 @@ public sealed class C2DeskEdgeTests
         env.ImportBlockWorldObstacles(f.M.World,uint.MaxValue,false,[]);
         bool StartCollision()=>env.IsInCollision(startX-20*MathF.Cos(startYaw),startY-20*MathF.Sin(startYaw),startYaw);
         bool GoalCollision()=>env.IsInCollision(goalX-20*MathF.Cos(goalYaw),goalY-20*MathF.Sin(goalYaw),goalYaw);
-        Assert.True(StartCollision());
-        Assert.True(GoalCollision());
+        Assert.False(StartCollision());
+        Assert.False(GoalCollision());
         var planner=new LatticePlanner(env);
-        Assert.False(planner.CheckContextStart(new(startX-20*MathF.Cos(startYaw),startY-20*MathF.Sin(startYaw),startYaw),out _));
-        Assert.False(planner.GoalIsValid(new(goalX-20*MathF.Cos(goalYaw),goalY-20*MathF.Sin(goalYaw),goalYaw)));
-        Assert.Contains(diagnostics,l=>l.Contains("hard collision start: InterestingEdge")&&l.Contains("226.87"));
-        Assert.Contains(diagnostics,l=>l.Contains("hard collision goal: InterestingEdge")&&l.Contains("226.87"));
+        var start=new StateC(startX-20*MathF.Cos(startYaw),startY-20*MathF.Sin(startYaw),startYaw);
+        var goal=new StateC(goalX-20*MathF.Cos(goalYaw),goalY-20*MathF.Sin(goalYaw),goalYaw);
+        Assert.True(planner.CheckContextStart(start,out _));
+        Assert.True(planner.GoalIsValid(goal));
+        Assert.NotNull(planner.ComputePath(start,[goal]));
+        Assert.DoesNotContain(diagnostics,l=>l.Contains("hard collision")&&l.Contains("InterestingEdge"));
 
         // Two exact recorded consecutive safe moving samples (the earlier
         // one starts the continuity chain; only the latter supplies the quad).
@@ -209,7 +237,7 @@ public sealed class C2DeskEdgeTests
         Assert.True(Assert.Single(map.PlanningHazards()).Crossable);
         env.ImportBlockWorldObstacles(f.M.World,uint.MaxValue,false,[]);
         Assert.False(StartCollision());Assert.False(GoalCollision());
-        Assert.False(map.C2UnverifiedEdgeBlocksRay(new(230,0),new(230,30)));
+        Assert.False(map.C2HasUnverifiedEdgeOnRay(new(230,0),new(230,30)));
     }
 
     [Fact]
@@ -236,7 +264,7 @@ public sealed class C2DeskEdgeTests
         map.ReadC2Hazards=()=>[Edge(longEdge,1)];
         map.ObserveC2EdgeTravel(State(0,210,frame:2),true);
         Assert.Contains(map.PlanningHazards(),h=>h.Crossable);
-        Assert.True(map.C2UnverifiedEdgeBlocksRay(new(-30,60),new(30,60)));
+        Assert.True(map.C2HasUnverifiedEdgeOnRay(new(-30,60),new(30,60)));
     }
 
     [Fact]

@@ -10,7 +10,7 @@ namespace Cozmo.Protocol.Tests;
 public sealed class SessionEightPlanningTests
 {
     [Fact]
-    public void UnverifiedVisualEdgesAndCliffsAreHardOnlyVerifiedCrossingsAreSoft()
+    public void AllCameraEdgesAreSoftAndCliffsStayHard()
     {
         using var fixture = new Fixture();
         var world = fixture.M.World;
@@ -26,10 +26,10 @@ public sealed class SessionEightPlanningTests
             return environment.IsInCollision(0, 0, 0);
         }
 
-        Assert.True(Blocked(MemoryMapContentType.InterestingEdge, false));
+        Assert.False(Blocked(MemoryMapContentType.InterestingEdge, false));
         Assert.False(Blocked(MemoryMapContentType.InterestingEdge, true));
         Assert.True(Blocked(MemoryMapContentType.Cliff, true));
-        Assert.True(Blocked(MemoryMapContentType.NotInterestingEdge, false));
+        Assert.False(Blocked(MemoryMapContentType.NotInterestingEdge, false));
     }
 
     // Reconstructed from the Session 12 report, not a raw hardware replay.

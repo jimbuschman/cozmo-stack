@@ -17,7 +17,7 @@ internal sealed partial class C2RoomMap
     // hazards and their C2 local memory are not relaxed by this policy.
     internal static readonly TimeSpan RejoinedPlanningLifetime = TimeSpan.FromSeconds(120);
     // Host planner policy: the native type-3 obstacle penalty is 0.1 at
-    // 0x004FE0CE. Only a traversal-proven visual edge is a preference;
+    // 0x004FE0CE. Camera-only edges are a preference;
     // decay that small cost over the native 120 s edge age (0x006808F4).
     internal static bool IsVisualEdge(MemoryMapContentType type) =>
         type is MemoryMapContentType.InterestingEdge or MemoryMapContentType.NotInterestingEdge;

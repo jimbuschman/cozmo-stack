@@ -12,7 +12,7 @@ internal sealed record DeskCliffStop(RoomPose Pose,byte Flags,uint Timestamp,boo
     internal double? Outward => LocalOnly?null:(Flags&3)!=0 && (Flags&12)==0 ? Pose.HeadingRad :
         (Flags&12)!=0&&(Flags&3)==0 ? Pose.HeadingRad+Math.PI:null;
     private Vec2 Point=>new(Pose.XMm,Pose.YMm);
-    internal bool Valid=>Flags!=0&&(Flags&~15)==0&&double.IsFinite(Pose.XMm)&&double.IsFinite(Pose.YMm)&&double.IsFinite(Pose.HeadingRad)&&Math.Abs(Pose.XMm)<=10000&&Math.Abs(Pose.YMm)<=10000;
+    internal bool Valid=>(Flags!=0||LocalOnly)&&(Flags&~15)==0&&double.IsFinite(Pose.XMm)&&double.IsFinite(Pose.YMm)&&double.IsFinite(Pose.HeadingRad)&&Math.Abs(Pose.XMm)<=10000&&Math.Abs(Pose.YMm)<=10000;
     internal bool Allows(Vec2 p)
     {
         var d=p-Point;
@@ -23,6 +23,70 @@ internal sealed record DeskCliffStop(RoomPose Pose,byte Flags,uint Timestamp,boo
         if(Outward is double a)return d.X*Math.Cos(a)+d.Y*Math.Sin(a)<=-(LatticeEnvironment.RobotPaddingMm+20); // native drive-centre offset 0x00517F90
         return d.Length>=SurfacePolygon.Clearance;
     }
+    // C2-DESK-EDGE-4: the stop is a historical main-pose observation, not
+    // a known sensor position. Use it as a conservative limit on the swept
+    // native body quad (0x00514DB2..DE2) plus the 7 mm planner pad (0x004FD4EE).
+    // Path coordinates are drive-centre (0x005477A0); main pose is either
+    // 20 mm ahead when unloaded or coincident carrying (0x0051508C/0x00517F90).
+    // Take the union envelope of those two body rectangles, not a guessed sensor setback.
+    private static readonly double Back = LatticeEnvironment.RobotBackMm;
+    private static readonly double Front = LatticeEnvironment.RobotFrontMm + 20;
+    private static readonly double HalfWidth = LatticeEnvironment.RobotHalfWidthMm;
+    private static readonly double TurnRadius = Math.Sqrt(Math.Max(Back*Back,Front*Front)+HalfWidth*HalfWidth);
+    private double SignedDistance(Vec2 p,double normal) => (p.X-Point.X)*Math.Cos(normal)+(p.Y-Point.Y)*Math.Sin(normal);
+    internal bool AllowsFootprint(Vec2 centre,double heading)
+    {
+        if(!Allows(centre)||!double.IsFinite(heading))return false;
+        if(Outward is not double normal)return true; // Allows already checks the complete padded radial exclusion.
+        double c=Math.Cos(heading-normal),s=Math.Sin(heading-normal);
+        double support=Math.Max(Back*c,Front*c)+HalfWidth*Math.Abs(s);
+        return SignedDistance(centre,normal)+support+LatticeEnvironment.RobotPaddingMm<0;
+    }
+    // A complete rotational envelope is conservative for partial or multiple
+    // half-turns, and requires no unverified firmware turn interpolation.
+    internal bool AllowsTurn(Vec2 centre) => Allows(centre) &&
+        (Outward is not double normal || SignedDistance(centre,normal)+TurnRadius+LatticeEnvironment.RobotPaddingMm<0);
+    private static bool Traverses(double start,double sweep,double angle)
+    {
+        double progress=sweep>=0?((angle-start)%Math.Tau+Math.Tau)%Math.Tau:((start-angle)%Math.Tau+Math.Tau)%Math.Tau;
+        return progress<=Math.Abs(sweep);
+    }
+    internal bool AllowsSweptFootprint(PathSegment segment,NativePlanDependencies.Geometry g)
+    {
+        if(!AllowsSegment(g))return false;
+        Vec2 from=new(g.Start.X,g.Start.Y),to=new(g.End.X,g.End.Y);
+        if(segment is PathSegment.PointTurn)return AllowsTurn(from);
+        if(segment is PathSegment.Line)return AllowsFootprint(from,g.End.Theta)&&AllowsFootprint(to,g.End.Theta);
+        if(segment is not PathSegment.Arc arc)return false;
+        if(Outward is not double normal)return true; // centre arc already checked against the padded disk.
+        // Every swept corner travels a circular arc about the planned arc's
+        // centre. Its support maximum is either one endpoint or the radial
+        // extremum on that sweep, including reverse travel.
+        double tangent=(arc.SweepRad>=0?Math.PI/2:-Math.PI/2)+(arc.SpeedMmps<0?Math.PI:0);
+        double ct=Math.Cos(tangent),st=Math.Sin(tangent),limit=SignedDistance(new(arc.CenterX,arc.CenterY),normal)+LatticeEnvironment.RobotPaddingMm;
+        foreach(double x in new[]{Back,Front})foreach(double y in new[]{-HalfWidth,HalfWidth})
+        {
+            double a=arc.RadiusMm+x*ct-y*st,b=x*st+y*ct;
+            double Projection(double angle)=>a*Math.Cos(angle-normal)-b*Math.Sin(angle-normal);
+            double maximum=Math.Max(Projection(arc.StartAngleRad),Projection(arc.StartAngleRad+arc.SweepRad));
+            if(Traverses(arc.StartAngleRad,arc.SweepRad,normal-Math.Atan2(b,a)))maximum=Math.Sqrt(a*a+b*b);
+            if(!(limit+maximum<0))return false;
+        }
+        return true;
+    }
+
+    // Strictly straight retreat only: every pre-existing violation must
+    // recede monotonically; the final whole body must clear the learned limit.
+    internal bool AllowsRetreat(PathSegment.Line line)
+    {
+        var g=NativePlanDependencies.Describe(line);
+        Vec2 from=new(g.Start.X,g.Start.Y),to=new(g.End.X,g.End.Y);
+        if(!AllowsFootprint(to,g.End.Theta))return false;
+        if(Outward is double normal)return SignedDistance(to,normal)<SignedDistance(from,normal);
+        var delta=to-from;var radial=from-Point;
+        return delta.X*radial.X+delta.Y*radial.Y>=0&&delta.LengthSq>0;
+    }
+
     internal bool AllowsSegment(NativePlanDependencies.Geometry g)
     {
         Vec2 start=new(g.Start.X,g.Start.Y),end=new(g.End.X,g.End.Y);
@@ -85,13 +149,13 @@ internal sealed partial class C2SurfaceBoundary
         if(_pendingCliffs.Count>0)owner.Engine.EmitStackLog($"{CozmoC2Settings.SurfaceBoundaryName}: {_pendingCliffs.Count} local cliff stops had no charger anchor before origin change; not projecting them");
         _pendingCliffs.Clear();_pendingOrigin=current;
     }
-    internal void ObserveCliff(EngineRobot owner,BlockWorld world,Pose3d historical,byte flags,uint stamp)
+    internal void ObserveCliff(EngineRobot owner,BlockWorld world,Pose3d historical,byte flags,uint stamp,bool localOnly=false)
     {
         if(!owner.Engine.Options.C2.SurfaceBoundary||owner.Lifetime.Destroying||!ReferenceEquals(owner.Engine.Robot,owner))return;
         using var local=new Pose3d();
         if(!Pose3d.GetWithRespectTo(historical,owner.GetNativeOrigin(owner.CurrentOriginId),local))return;
         var p=local.Translation;
-        var stop=new DeskCliffStop(new(p.X,p.Y,local.AngleAroundZ),flags,stamp);
+        var stop=new DeskCliffStop(new(p.X,p.Y,local.AngleAroundZ),flags,stamp,localOnly);
         if(!stop.Valid)return;
         Load(owner);PrunePending(owner);
         if(_pendingCliffs.Contains(stop))return;

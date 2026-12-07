@@ -39,6 +39,8 @@ internal sealed record SurfacePolygon(Vec2[] Points,DeskCliffStop[]? LearnedStop
         return true;
     }
     internal bool Allows(Vec2 point)=>(Points.Length==0||Contains(point,Clearance))&&(LearnedStops?.All(stop=>stop.Allows(point))??true);
+    internal bool AllowsPose(Vec2 point,double heading)=>Allows(point)&&(LearnedStops?.All(stop=>stop.AllowsFootprint(point,heading))??true);
+    internal bool AllowsTurn(Vec2 point)=>Allows(point)&&(LearnedStops?.All(stop=>stop.AllowsTurn(point))??true);
     internal bool AllowsRay(Vec2 from,Vec2 to)=>Allows(from)&&Allows(to)&&(LearnedStops?.All(stop=>stop.AllowsRay(from,to))??true);
     internal SurfacePolygon Transform(RoomPose transform)=>new(Points.Select(p=>
     {var moved=transform.Apply(new(p.X,p.Y,0));return new Vec2(moved.XMm,moved.YMm);}).ToArray());
@@ -59,13 +61,22 @@ internal sealed record SurfacePolygon(Vec2[] Points,DeskCliffStop[]? LearnedStop
         }
         return Create(output);
     }
+    internal bool AllowsCliffRetreat(IReadOnlyList<PathSegment> path)
+    {
+        if(path.Count!=1||path[0] is not PathSegment.Line {SpeedMmps:<0} line||LearnedStops is not {Length:>0} stops)return false;
+        var from=new Vec2(line.FromX,line.FromY);var to=new Vec2(line.ToX,line.ToY);
+        if(Points.Length!=0&&(!Contains(from,Clearance)||!Contains(to,Clearance)))return false;
+        var g=NativePlanDependencies.Describe(line);
+        return stops.All(stop=>stop.AllowsSweptFootprint(line,g)||stop.AllowsRetreat(line));
+    }
+
     internal bool AllowsPath(IEnumerable<PathSegment> path)
     {
         foreach(var segment in path)
         {
             var g=NativePlanDependencies.Describe(segment); // native 0x0085BF5C
             if(!Allows(new(g.Start.X,g.Start.Y))||!Allows(new(g.End.X,g.End.Y)))return false;
-            if(LearnedStops is {} stops && stops.Any(stop=>!stop.AllowsSegment(g)))return false;
+            if(LearnedStops is {} stops && stops.Any(stop=>!stop.AllowsSweptFootprint(segment,g)))return false;
             if(g.Kind!=2)continue;
             // Analytic extreme of every inward half-plane over the arc.
             // Endpoints already checked; if the farthest outward direction is

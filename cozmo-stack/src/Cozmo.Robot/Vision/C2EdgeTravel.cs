@@ -139,6 +139,6 @@ public sealed partial class MemoryMap
             }
         }
     }
-    internal bool C2UnverifiedEdgeBlocksRay(Vec2 from,Vec2 to)=>PlanningHazards().Any(h=>
+    internal bool C2HasUnverifiedEdgeOnRay(Vec2 from,Vec2 to)=>PlanningHazards().Any(h=>
         C2RoomMap.IsVisualEdge(h.Type)&&!h.Crossable&&h.CurrentPolygon is {} p&&SegmentTouchesPolygon(from,to,p));
 }

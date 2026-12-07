@@ -235,13 +235,12 @@ public sealed partial class MemoryMap
     }
 
     // Host navigation rays: native perception/behavior ray masks stay intact.
-    // C2 desk-edge policy: only a traversal-proven local seam is soft.
+    // C2-DESK-EDGE-4: camera-only edges are never hard navigation rays.
     internal bool HasPlanningCollisionRay(Vec2 from,Vec2 to)
     {
         if(ReadC2SurfaceBoundary?.Invoke() is {} surface && !surface.AllowsRay(from,to))return true;
         if(ReadC2Hazards is null)return HasCollisionRayWithTypes(from,to);
         if(HasCollisionRayWithTypes(from,to,type=>MemoryMapTypes.BlocksTheRobot(type)&&!C2RoomMap.IsVisualEdge(type)))return true;
-        if(C2UnverifiedEdgeBlocksRay(from,to))return true;
         return ReadC2KeepOutZones?.Invoke().Any(zone=>SegmentTouchesPolygon(from,to,zone.Polygon()))==true;
     }
 
