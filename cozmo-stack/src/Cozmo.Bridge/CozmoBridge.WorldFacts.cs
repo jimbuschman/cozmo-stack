@@ -88,7 +88,7 @@ public sealed partial class CozmoBridge
         try
         {
             var facts=ReadFacts(serial);
-            var views=facts.Reverse().OrderByDescending(f=>f.CreatedAt).Take(limit).Select(f=>ViewFact(owner!,f)).ToArray();
+            var views=facts.AsEnumerable().Reverse().OrderByDescending(f=>f.CreatedAt).Take(limit).Select(f=>ViewFact(owner!,f)).ToArray();
             return new(true,facts.Length,facts.Length-views.Length,views,null);
         }
         catch(Exception e) when(FactStorageFailure(e))
