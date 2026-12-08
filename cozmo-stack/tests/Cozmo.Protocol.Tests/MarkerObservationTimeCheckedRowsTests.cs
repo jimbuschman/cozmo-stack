@@ -129,7 +129,7 @@ public sealed class MarkerObservationTimeCheckedRowsTests
         var corners=known.CornersOnObject().Select(p=>camera.Project(pose.Apply(p))!.Value).ToArray();var observed=new ObservedMarker(known.Code,corners,173,0,0);var world=new BlockWorld();var missing=new List<string>();SteppedBehavior.MissingReported+=missing.Add;
         try
         {
-            var made=(List<ObservableObject>)typeof(BlockWorld).GetMethod("CreateObjectsFromMarkers",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(world,new object[]{new[]{observed},camera})!;
+            var made=(List<ObservableObject>)typeof(BlockWorld).GetMethod("CreateObjectsFromMarkers",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(world,new object?[]{new[]{observed},camera,new VisionPoseData(173,Pose3d.Identity,0,0,false,false),null})!;
             var obj=Assert.Single(made);Assert.Equal(173u,obj.LastObservedTimestamp);
             //Native KnownMarker ctor87E27C clears timestamp48; public unknown-input fixtures above remain nullable.
             Assert.All(obj.Markers,m=>Assert.Equal(0u,m.LastObservedTimestamp));

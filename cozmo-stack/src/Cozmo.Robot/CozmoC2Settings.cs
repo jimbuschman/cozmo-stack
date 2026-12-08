@@ -12,6 +12,8 @@ public sealed record CozmoC2Settings
     public const string CliffHoldStillName = "C2:cliff-hold-still";
     public const string ChargerMemoryName = "C2:charger-memory";
     public const string ChargerDockName = "C2:charger-dock";
+    public const string ChargerFlatName = "C2:charger-flat";
+    public bool ChargerFlat { get; init; }
     public const string ChargerLocalizeName = "C2:charger-localize";
     public const string HeadingScaleName = "C2:heading-scale";
     public bool HeadingScale { get; init; }
@@ -87,7 +89,7 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, EnergyBattery = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, EnergyBattery = true };
     /// <summary>
     /// A copy with the named extensions switched off (operator, 2026-12-04: test one extension against the engine path
     /// without turning every other extension off). Names are the logged ones, with or without the "C2:" prefix.
@@ -136,6 +138,7 @@ public sealed record CozmoC2Settings
             if (CliffTipover) active.Add(CliffTipoverName);
             if (ChargerMemory) active.Add(ChargerMemoryName);
             if (ChargerDock) active.Add(ChargerDockName);
+            if (ChargerFlat) active.Add(ChargerFlatName);
             if (ChargerLocalize) active.Add(ChargerLocalizeName);
             if (HeadingScale) active.Add(HeadingScaleName);
             if (ChargerAwake) active.Add(ChargerAwakeName);

@@ -111,5 +111,6 @@ public sealed class DockSightingsExposurePoseReplayTests(ITestOutputHelper outpu
 
         }
         Assert.Equal(nativePoses.Count,complete); Assert.Equal(62,metered); Assert.Equal(20,dockFrames);
+        C2ChargerFlatTests.ReplayStoredStillPoses(selected.Where(x=>poses.Contains(x.Frame.Timestamp)).ToArray(),states,cal);
     }
 }

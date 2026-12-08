@@ -71,6 +71,17 @@ public sealed partial class BlockWorld
             .FirstOrDefault(o=>o.OriginId==owner.CurrentOriginId && o.PoseState==PoseState.Known);
         if(existing is null || !C2CanLocalizeChargerPair(observed,existing) || !NativeSetLocalizedToRouteUsable(existing))
             return false;
+        if(owner.Engine.Options.C2.ChargerFlat)
+        {
+            // A contact-derived/non-marker anchor may still be tilted or on
+            // a different plane. Let the normal confirmer store the new flat
+            // observation first; never overwrite it with that old anchor.
+            using var anchorRoot=existing.NativePose.GetWithRespectToRoot();
+            using var observedRoot=observed.NativePose.GetWithRespectToRoot();
+            var up=anchorRoot.Quaternion.Rotate(new Vec3(0,0,1));
+            if(Math.Abs(up.X)>1e-6 || Math.Abs(up.Y)>1e-6 || up.Z<=0 ||
+                Math.Abs(anchorRoot.Translation.Z-observedRoot.Translation.Z)>1e-4)return false;
+        }
         HistRobotState? hist=null;uint key=0;
         uint stamp=observed.LastObservedTimestamp;
         using var poseGate=LogCallbackDeferral.EnterGated(owner.PoseTreeGate);
