@@ -45,6 +45,20 @@ public sealed class C2ChargerLocalizationTests
         public void Dispose()=>F.Dispose();
     }
 
+    [Theory]
+    [InlineData(0,0,true)]
+    [InlineData(10,0,false)]
+    [InlineData(0,8,false)]
+    public void FlatChargerLocalizerDoesNotReintroduceTiltOrWrongPlane(double tilt,double z,bool accepted)
+    {
+        using var s=new Scene(new(){ChargerLocalize=true,ChargerFlat=true});
+        using var pose=new Pose3d(Rotation3d.FromAngleAxis((float)(tilt*Math.PI/180),new Vec3(0,1,0)),
+            new Vec3(150,0,z),parent:s.Owner.GetNativeOrigin(s.Owner.CurrentOriginId));
+        s.Anchor.SetPose(pose,100,PoseState.Known);
+        Assert.Equal(accepted,s.Process());
+        Assert.Equal(0,s.Observed.Pose.Translation.Z,4);
+        Assert.Equal(0,s.Observed.Pose.Quaternion.X);Assert.Equal(0,s.Observed.Pose.Quaternion.Y);
+    }
     [Fact]
     public void SameOriginOffsetCorrectsNativeHistoryAndSendsAbsoluteLocalization()
     {

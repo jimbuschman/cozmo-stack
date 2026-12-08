@@ -2018,7 +2018,7 @@ public sealed partial class BlockWorld
             camera.Occluders.Clear();                                              // 0x00624F98
             AddLiftOccluder(camera, pd);                                           // 0x00624FA4
             _didObjectsChange = false;                                             // 0x00624FAC
-            var instances = CreateObjectsFromMarkers(markers, camera);             // 0x00624FC4 (always succeeds, 0x00625616)
+            var instances = CreateObjectsFromMarkers(markers, camera, pd, nativeComputedPose);             // 0x00624FC4 (always succeeds, 0x00625616)
             uint status = AddAndUpdateObjects(instances, camera, ts, pd, observations,nativeObjectReport,nativeComputedPose,nativeCameraMovingAt,markers);   // 0x0062505A
             if (status != 0)
             {
@@ -2134,7 +2134,7 @@ public sealed partial class BlockWorld
         float key=x*x;key=key+y*y;key=key+z*z; //62551A..53E: ORIGINAL local cluster, before root conversion.
         return(cluster.GetWithRespectToRoot(),key);
     }
-    private List<ObservableObject> CreateObjectsFromMarkers(IReadOnlyList<ObservedMarker> markers, CameraModel camera)
+    private List<ObservableObject> CreateObjectsFromMarkers(IReadOnlyList<ObservedMarker> markers, CameraModel camera, VisionPoseData pd, Func<uint,Pose3d?>? nativeComputedPose)
     {
         var made = new List<(double Key, ObservableObject Instance)>();
         // one candidate pose per marker, grouped by object type
@@ -2221,14 +2221,22 @@ public sealed partial class BlockWorld
                 using var uprightCube=customDefinition is {Kind:"cube",Pickable:false}
                     ? new Pose3d(CustomObjectDefinition.UprightCubeRotation(rootPose.Quaternion,priorCube?.Pose.Quaternion),
                         rootPose.Translation,parent:GetNativeOrigin(CurrentOriginId)):null;
-                var placed = uprightCube ?? (instance.IsActive ? ClampPoseToFlat(rootPose, CreationFlatClampAngleRad) : rootPose);   // 0x00625578
+                // C2: the operator fixes charger on the floor. Constrain the
+                // root observation before either InitPose or the confirmer can consume it.
+                var flatOwner = instance.Type==ObjectType.Charger_Basic ? NativeSnapshotOwner?.Invoke() : null;
+                bool constrain = flatOwner?.Engine.Options.C2.ChargerFlat==true;
+                using var chargerFlat = constrain
+                    ? C2FlattenObservedCharger(flatOwner!,rootPose,seenMarkers[0].Timestamp,pd,nativeComputedPose) : null;
+                if(constrain && (chargerFlat is null || flatOwner!.Lifetime.Destroying || !ReferenceEquals(NativeSnapshotOwner?.Invoke(),flatOwner)))
+                    continue; // no historical ground plane or planar normal: do not store a guessed pose.
+                var placed = chargerFlat ?? uprightCube ?? (instance.IsActive ? ClampPoseToFlat(rootPose, CreationFlatClampAngleRad) : rootPose);   // 0x00625578
                 // The solver/clamp adapter returns root-relative coordinates; bind the existing native origin owner.
                 // Native CreateObjectsFromMarkers passes an origin-parented pose to InitPose (0x00625578..0x00625580).
                 if(!placed.HasParent)placed.SetParent(GetNativeOrigin(CurrentOriginId));
                 instance.SetPose(placed, -1.0, PoseState.Dirty);                                            // InitPose 0x00625580
                 foreach (var seen in seenMarkers)
                     instance.SetMarkerAsObserved(seen, seenMarkers[0].Timestamp, BitConverter.UInt32BitsToSingle(0x3DCCCCCD), camera,
-                        PublicSafeSourceSink, MarkerCodeNameInput);                       // setup0x0062559C, call0x006255A0
+                        PublicSafeSourceSink, MarkerCodeNameInput, chargerFlat is null?null:rootPose); // setup0x0062559C, call0x006255A0
                 instance.LastObservedTimestamp = seenMarkers[0].Timestamp;                                   // 0x006255AC, after marker stores
                 instance.LastObservedMarkers = seenMarkers.Select(s => s.Code).ToList();
                 var xs = seenMarkers.SelectMany(s => s.Corners).Select(p => p.X).ToList();

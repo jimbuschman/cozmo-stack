@@ -7,7 +7,7 @@ public sealed partial class ObservableObject
 {
     internal readonly Dictionary<short,List<KnownMarker>> MarkerCodeIndex = new();
     internal void SetMarkerAsObserved(ObservedMarker observed, uint timestamp, float tolerance, CameraModel camera,
-        SourceLogSink? source = null, Func<short,string?>? getCodeName = null)
+        SourceLogSink? source = null, Func<short,string?>? getCodeName = null, Pose3d? fittedObjectPose = null)
     {
         using var relative = new Pose3d("");
         if (observed.Corners.Length < 4)
@@ -34,7 +34,11 @@ public sealed partial class ObservableObject
         {
             // m+0x28 is its Camera; Camera+0xC is the pose at m+0x34 (M14-001).
             // The legacy flat adapter cannot supply native shared-parent identity. Do not turn that into a false frame gate.
-            if (!Pose3d.GetWithRespectTo(marker.PoseOnObject, camera.Pose, relative))
+            // C2 charger-flat: identify the observed marker using the actual
+            // fitted pose, not the deliberately constrained floor pose. Keep
+            // native centroid/area checks and native marker timestamp write.
+            using var fittedMarker = fittedObjectPose is null ? null : new Pose3d(marker.PoseOnObject.Transform,parent:fittedObjectPose);
+            if (!Pose3d.GetWithRespectTo(fittedMarker??marker.PoseOnObject, camera.Pose, relative))
             {
                 if (marker.PoseOnObject.HasLegacyFrameInput || camera.Pose.HasLegacyFrameInput) unknownPose = true;
                 continue;
