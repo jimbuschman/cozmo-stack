@@ -26,6 +26,21 @@ public class C2SettingsWithoutTests
     }
 
     [Fact]
+    public void McpStartupIsTheStockResetAndEachExtensionComesBackAlone()
+    {
+        var start = CozmoC2Settings.McpStartup;
+        foreach (var name in CozmoC2Settings.StockResetOff)
+            Assert.DoesNotContain(name, start.ActiveExtensions);
+        Assert.Contains(CozmoC2Settings.TiltStopName, start.ActiveExtensions);
+        Assert.Contains(CozmoC2Settings.CliffHoldStillName, start.ActiveExtensions);
+        Assert.Equal(CozmoC2Settings.McpDefaults.ActiveExtensions.Except(CozmoC2Settings.StockResetOff), start.ActiveExtensions);
+        var withDock = start.With(["charger-dock"]);
+        Assert.True(withDock.ChargerDock);
+        Assert.Equal(start.ActiveExtensions.Count + 1, withDock.ActiveExtensions.Count);
+        Assert.Throws<ArgumentException>(() => start.With(["charger-dok"]));
+    }
+
+    [Fact]
     public void UnknownNameIsRefused()
     {
         var ex = Assert.Throws<ArgumentException>(() => CozmoC2Settings.McpDefaults.Without(["charger-dok"]));

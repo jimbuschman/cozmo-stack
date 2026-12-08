@@ -20,7 +20,7 @@ public static class Program
         Console.SetOut(Console.Error);
         try
         {
-            var flags = new HashSet<string>(["--resources", "--banks", "--robot-ip", "--out", "--needs", "--animation-budget-bytes", "--event-stream-port", "--significant-events", "--http-port", "--tool-profile", "--c2-off"], StringComparer.Ordinal);
+            var flags = new HashSet<string>(["--resources", "--banks", "--robot-ip", "--out", "--needs", "--animation-budget-bytes", "--event-stream-port", "--significant-events", "--http-port", "--tool-profile", "--c2-off", "--c2-on"], StringComparer.Ordinal);
             var values = new Dictionary<string, string>(StringComparer.Ordinal);
             bool validate = false;
             bool channel = false;
@@ -29,7 +29,7 @@ public static class Program
             {
                 if (args[i] is "--help" or "-h")
                 {
-                    Console.Error.WriteLine("cozmo-mcp --resources <cozmo_resources> [--banks <SoundBanks>] [--robot-ip <172.31.1.1>] [--out <session-directory>] [--needs full|real] [--animation-budget-bytes <1..30000>] [--event-stream-port <port>] [--significant-events <type,type,...>] [--http-port <loopback-port> | --channel] [--tool-profile skills|full] [--baseline | --c2-off <extension,...>] [--validate]");
+                    Console.Error.WriteLine("cozmo-mcp --resources <cozmo_resources> [--banks <SoundBanks>] [--robot-ip <172.31.1.1>] [--out <session-directory>] [--needs full|real] [--animation-budget-bytes <1..30000>] [--event-stream-port <port>] [--significant-events <type,type,...>] [--http-port <loopback-port> | --channel] [--tool-profile skills|full] [--baseline | --c2-off <extension,...> --c2-on <extension,...|all>] [--validate]");
                     return 0;
                 }
                 if (args[i] == "--channel") { channel = true; continue; }
@@ -69,7 +69,15 @@ public static class Program
             }
             if (significantTypes?.Any(string.IsNullOrWhiteSpace) == true)
                 throw new ArgumentException("--significant-events requires nonempty comma-separated event types.");
-            var c2 = baseline ? CozmoC2Settings.Baseline : CozmoC2Settings.McpDefaults;
+            // Operator reset 2026-12-07: start from McpStartup (motion/map/position/docking extensions off).
+            var c2 = baseline ? CozmoC2Settings.Baseline : CozmoC2Settings.McpStartup;
+            if (values.TryGetValue("--c2-on", out var c2On))
+            {
+                if (baseline) throw new ArgumentException("--c2-on cannot be combined with --baseline.");
+                var onNames = c2On.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                if (onNames.Length == 0) throw new ArgumentException("--c2-on requires comma-separated extension names, or all.");
+                c2 = onNames is ["all"] ? CozmoC2Settings.McpDefaults : c2.With(onNames);
+            }
             if (values.TryGetValue("--c2-off", out var c2Off))
             {
                 if (baseline) throw new ArgumentException("--c2-off cannot be combined with --baseline (baseline already has every extension off).");
