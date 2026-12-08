@@ -19,8 +19,9 @@ public sealed class ChargerMountCliffReplayTests
     private static string? SessionFive => Environment.GetEnvironmentVariable("COZMO_SESSION5_CHARGER_BUNDLE");
     private static string? SessionSix => Environment.GetEnvironmentVariable("COZMO_SESSION6_CHARGER_BUNDLE");
 
-    [Fact]
-    public async Task InitialRejectedConnectionRetriesWithoutRobotDisconnectedBroadcast()
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public async Task InitialRejectedConnectionRetriesWithoutRobotDisconnectedBroadcast(bool recoverAfterConnect)
     {
         using var rig=new M4ControlTests.Rig();
         using var bridge=new CozmoBridge(rig.Robot);
@@ -39,7 +40,8 @@ public sealed class ChargerMountCliffReplayTests
                 rig.Robot.ConnectToRobot(M4ControlTests.Rig.RobotIp);
                 attempt.TrySetResult();
                 return new Cozmo.Conformance.HarnessStartup.Gate(Cozmo.Conformance.HarnessStartup.Outcome.Ready,0,null,1);
-            },retryInterval:TimeSpan.FromMilliseconds(40));
+            },retryInterval:TimeSpan.FromMilliseconds(40), recoverAfterConnect:recoverAfterConnect);
+        Assert.Equal(recoverAfterConnect,bridge.RequestSleepReconnect is not null);
         rig.Engine.ConnectToRobot(M4ControlTests.Rig.RobotIp);rig.Tick();
         rig.Port.Raise(ReceiverMarker.OnDisconnected,M4ControlTests.Rig.RobotEp);rig.Tick();
         await attempt.Task.WaitAsync(TimeSpan.FromSeconds(3));
@@ -56,6 +58,70 @@ public sealed class ChargerMountCliffReplayTests
         rig.Data(new ManufacturingID{SerialNumber=2,BodyHwVersion=7,BodyColor=2});rig.Tick();
         await restored.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(1,Volatile.Read(ref attempts));
+        if(!recoverAfterConnect)
+        {
+            // Baseline's shared startup policy must stop once the initial handshake succeeds.
+            rig.Port.TimedOut=true;
+            rig.Port.Raise(ReceiverMarker.OnDisconnected,M4ControlTests.Rig.RobotEp);rig.Tick();
+            await Task.Delay(150);
+            Assert.Equal(1,Volatile.Read(ref attempts));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public async Task InitialRejectedConnectionStopsAfterBoundedRetryBudget(bool recoverAfterConnect)
+    {
+        using var rig=new M4ControlTests.Rig();
+        using var bridge=new CozmoBridge(rig.Robot);
+        using var cancellation=new CancellationTokenSource();
+        var exhausted=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int attempts=0;
+        await using var recovery=new Cozmo.Mcp.C2LinkRecovery(rig.Robot,bridge,M4ControlTests.Rig.RobotIp,
+            _=>{},(kind,data)=>
+            {
+                if(kind=="reconnect-attempt")Interlocked.Increment(ref attempts);
+                if(kind=="link-still-lost"&&data.GetProperty("reason").GetString()!.Contains("budget exhausted"))exhausted.TrySetResult();
+            },cancellation.Token,_=>new Cozmo.Conformance.HarnessStartup.Gate(Cozmo.Conformance.HarnessStartup.Outcome.TimedOut,0,null,1),
+            retryInterval:TimeSpan.FromMilliseconds(30),recoverAfterConnect:recoverAfterConnect,initialRetryWindow:TimeSpan.FromMilliseconds(200));
+        rig.Engine.ConnectToRobot(M4ControlTests.Rig.RobotIp);rig.Tick();
+        rig.Port.Raise(ReceiverMarker.OnDisconnected,M4ControlTests.Rig.RobotEp);rig.Tick();
+        await exhausted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        int count=Volatile.Read(ref attempts);Assert.True(count>0);
+        // A delayed/repeated rejected answer must not open a fresh retry window.
+        rig.Engine.ConnectToRobot(M4ControlTests.Rig.RobotIp);rig.Tick();
+        rig.Port.Raise(ReceiverMarker.OnDisconnected,M4ControlTests.Rig.RobotEp);rig.Tick();
+        await Task.Delay(150);
+        Assert.Equal(count,Volatile.Read(ref attempts));
+    }
+
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public async Task InitialRetryBudgetEndsWhileNativeAnswerIsOutstanding(bool recoverAfterConnect)
+    {
+        using var rig=new M4ControlTests.Rig();using var bridge=new CozmoBridge(rig.Robot);
+        using var stop=new CancellationTokenSource();
+        var attempted=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exhausted=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int attempts=0;
+        await using var recovery=new Cozmo.Mcp.C2LinkRecovery(rig.Robot,bridge,M4ControlTests.Rig.RobotIp,
+            _=>{},(kind,data)=>
+            {
+                if(kind=="reconnect-attempt")Interlocked.Increment(ref attempts);
+                if(kind=="link-still-lost"&&data.GetProperty("reason").GetString()!.Contains("final native answer pending"))exhausted.TrySetResult();
+            },stop.Token,_=>
+            {
+                rig.Robot.ConnectToRobot(M4ControlTests.Rig.RobotIp);attempted.TrySetResult();
+                return new Cozmo.Conformance.HarnessStartup.Gate(Cozmo.Conformance.HarnessStartup.Outcome.Ready,0,null,1);
+            },retryInterval:TimeSpan.FromMilliseconds(30),recoverAfterConnect:recoverAfterConnect,initialRetryWindow:TimeSpan.FromMilliseconds(200));
+        rig.Engine.ConnectToRobot(M4ControlTests.Rig.RobotIp);rig.Tick();
+        rig.Port.Raise(ReceiverMarker.OnDisconnected,M4ControlTests.Rig.RobotEp);rig.Tick();
+        await attempted.Task.WaitAsync(TimeSpan.FromSeconds(3));rig.Tick();
+        await exhausted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(1,Volatile.Read(ref attempts));
+        // Let the native final attempt fail after the host budget. It must not reopen the loop.
+        rig.Port.Raise(ReceiverMarker.OnDisconnected,M4ControlTests.Rig.RobotEp);rig.Tick();
+        await Task.Delay(150);Assert.Equal(1,Volatile.Read(ref attempts));
     }
 
     [Theory]

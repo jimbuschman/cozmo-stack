@@ -385,6 +385,76 @@ public sealed class McpServerTests
         finally { Directory.Delete(path,true); }
     }
 
+    private sealed class RetainedClientInput : Stream
+    {
+        internal readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override bool CanRead=>true; public override bool CanSeek=>false; public override bool CanWrite=>false;
+        public override long Length=>throw new NotSupportedException();
+        public override long Position{get=>throw new NotSupportedException();set=>throw new NotSupportedException();}
+        public override void Flush()=>throw new NotSupportedException();
+        public override int Read(byte[] buffer,int offset,int count)=>throw new NotSupportedException();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer,CancellationToken cancellationToken=default)
+        {
+            Started.TrySetResult();
+            await Task.Delay(Timeout.Infinite,cancellationToken);
+            return 0;
+        }
+        public override long Seek(long offset,SeekOrigin origin)=>throw new NotSupportedException();
+        public override void SetLength(long value)=>throw new NotSupportedException();
+        public override void Write(byte[] buffer,int offset,int count)=>throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task SameClientReplacementReapsOwnWorkerEvenIfOldInputNeverCloses()
+    {
+        if(!OperatingSystem.IsWindows())return;
+        Assert.NotNull(McpClientReplacementLease.CurrentWindowsParentIdentity());
+        string root=Path.Combine(Path.GetTempPath(),"cozmo-mcp-replacement-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string scope=Guid.NewGuid().ToString("N"), journal=Path.Combine(root,"old");
+        using var oldStop=new CancellationTokenSource();
+        using var input=new RetainedClientInput();using var output=new MemoryStream();using var errors=new MemoryStream();
+        Task<int>? oldRun=null;
+        try
+        {
+            var oldLease=await McpClientReplacementLease.AcquireWindowsAsync(root,scope,oldStop.Cancel,oldStop.Token);
+            var child=new System.Diagnostics.ProcessStartInfo("powershell.exe");
+            child.ArgumentList.Add("-NoProfile");child.ArgumentList.Add("-NonInteractive");child.ArgumentList.Add("-Command");
+            child.ArgumentList.Add("Start-Sleep -Seconds 60");
+            oldRun=Task.Run(async ()=>
+            {
+                using(oldLease) return await SessionProcessSupervisor.RunAsync(journal,[],child,input,output,errors,oldStop.Token,
+                    shutdownGrace:TimeSpan.FromMilliseconds(250),cancellationReason:()=>"same-client MCP replacement");
+            });
+            await input.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using(var unrelated=await McpClientReplacementLease.AcquireWindowsAsync(root,scope+"-other-client",()=>{},CancellationToken.None))
+                Assert.False(oldStop.IsCancellationRequested);
+            var newStop=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var newLease=await McpClientReplacementLease.AcquireWindowsAsync(root,scope,()=>newStop.TrySetResult(),CancellationToken.None,TimeSpan.FromSeconds(8));
+            // New lease not granted until the old worker's journal is finalized and its process reaped.
+            Assert.NotEqual(0,await oldRun.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.True(oldStop.IsCancellationRequested);
+            using var metadata=JsonDocument.Parse(File.ReadAllText(Path.Combine(journal,"result.json")));
+            Assert.Equal("same-client MCP replacement",metadata.RootElement.GetProperty("supervisorCloseReason").GetString());
+            Assert.Contains("closing: same-client MCP replacement",File.ReadAllText(Path.Combine(journal,SessionProcessSupervisor.SupervisorJournalName)));
+            Assert.Contains("worker failed to exit",metadata.RootElement.GetProperty("supervisorError").GetString());
+            int pid=metadata.RootElement.GetProperty("workerPid").GetInt32();
+            try{using var worker=System.Diagnostics.Process.GetProcessById(pid);Assert.True(worker.HasExited);}
+            catch(ArgumentException){}
+            Assert.False(newStop.Task.IsCompleted); // old event was reset at ownership change
+            var third=McpClientReplacementLease.AcquireWindowsAsync(root,scope,()=>{},CancellationToken.None,TimeSpan.FromSeconds(8));
+            await newStop.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.False(third.IsCompleted); // successor is gated on its own predecessor's exclusive lease
+            newLease.Dispose();
+            using var thirdLease=await third.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            oldStop.Cancel();if(oldRun is not null)await oldRun.WaitAsync(TimeSpan.FromSeconds(8));
+            Directory.Delete(root,true);
+        }
+    }
+
     [Fact]
     public async Task ClientEofCancelsOuterSessionBeforeRetiringChannel()
     {

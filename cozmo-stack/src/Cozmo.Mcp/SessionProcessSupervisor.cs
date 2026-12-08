@@ -13,6 +13,7 @@ internal static class SessionProcessSupervisor
     internal const string WorkerMarker = "COZMO_MCP_SESSION_WORKER";
     internal const string StderrName = "process.stderr.log";
     internal const string FaultsName = "process-faults.log";
+    internal const string SupervisorJournalName = "process-supervisor.log";
 
     internal static ProcessStartInfo WorkerStart(string directory, string[] arguments)
     {
@@ -31,7 +32,7 @@ internal static class SessionProcessSupervisor
     }
 
     internal static async Task<int> RunAsync(string directory, string[] arguments, ProcessStartInfo start,
-        Stream input, Stream protocol, Stream diagnostics, CancellationToken cancellation = default, TimeSpan? shutdownGrace = null)
+        Stream input, Stream protocol, Stream diagnostics, CancellationToken cancellation = default, TimeSpan? shutdownGrace = null, Func<string?>? cancellationReason = null)
     {
         directory = Path.GetFullPath(directory);
         Directory.CreateDirectory(directory);
@@ -41,33 +42,46 @@ internal static class SessionProcessSupervisor
             throw new IOException("The output session directory already contains result.json.");
         using var stderr = new FileStream(stderrPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 4096, true);
         var startedUtc = DateTimeOffset.UtcNow;
+        string supervisorJournal = Path.Combine(directory, SupervisorJournalName);
+        void Note(string text)
+        {
+            try { File.AppendAllText(supervisorJournal, $"{DateTimeOffset.UtcNow:O} {text}{Environment.NewLine}"); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
         start.UseShellExecute = false;
         start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
         start.CreateNoWindow = true;
         using var child = new Process { StartInfo = start };
         int exitCode = 1;
-        string? supervisorError = null;
+        string? supervisorError = null, closeReason = null;
         bool started = false;
         try
         {
             if (!child.Start()) throw new InvalidOperationException("Could not start the MCP session worker");
             started = true;
+            Note($"supervisor pid={Environment.ProcessId}, worker pid={child.Id} started");
             using var stopInput = new CancellationTokenSource();
             var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            void CloseInput()
+            void CloseInput(string reason)
             {
+                if (Interlocked.CompareExchange(ref closeReason, reason, null) is not null) return;
                 closing.TrySetResult();
+                Note("closing: " + reason);
                 try { child.StandardInput.Close(); }
                 catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException) { }
             }
-            using var cancel = cancellation.Register(CloseInput);
+            using var cancel = cancellation.Register(() => CloseInput(cancellationReason?.Invoke() ?? "supervisor cancellation"));
             var feeding = arguments.Contains("--http-port", StringComparer.Ordinal) ? Task.CompletedTask : Task.Run(async () =>
             {
-                try { await input.CopyToAsync(child.StandardInput.BaseStream, stopInput.Token).ConfigureAwait(false); }
-                catch (Exception error) when (error is IOException or ObjectDisposedException or OperationCanceledException or InvalidOperationException) { }
-                finally { CloseInput(); }
+                try
+                {
+                    await input.CopyToAsync(child.StandardInput.BaseStream, stopInput.Token).ConfigureAwait(false);
+                    CloseInput("client stdin EOF");
+                }
+                catch (Exception error) when (error is IOException or ObjectDisposedException or OperationCanceledException or InvalidOperationException)
+                { CloseInput("client stdin copy ended: " + error.GetType().Name); }
             });
-            var output = ForwardAsync(child.StandardOutput.BaseStream, protocol, null, CloseInput);
+            var output = ForwardAsync(child.StandardOutput.BaseStream, protocol, null, () => CloseInput("client protocol output unavailable"));
             var errors = ForwardAsync(child.StandardError.BaseStream, diagnostics, stderr, null);
             var exited = child.WaitForExitAsync();
             if (await Task.WhenAny(exited, closing.Task).ConfigureAwait(false) == closing.Task)
@@ -75,14 +89,16 @@ internal static class SessionProcessSupervisor
                 try { await exited.WaitAsync(shutdownGrace ?? TimeSpan.FromSeconds(15)).ConfigureAwait(false); }
                 catch (TimeoutException)
                 {
-                    supervisorError = "MCP client pipe closed; worker failed to exit within shutdown grace.";
+                    supervisorError = "MCP supervisor closing (" + closeReason + "); worker failed to exit within shutdown grace.";
+                    Note(supervisorError);
                     if (!child.HasExited) child.Kill(entireProcessTree: true);
                 }
             }
             await exited.ConfigureAwait(false);
             exitCode = child.ExitCode;
+            Note($"worker exited code={exitCode}");
+            CloseInput("worker exited");
             stopInput.Cancel(); // a client may retain stdin after a hard worker exit; never wait on that pipe.
-            CloseInput();
             if (feeding.IsCompleted) await feeding.ConfigureAwait(false);
             try { await Task.WhenAll(output, errors).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
             catch (TimeoutException) { supervisorError = (supervisorError is null ? "" : supervisorError + "; ") + "Worker stream drain timed out."; }
@@ -111,7 +127,7 @@ internal static class SessionProcessSupervisor
         }
         finally { await stderr.FlushAsync().ConfigureAwait(false); }
         stderr.Dispose();
-        FinalizeResult(directory, arguments, startedUtc, started ? child.Id : null, exitCode, supervisorError);
+        FinalizeResult(directory, arguments, startedUtc, started ? child.Id : null, exitCode, supervisorError, closeReason);
         return exitCode;
     }
 
@@ -155,7 +171,7 @@ internal static class SessionProcessSupervisor
     }
 
     private static void FinalizeResult(string directory, string[] arguments, DateTimeOffset startedUtc,
-        int? workerPid, int exitCode, string? supervisorError)
+        int? workerPid, int exitCode, string? supervisorError, string? closeReason)
     {
         string path = Path.Combine(directory, "result.json");
         JsonObject result = new() { ["testId"] = "LLM-SESSION", ["arguments"] = JsonSerializer.SerializeToNode(arguments), ["startedUtc"] = startedUtc };
@@ -184,7 +200,9 @@ internal static class SessionProcessSupervisor
             result["stderrTailTruncated"] = log.Length > length;
         }
         if (File.Exists(Path.Combine(directory, FaultsName))) result["faultsFile"] = FaultsName;
+        if (File.Exists(Path.Combine(directory, SupervisorJournalName))) result["supervisorJournal"] = SupervisorJournalName;
         if (supervisorError is not null) result["supervisorError"] = supervisorError;
+        if (closeReason is not null) result["supervisorCloseReason"] = closeReason;
         if (exitCode != 0 || status != "closed" || !File.Exists(Path.Combine(directory, "messages.jsonl")))
         {
             try
