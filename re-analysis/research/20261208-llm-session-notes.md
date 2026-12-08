@@ -87,6 +87,22 @@ Room light on, as the operator's test list asked.
 
 - MCP-EXIT-ON-CLOSE-2 robot check: **pass**.
 
+## 5. Docking after the operator moved the light
+
+- **A lamp shining straight down on the charger made things worse.** At about 20 cm, square-on and still, there were 0 sightings in 10 s. Glare on the glossy marker washed out the inner glyph. Without the lamp, from the same distance earlier, it was 21 of 21 frames.
+- **Light from elsewhere, without glare:** 260 sightings in 31 s, then 300 in 25 s (8-12 per second, no gaps).
+- **The still charger pose moved with the light alone:**
+
+  | Light | z | Tilt |
+  |---|---|---|
+  | First | -1.6 mm | about 7 deg |
+  | Changed | 9.4 mm | about 13 deg |
+
+- **The MountCharger try failed on that tilt** (bundle 20261208-054007). The result was FAILED_TRAVERSING_PATH.
+  - The robot arrived within (2.5, 5.1) mm of the pre-dock goal in x and y.
+  - But the goal had z 76.5 mm, against a z tolerance of 67.7.
+  - A tilted charger pose puts its pre-dock pose in the air. This is the strongest docking lead so far; it was added to DOCK-SIGHTINGS-2.
+
 ## Other
 
 - **Battery:** 4.71 V on the charger, then 4.05 V off it, falling to 3.94 V over 12 minutes of driving. Normal.
