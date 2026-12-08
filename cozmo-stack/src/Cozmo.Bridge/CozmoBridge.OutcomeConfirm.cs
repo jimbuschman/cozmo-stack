@@ -99,16 +99,20 @@ public sealed partial class CozmoBridge
                     {
                         // Same-frame marker reports: native RobotProcessedImage 0x006549A2..0x00654A1C.
                         // The native carried-object filter 0x00620D20..0x00620DE6 means a located pose is not proof of hold.
-                        // Existing custom inspection already captured a fresh marker
-                        // after native pickup and lift settling; retain its exact frame.
+                        // Custom inspection retains the exact marker frame or the fresh F0
+                        // corroborating that pickup's native DA load result.
                         if(response["report"] is JsonObject pickupReport && pickupReport["inspection"] is JsonObject inspection &&
                             inspection["loadConfirmed"]?.GetValue<bool>()==true &&
                             inspection["confirmedTimestamp"]?.GetValue<uint>() is uint customStamp &&
-                            inspection["confirmedFrame"]?.GetValue<uint>() is uint customFrame &&
+                            inspection["confirmationHow"]?.GetValue<string>() is string customHow &&
+                            (customHow=="lift-camera marker seen while carried" || customHow==FirmwareLiftConfirmation &&
+                                customPickupLoad is {} cached && cached.Owner.TryGetTarget(out var cachedOwner) && ReferenceEquals(cachedOwner,target.Owner) &&
+                                target.Owner.CarryingOwner?.CarryIdentity is {} identity && obj.CustomDefinition is {Unique:true} definition &&
+                                CustomLoadConfirmed(cached.Evidence,id,target.Origin,identity,state,customStamp,definition.CarryLiftMm)) &&
                             unchecked((int)(customStamp-target.Started))>0 &&
                             unchecked((int)(state.Timestamp-customStamp)) is >=0 and <=OutcomeConfirmationWindowMs)
                         {
-                            evidence=new("lift-camera marker seen while carried",customStamp,customFrame,unchecked((int)(state.Timestamp-customStamp)));
+                            evidence=new(customHow,customStamp,inspection["confirmedFrame"]?.GetValue<uint>(),unchecked((int)(state.Timestamp-customStamp)));
                             break;
                         }
                         ProcessedCameraCapture[] commits;
@@ -155,6 +159,6 @@ public sealed partial class CozmoBridge
     private static void SetConfirmation(string command,JsonObject response,Confirmation evidence)
     {
         response["confirmed"]=JsonSerializer.SerializeToNode(evidence,Json);
-        if (command=="pickup") response["held"]=evidence.How=="lift-camera marker seen while carried"?"confirmed":"unconfirmed";
+        if (command=="pickup") response["held"]=evidence.How is "lift-camera marker seen while carried" or FirmwareLiftConfirmation?"confirmed":"unconfirmed";
     }
 }

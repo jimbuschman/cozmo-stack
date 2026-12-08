@@ -9,6 +9,20 @@ namespace Cozmo.Bridge;
 public sealed partial class CozmoBridge
 {
     private int carryLookInFlight;
+    internal const string FirmwareLiftConfirmation = "firmware lift-load reported while carried";
+    private (WeakReference<EngineRobot> Owner, PickupLoadEvidence Evidence)? customPickupLoad;
+
+    // The DA byte reports load, not object identity. Correlate only with the
+    // exact successful pickup's carry generation and a fresh settled F0
+    // (RobotState M2-012; lift angle 0x0051295E..6A / height 0x00516F64).
+    internal static bool CustomLoadConfirmed(PickupLoadEvidence? evidence,uint objectId,uint origin,
+        (uint? Id,ulong Generation) identity,RobotState state,uint frameTimestamp,float carryHeight)
+        => evidence is {HasLoad:true} load && load.ObjectId==objectId && load.Origin==origin &&
+           identity.Id==objectId && identity.Generation==load.CarryGeneration && state.PoseOriginId==origin &&
+           unchecked((int)(frameTimestamp-load.CompletionTimestamp))>0 &&
+           unchecked((int)(state.Timestamp-frameTimestamp)) is >=0 and <=OutcomeConfirmationWindowMs &&
+           state.Has(RobotStatusFlag.IsCarryingBlock) && state.Has(RobotStatusFlag.LiftInPos) &&
+           !state.Has(RobotStatusFlag.IsPickingOrPlacing|RobotStatusFlag.IsPickedUp|RobotStatusFlag.IsFalling) && Math.Abs(state.LiftHeightMm-carryHeight)<=1;
 
     private async Task<CommandResult> PickupWithCarryView(uint objectId,bool driveToObject,CancellationToken token)
     {
@@ -28,7 +42,15 @@ public sealed partial class CozmoBridge
         }
         try
         {
-        var pickup=await FromAction(pending).ConfigureAwait(false);
+        var native=await pending.ConfigureAwait(false);
+        var pickup=await FromAction(Task.FromResult(native)).ConfigureAwait(false);
+        using(engine.EnterSynchronousOwner())
+        {
+            if(customDefinition is not null && owner is not null && ReferenceEquals(engine.Robot,owner) &&
+                !owner.Lifetime.Destroying && native.LoadEvidence is {} load && owner.CarryingOwner?.CarryIdentity is {} identity &&
+                identity.Id==load.ObjectId && identity.Generation==load.CarryGeneration)
+                customPickupLoad=(new WeakReference<EngineRobot>(owner),load);
+        }
         bool custom=customDefinition is not null;
         if((!engine.Options.C2.CarryGuard&&!custom) || pickup.EngineResult!=0 || pickup.OwnerRetired==true ||
             owner is null || !ReferenceEquals(engine.Robot,owner))return pickup;
@@ -45,7 +67,7 @@ public sealed partial class CozmoBridge
         bool confirmed=held&&inspection.Metadata.TryGetProperty("loadConfirmed",out var seen)&&seen.ValueKind==JsonValueKind.True;
         return pickup with {Report=new {carriedObjectId=held?(uint?)objectId:null,carryHeightMm=customDefinition!.CarryLiftMm,
             holdConfirmed=confirmed,held=held?(confirmed?"confirmed":"unconfirmed"):"not-held",
-            verification=confirmed?"fresh grip marker in lift image":held?"engine carrying only; visual hold unconfirmed":"engine carrying cleared",
+            verification=confirmed?inspection.Metadata.GetProperty("confirmationHow").GetString():held?"engine carrying only; hold unconfirmed":"engine carrying cleared",
             inspection=inspection.Metadata}};
         }
         finally
@@ -102,18 +124,18 @@ public sealed partial class CozmoBridge
         var stages=new List<object>();
         uint? objectId=null;bool declared=false,lowered=false,restored=false;
         bool customInspection=false,customConfirmed=false;float? customHeight=null;
-        C2CarryViewReport? clamp=null; uint? confirmedFrame=null,confirmedTimestamp=null;
+        C2CarryViewReport? clamp=null; uint? confirmedFrame=null,confirmedTimestamp=null; string? confirmationHow=null;
         PersonSkillReply Finish(string? reason)
         {
             bool? loadConfirmed=customInspection?customConfirmed&&reason is null:declared && objectId is null?null:restored;
             string summary=reason is null?"Look while carrying completed.":"Look while carrying stopped: "+reason+".";
-            if(customInspection)summary+=loadConfirmed==true?" Fresh grip marker was seen in the lift image.":" The load is not visually confirmed; inspect the returned image.";
+            if(customInspection)summary+=loadConfirmed==true?" "+confirmationHow+".":" The load is not confirmed; inspect the returned image.";
             if(declared && objectId is null)summary+=" The stack cannot confirm that the unmarked load is still held.";
             var report=JsonSerializer.SerializeToNode(new {status=reason is null?"completed":"interrupted",
                 success=reason is null,reason,summary,objectId,unmarked=declared&&objectId is null,lowered,restored,
-                loadConfirmed,carryHeightMm=customHeight??C2CarryView.CarryHeightMm,headClamp=clamp,stages,
+                loadConfirmed,confirmationHow,carryHeightMm=customHeight??C2CarryView.CarryHeightMm,headClamp=clamp,stages,
                 images=images.Select(i=>i.Metadata)},Json)!.AsObject();
-            if(engine.Options.C2.OutcomeConfirm&&confirmedFrame.HasValue) {
+            if(engine.Options.C2.OutcomeConfirm&&confirmedTimestamp.HasValue) {
                 report["confirmedFrame"]=confirmedFrame; report["confirmedTimestamp"]=confirmedTimestamp;
             }
             return new(JsonSerializer.SerializeToElement(report,Json),images.ToArray(),reason is not null);
@@ -183,7 +205,20 @@ public sealed partial class CozmoBridge
                         bool frameConfirmed=inspectionDefinition.Unique&&visible==true&&region is {} lift&&commit is not null&&
                             ReferenceEquals(commit.Frame,selected.Frame)&&commit.Markers?.Any(m=>inspectionDefinition.Markers.Contains(m.Code)&&
                             m.Timestamp==selected.Frame.Timestamp&&MarkerInLift(m,lift))==true;
-                        if(frameConfirmed){customConfirmed=true;confirmedFrame=selected.Frame.ImageId;confirmedTimestamp=selected.Frame.Timestamp;}
+                        if(frameConfirmed)
+                        {
+                            customConfirmed=true; confirmedFrame=selected.Frame.ImageId; confirmedTimestamp=selected.Frame.Timestamp;
+                            confirmationHow="lift-camera marker seen while carried";
+                        }
+                        else if(confirmationHow!="lift-camera marker seen while carried" && customPickupLoad is {} cached &&
+                            cached.Owner.TryGetTarget(out var cachedOwner) && ReferenceEquals(cachedOwner,owner) && owner.CarryingOwner?.CarryIdentity is {} identity && owner.StoredState is {} live &&
+                            inspectionDefinition.Unique && CustomLoadConfirmed(cached.Evidence,inspectId,origin,identity,live,selected.Frame.Timestamp,customHeight.Value))
+                        {
+                            customConfirmed=true; confirmedFrame=null; confirmedTimestamp=live.Timestamp;
+                            confirmationHow=FirmwareLiftConfirmation;
+                        }
+                        else if(confirmationHow==FirmwareLiftConfirmation)
+                        { customConfirmed=false; confirmedFrame=null; confirmedTimestamp=null; confirmationHow=null; }
                     }
                     images.Add(image);
                 }

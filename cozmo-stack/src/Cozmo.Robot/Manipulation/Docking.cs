@@ -75,6 +75,9 @@ public sealed partial class CarryingComponent
 {
     private readonly object _gate = new();
     private uint? _carried;
+    // Host identity generation only: invalidates stale LLM lift-load evidence on release/reacquire.
+    private ulong _carryGeneration;
+    internal (uint? Id, ulong Generation) CarryIdentity { get { lock (_gate) return (_carried,_carryGeneration); } }
     private KnownMarker? _dockMarker;
     // fidelity: M12-040 — Carrying ctor 0x00632A68..0x00632A82, IDs -1 and marker 3.
     internal ushort NativeMarkerCode = 3;
@@ -103,7 +106,7 @@ public sealed partial class CarryingComponent
 
     public void SetCarrying(uint objectId, KnownMarker? dockMarker = null)
     {
-        lock (_gate) { _carried = objectId; _dockMarker = dockMarker; }
+        lock (_gate) { _carried = objectId; _carryGeneration++; _dockMarker = dockMarker; }
         Changed?.Invoke(objectId);
     }
 
@@ -115,7 +118,7 @@ public sealed partial class CarryingComponent
     // fidelity: M12-008
     internal void AttachToLift(uint objectId, KnownMarker dockMarker, Pose3d objectWrtLift, uint? onTopId, Pose3d? topWrtCarried)
     {
-        lock (_gate) { _carried = objectId; _dockMarker = dockMarker; _objectWrtLift = objectWrtLift; _onTopId = onTopId; _topWrtCarried = topWrtCarried; }
+        lock (_gate) { _carried = objectId; _carryGeneration++; _dockMarker = dockMarker; _objectWrtLift = objectWrtLift; _onTopId = onTopId; _topWrtCarried = topWrtCarried; }
         Changed?.Invoke(objectId);
     }
 
@@ -172,7 +175,7 @@ public sealed partial class CarryingComponent
     internal uint[] GetCarryingObjects() { lock(_gate) return new[]{_carried,_onTopId}.Where(x=>x.HasValue).Select(x=>x!.Value).Distinct().OrderBy(x=>unchecked((int)x)).ToArray(); }
     internal void ClearNativeCarryingFields(bool topOnly)
     {
-        lock(_gate){if(!topOnly){NativeMarkerCode=3;_carried=null;} _onTopId=null;}
+        lock(_gate){if(!topOnly){NativeMarkerCode=3;_carried=null;_carryGeneration++;} _onTopId=null;}
         Changed?.Invoke(CarriedObjectId);
     }
 }

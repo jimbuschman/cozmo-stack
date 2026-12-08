@@ -66,9 +66,13 @@ public sealed record AiHeadActionResult(bool Admitted, uint? EngineResult, strin
 /// <summary>Result of an outside-AI lift request; OwnerRetired is captured when its original action ends.</summary>
 public sealed record AiLiftActionResult(bool Admitted, uint? EngineResult, string Detail, bool OwnerRetired = false);
 
+// Host-only evidence from the pickup action's existing DA subscription (0x0055173E..0x005517A2).
+internal sealed record PickupLoadEvidence(uint ObjectId, uint Origin, ulong CarryGeneration, uint CompletionTimestamp, bool HasLoad);
+
 /// <summary>The terminal scalar from an admitted native cube pickup.</summary>
 public sealed record AiPickupActionResult(bool Admitted, uint? EngineResult, string Detail, bool OwnerRetired = false)
 {
+    internal PickupLoadEvidence? LoadEvidence { get; init; }
     internal uint? PublishedCompletionTag { get; init; }
     internal (uint Result, uint Origin, Vision.RoomPose Goal)? DockViewingFailure { get; init; }
     internal uint? ConfirmedDockContactTimestamp { get; init; }
@@ -373,7 +377,15 @@ public sealed partial class CozmoMotion
             Manipulation.NativeDriveToPickupBeaconRunner compound=>compound.HostUnavailable,
             _=>null
         };
-        return new(result.Admitted,result.EngineResult,missing is null?result.Detail:"MISSING: "+missing,result.OwnerRetired);
+        return new(result.Admitted,result.EngineResult,missing is null?result.Detail:"MISSING: "+missing,result.OwnerRetired)
+        {
+            LoadEvidence=result.EngineResult==0 && !result.OwnerRetired ? action switch
+            {
+                Manipulation.NativePickupObjectRunner pickup=>pickup.LoadEvidence,
+                Manipulation.NativeDriveToPickupBeaconRunner compound=>compound.Pickup?.LoadEvidence,
+                _=>null
+            } : null
+        };
     }
 
     /// <summary>

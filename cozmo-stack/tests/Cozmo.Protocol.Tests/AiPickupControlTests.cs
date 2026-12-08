@@ -49,6 +49,10 @@ public sealed class AiPickupControlTests
             var result=await task.WaitAsync(TimeSpan.FromSeconds(2));
             Assert.True(result.Admitted);Assert.Equal(0u,result.EngineResult);
             Assert.Equal(7u,f.Robot.CarryingOwner!.CarriedObjectId);
+            Assert.NotNull(result.LoadEvidence);
+            Assert.True(result.LoadEvidence.HasLoad);
+            Assert.Equal(7u,result.LoadEvidence.ObjectId);
+            Assert.Equal(f.Robot.CarryingOwner!.CarryIdentity.Generation,result.LoadEvidence.CarryGeneration);
             Assert.False(motion.Path.Field48);
         }
         finally { f.Robot.ActionList.Clear(); }
@@ -96,6 +100,10 @@ public sealed class AiPickupControlTests
             var result=await task.WaitAsync(TimeSpan.FromSeconds(2));
             Assert.True(result.Admitted);Assert.Equal(0u,result.EngineResult);
             Assert.Equal(7u,f.Robot.CarryingOwner!.CarriedObjectId);
+            Assert.NotNull(result.LoadEvidence);
+            Assert.True(result.LoadEvidence.HasLoad);
+            Assert.Equal(7u,result.LoadEvidence.ObjectId);
+            Assert.Equal(f.Robot.CarryingOwner!.CarryIdentity.Generation,result.LoadEvidence.CarryGeneration);
         }
         finally {f.Robot.ActionList.Clear();}
     }
