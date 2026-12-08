@@ -81,6 +81,16 @@ the driver's own wish list. The rules for an improvement:
    state), it cites where the stack reads it; the feature's own design is ours and is stated as such in the job.
 4. **A robot session is the test,** as before; the full suite still passes before anything goes to main.
 
+**Follow Cozmo or Vector; don't invent (operator, 2026-12-07).** A week of invented motion, map, position and docking
+extensions made navigation, desk edges, docking and localization worse. So:
+1. **The MCP server starts from stock Cozmo** (`CozmoC2Settings.McpStartup`): the extensions in `StockResetOff` are off
+   by default. The safety stops, LLM tools and expression stay on.
+2. **An extension comes back one at a time** (`--c2-on <name>`), and only after a robot run shows it helps.
+3. **Where Cozmo's engine or Vector already does it, do it their way.** Cozmo's engine comes first. Vector
+   (`Downloads/victor-ref`) is read for the design only; no code is copied. A design of our own is allowed only where
+   neither has one, and the job says so.
+4. **No more patches on a symptom.** A robot failure is traced to its cause first (rule 2 of the evidence rules).
+
 The fidelity manifest, the inventories and the research files stay as reference material. `fidelity.py --check` and
 the push gate still run, so nothing in them may be left inconsistent.
 
