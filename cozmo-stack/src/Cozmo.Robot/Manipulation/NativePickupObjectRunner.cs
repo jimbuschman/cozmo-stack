@@ -31,6 +31,7 @@ internal sealed class NativePickupObjectRunner:NativeVisionRunner
     internal bool CheckPreActionPose { get=>_pickup.CheckPreActionPose; set=>_pickup.CheckPreActionPose=value; }
     internal uint TargetId=>_pickup.ObjectId;
     internal byte LoadState=>_pickup.LiftLoadState;
+    internal PickupLoadEvidence? LoadEvidence { get; private set; }
     internal CompoundActionSequential? Prepared=>_prepared;
     internal string? HostUnavailable;
     internal Action<NativeActionUnavailable>? Unavailable;
@@ -179,6 +180,12 @@ internal sealed class NativePickupObjectRunner:NativeVisionRunner
     {
         if(_ending || DestructionObserved)return;
         _ending=true;
+        // Capture the already-read native DA result on this exact terminal pickup,
+        // before disposing its subscription. No new robot message or action behavior.
+        byte loadState=LoadState;
+        if(State==EngineActionResult.Success && _owner is {} live && OwnerCurrent &&
+            loadState is 1 or 2 && live.StoredState is {} state && live.CarryingOwner?.CarryIdentity is {} identity && identity.Id==_target)
+            LoadEvidence=new(_target,live.CurrentOriginId,identity.Generation,state.Timestamp,loadState==1);
         _verifyTurn?.Prep();_verifyTurn?.WatcherEnding();_verifyTurn=null;_pickup.Dispose();
         var reactions = _reactionLease;
         _reactionLease = null;

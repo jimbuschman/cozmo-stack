@@ -36,7 +36,7 @@ internal static class McpToolProfiles
     internal static readonly Skill[] Skills=
     [
         S("look-around","Scan the room. Success: fresh views. Failure: interrupted or unavailable view.",Detail),
-        S("look-while-carrying","Set down, look up and restore; custom grips stay at carry height for inspection. Success: fresh images and loadConfirmed. Failure: stop reason. Unmarked retention unconfirmed.",
+        S("look-while-carrying","Set down, look up and restore; custom grips stay at carry height for inspection. Success: fresh images and loadConfirmed from marker or pickup-specific firmware load evidence. Failure: stop reason. Unmarked retention unconfirmed.",
             """ "headRadians":{"type":"number"},"imageCount":{"type":"integer","minimum":1,"maximum":4} """+","+Detail),
         S("find-person","Look for a person, optionally by name. Success: turned to a face. Failure: inspect returned views.",
             """ "name":{"type":"string","description":"Optional recognised name."} """+","+Detail),

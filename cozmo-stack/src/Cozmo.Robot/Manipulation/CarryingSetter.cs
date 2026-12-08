@@ -39,7 +39,7 @@ public sealed partial class CarryingComponent
             return false;
         }
         if(!Current())return false;
-        lock (_gate) { NativeMarkerCode = marker; _carried = id; }
+        lock (_gate) { NativeMarkerCode = marker; _carried = id; _carryGeneration++; }
         if (world.LocalizedToObjectId == id) world.SetLocalizedTo(null);
         if(!Current())return false;
         uint? top;

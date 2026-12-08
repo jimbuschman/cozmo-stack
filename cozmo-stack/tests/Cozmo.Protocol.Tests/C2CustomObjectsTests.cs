@@ -385,9 +385,11 @@ public sealed class C2CustomObjectsTests
         Assert.Contains("fresh",staleResult.GetProperty("detail").GetString());
     }
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CustomGripPickupUsesRealDockAndKeepsFullLift(bool carryCleared)
+    [InlineData(false,true,false)]
+    [InlineData(true,true,true)]
+    [InlineData(false,true,true)]
+    [InlineData(false,false,true)]
+    public async Task CustomGripPickupUsesRealDockAndKeepsFullLift(bool carryCleared,bool firmwareLoad,bool carryingFlag)
     {
         using var dir=new TempFolder();
         using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path,pickup:true,outcomeConfirm:true));
@@ -413,11 +415,11 @@ public sealed class C2CustomObjectsTests
         {
             for(int i=0;i<180&&!task.IsCompleted;i++)
             {
-                f.Motors();
+                f.Motors(dock&&carryingFlag?RobotStatusFlag.IsCarryingBlock:0);
                 if(!dock&&f.Rig.SentSince(mark).OfType<DockWithObject>().Any())
                 {
                     f.Motors(RobotStatusFlag.IsPickingOrPlacing);
-                    f.Rig.Data(new LiftLoad{Field0=true});
+                    f.Rig.Data(new LiftLoad{Field0=firmwareLoad});
                     f.Rig.Data(new PickAndPlaceResult{Field1=true,Field3=2});
                     f.Lift=RobotState.LiftAngleRadFromHeight(92);carriedMark=f.Rig.Mark();f.Motors();dock=true;
                 }
@@ -434,10 +436,27 @@ public sealed class C2CustomObjectsTests
             Assert.Equal(carryCleared?null:(uint?)obj.ObjectId,f.Robot.CarryingOwner!.CarriedObjectId);
             Assert.Equal(carryCleared,cleared);
             Assert.DoesNotContain(f.Rig.SentSince(carriedMark).OfType<SetLiftHeight>(),l=>l.HeightMm<90);
-            Assert.False(result.GetProperty("report").GetProperty("holdConfirmed").GetBoolean());
-            Assert.Equal("unconfirmed",result.GetProperty("held").GetString());
-            Assert.Equal("engine result only",result.GetProperty("confirmed").GetProperty("how").GetString());
+            bool confirmed=!carryCleared&&firmwareLoad&&carryingFlag;
+            Assert.Equal(confirmed,result.GetProperty("report").GetProperty("holdConfirmed").GetBoolean());
+            Assert.Equal(confirmed?"confirmed":"unconfirmed",result.GetProperty("held").GetString());
+            Assert.Equal(confirmed?CozmoBridge.FirmwareLiftConfirmation:"engine result only",result.GetProperty("confirmed").GetProperty("how").GetString());
             if(carryCleared){Assert.Equal("not-held",result.GetProperty("report").GetProperty("held").GetString());return;}
+            if(confirmed)
+            {
+                Assert.Equal("firmware-lift-load",result.GetProperty("outcome").GetProperty("physical").GetProperty("evidence").GetString());
+                var look=bridge.LookWhileCarrying(.55f,1,CancellationToken.None);
+                for(int i=0;i<120&&!look.IsCompleted;i++){f.Motors(RobotStatusFlag.IsCarryingBlock);Frame(f,d,frame++,null);await Task.Yield();}
+                var inspected=await look.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.True(inspected.Metadata.GetProperty("loadConfirmed").GetBoolean());
+                Assert.Equal(CozmoBridge.FirmwareLiftConfirmation,inspected.Metadata.GetProperty("confirmationHow").GetString());
+                // Same object ID reacquired does not inherit the old DA result.
+                var carry=f.Robot.CarryingOwner!;var prior=carry.CarryIdentity;
+                carry.SetCarrying(obj.ObjectId);
+                Assert.NotEqual(prior.Generation,carry.CarryIdentity.Generation);
+                var again=bridge.LookWhileCarrying(.55f,1,CancellationToken.None);
+                for(int i=0;i<120&&!again.IsCompleted;i++){f.Motors(RobotStatusFlag.IsCarryingBlock);Frame(f,d,frame++,null);await Task.Yield();}
+                Assert.False((await again.WaitAsync(TimeSpan.FromSeconds(5))).Metadata.GetProperty("loadConfirmed").GetBoolean());
+            }
             f.M.Vision.World.SetPhysicalRobot(true);
             f.M.Vision.SetNativeOuterCalibration(f.M.Vision.Calibration!);
             f.Motors();
