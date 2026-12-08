@@ -90,15 +90,15 @@ Room light on, as the operator's test list asked.
 ## 5. Docking after the operator moved the light
 
 - **A lamp shining straight down on the charger made things worse.** At about 20 cm, square-on and still, there were 0 sightings in 10 s. Glare on the glossy marker washed out the inner glyph. Without the lamp, from the same distance earlier, it was 21 of 21 frames.
-- **Light from elsewhere, without glare:** 260 sightings in 31 s, then 300 in 25 s (8-12 per second, no gaps).
-- **The still charger pose moved with the light alone:**
+- **The operator holding a light over the charger, without glare:** 260 sightings in 31 s, then 300 in 25 s (8-12 per second, no gaps). Correction, operator 2026-12-08: this was a handheld light, not room light. In room light alone at the start of the session there were 21 of 21 frames at 13-20 cm and 52 sightings during the first dock.
+- **The still charger pose moved as the handheld light moved:**
 
   | Light | z | Tilt |
   |---|---|---|
   | First | -1.6 mm | about 7 deg |
   | Changed | 9.4 mm | about 13 deg |
 
-- **The MountCharger try failed on that tilt** (bundle 20261208-054007). The result was FAILED_TRAVERSING_PATH.
+- **The MountCharger try failed on that tilt** (bundle 20261208-054007, handheld light). The tilt also appeared in room light alone (section 1: z 10-14 mm, about 15 deg, robot still). The result was FAILED_TRAVERSING_PATH.
   - The robot arrived within (2.5, 5.1) mm of the pre-dock goal in x and y.
   - But the goal had z 76.5 mm, against a z tolerance of 67.7.
   - A tilted charger pose puts its pre-dock pose in the air. This is the strongest docking lead so far; it was added to DOCK-SIGHTINGS-2.
