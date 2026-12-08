@@ -98,15 +98,27 @@ public static class Program
             {
                 if (Environment.GetEnvironmentVariable(SessionProcessSupervisor.WorkerMarker) != "1")
                 {
+                    string? supervisorStopReason = null;
+                    using var clientLease = httpPort.HasValue ? null : await McpClientReplacementLease.AcquireForCurrentClientAsync(ip, () =>
+                    {
+                        Volatile.Write(ref supervisorStopReason, "same-client MCP replacement");
+                        try { cancel.Cancel(); }
+                        catch (ObjectDisposedException) { }
+                        // Do not let a client retaining but not reading stderr delay shutdown.
+                        try { Console.Error.WriteLine("MCP supervisor: superseded by a replacement from the same client and robot."); }
+                        catch (IOException) { }
+                    }, Console.Error.WriteLine, cancel.Token);
                     string runDirectory = directory;
                     for (int attempt = 0; ; attempt++)
                     {
+                        cancel.Token.ThrowIfCancellationRequested();
                         var workerArgs = args.ToArray();
                         int outputIndex = Array.IndexOf(workerArgs, "--out");
                         if (outputIndex >= 0) workerArgs[outputIndex + 1] = runDirectory;
                         int code = await SessionProcessSupervisor.RunAsync(runDirectory, workerArgs,
                             SessionProcessSupervisor.WorkerStart(runDirectory, workerArgs), Console.OpenStandardInput(),
-                            Console.OpenStandardOutput(), Console.OpenStandardError(), cancel.Token);
+                            Console.OpenStandardOutput(), Console.OpenStandardError(), cancel.Token,
+                            cancellationReason: () => Volatile.Read(ref supervisorStopReason));
                         if (!httpPort.HasValue || cancel.IsCancellationRequested) return code;
                         Console.Error.WriteLine($"HTTP MCP worker exited with {code}. Restarting with a new session journal.");
                         await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, 1 << Math.Min(5, attempt))), cancel.Token);
@@ -137,8 +149,7 @@ public static class Program
                 robot.HandlerFaulted += error => { Log(error.ToString()); evidence.Record("handler-fault", JsonSerializer.SerializeToElement(new { exception = error.ToString() })); };
                 Log($"camera-session: {(baseline ? "engine-default" : "grayscale default; restore session choices on reconnect")}");
                 using var bridge = new CozmoBridge(robot, significantEventTypes: significantTypes, mcpCameraSession: !baseline);
-                await using var recovery = c2.LinkReconnect
-                    ? new C2LinkRecovery(robot, bridge, ip, Log, evidence.Record, cancel.Token) : null;
+                await using var recovery = new C2LinkRecovery(robot, bridge, ip, Log, evidence.Record, cancel.Token, recoverAfterConnect: c2.LinkReconnect);
                 await using var localEvents = streamPort is { } listenPort
                     ? new BridgeEventStream(bridge, listenPort, cancel.Token) : null;
                 if (localEvents is not null) Log($"Local events at 127.0.0.1:{localEvents.Port}");
