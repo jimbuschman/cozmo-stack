@@ -181,7 +181,7 @@ internal sealed class NativeWaitForImagesRunner : NativeVisionRunner
     private RetainedSubscription? _subscription;
     protected override string ActionName=>"WaitForImages";
     internal NativeWaitForImagesRunner(ManipulationSystem m,int count,VisionMode mode,uint after):base(m,0x32,0)
-    {_wait=new(count,mode,after);}
+    {_wait=new(count,mode,after); TimeoutSeconds=float.MaxValue;} // WaitForImages vtable 0x01021B94 -> 0x0054D0DA returns 0x7F7FFFFF; parent VerifyObject retains its own 30 s timeout.
     internal int Count=>_wait.Count;
     internal int RequiredFrames=>_wait.NumFrames;
     internal VisionMode Mode=>_wait.VisionMode;

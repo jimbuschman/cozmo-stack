@@ -126,6 +126,53 @@ public sealed class PickupStackNativeVisionTests
         Assert.False(wait.Subscribed);
     }
     [Fact]
+    public void VerifyObjectCannotSeeALocalObservationDeliveredBeforeItsSubscription()
+    {
+        // Robot::Update drains vision at 0x00513C76, then updates actions at 0x005140BC.
+        // The public report may drain after the replacement verifier has subscribed; the
+        // retained local 0x44 event at 0x0061FF5E..0x0061FFAC has already happened.
+        using var f=new Fixture();
+        var old=new NativeVerifyObjectRunner(f.M,0,NativeTurnTowardsObjectRunner.AnyCode);
+        var next=new NativeVerifyObjectRunner(f.M,0,NativeTurnTowardsObjectRunner.AnyCode);
+        try
+        {
+            Assert.Equal(0,old.Init());
+            var observed=new NativeObservedObject(21290,4,13,0);
+            int publicReports=0;
+            f.Rig.Engine.RobotObservedObject+=_=>publicReports++;
+            f.Rig.Engine.DeliverObservedObjectToApp(new RobotObservedObjectReport(21290,4,13,0,0,0,20,27,default,0,false));
+            f.Rig.Engine.AnimationMessages.Deliver(0x44,true,observed);
+            Assert.True(old.HaveSeen());
+            old.WatcherEnding();
+            Assert.Equal(0,next.Init());Assert.False(next.HaveSeen());
+            Assert.Equal(0,publicReports);f.Rig.Engine.DrainAppDelivery();Assert.Equal(1,publicReports);Assert.False(next.HaveSeen());
+            f.Rig.Engine.AnimationMessages.Deliver(0x44,true,observed with { Timestamp=21355 });
+            Assert.True(next.HaveSeen());
+        }
+        finally{old.Prep();old.WatcherEnding();next.Prep();next.WatcherEnding();}
+    }
+
+    [Fact]
+    public void NativeWaitForImagesDoesNotTimeOutAtThirtySeconds()
+    {
+        // Native WaitForImages vtable +0x2C -> 0x0054D0DA returns FLT_MAX.
+        // The parent VisuallyVerifyObject action, not WaitForImages, retains the 30 second deadline.
+        using var f=new Fixture();
+        var wait=new NativeWaitForImagesRunner(f.M,2,VisionMode.DetectingMarkers,100);
+        try
+        {
+            Assert.Equal(float.MaxValue,wait.TimeoutSeconds);
+            Assert.Equal(EngineActionResult.Running,wait.Update());
+            f.Rig.Engine.Timer.UpdateTime(f.Rig.Engine.Timer.Nanoseconds+31_000_000_000L);
+            Assert.Equal(EngineActionResult.Running,wait.Update());Assert.True(wait.Subscribed);
+            f.Rig.Engine.AnimationMessages.Deliver(0x43,true,new ProcessedImageReport(101,new uint[]{1},0));
+            f.Rig.Engine.AnimationMessages.Deliver(0x43,true,new ProcessedImageReport(102,new uint[]{1},0));
+            Assert.Equal(EngineActionResult.Success,wait.Update());Assert.False(wait.Subscribed);
+        }
+        finally{wait.Prep();wait.WatcherEnding();}
+    }
+
+    [Fact]
     public void QueryRunsWhileWaitingAndMatchOverridesTheWaitResult()
     {
         using var f=new Fixture();var target=f.Add(7,new Vec3(120,0,22));
