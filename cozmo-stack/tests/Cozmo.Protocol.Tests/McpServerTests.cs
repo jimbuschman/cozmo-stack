@@ -421,12 +421,16 @@ public sealed class McpServerTests
             var child=new System.Diagnostics.ProcessStartInfo("powershell.exe");
             child.ArgumentList.Add("-NoProfile");child.ArgumentList.Add("-NonInteractive");child.ArgumentList.Add("-Command");
             child.ArgumentList.Add("Start-Sleep -Seconds 60");
-            oldRun=Task.Run(async ()=>
+            async Task<int> RunOld()
             {
                 using(oldLease) return await SessionProcessSupervisor.RunAsync(journal,[],child,input,output,errors,oldStop.Token,
                     shutdownGrace:TimeSpan.FromMilliseconds(250),cancellationReason:()=>"same-client MCP replacement");
-            });
-            await input.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            // Start the supervisor itself directly. Its dedicated stdin feeder starts the held
+            // read; don't queue another pool work item before even starting the subprocess.
+            oldRun=RunOld();
+            var first=await Task.WhenAny(input.Started.Task,oldRun).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Same(input.Started.Task,first);
             using(var unrelated=await McpClientReplacementLease.AcquireWindowsAsync(root,scope+"-other-client",()=>{},CancellationToken.None))
                 Assert.False(oldStop.IsCancellationRequested);
             var newStop=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

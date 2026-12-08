@@ -71,7 +71,9 @@ internal static class SessionProcessSupervisor
                 catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException) { }
             }
             using var cancel = cancellation.Register(() => CloseInput(cancellationReason?.Invoke() ?? "supervisor cancellation"));
-            var feeding = arguments.Contains("--http-port", StringComparer.Ordinal) ? Task.CompletedTask : Task.Run(async () =>
+            // Console stdin can be a synchronously blocking OS pipe. Its initial read must not
+            // occupy or wait for a normal worker-pool slot needed for the supervisor's shutdown path.
+            var feeding = arguments.Contains("--http-port", StringComparer.Ordinal) ? Task.CompletedTask : Task.Factory.StartNew(async () =>
             {
                 try
                 {
@@ -80,7 +82,7 @@ internal static class SessionProcessSupervisor
                 }
                 catch (Exception error) when (error is IOException or ObjectDisposedException or OperationCanceledException or InvalidOperationException)
                 { CloseInput("client stdin copy ended: " + error.GetType().Name); }
-            });
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
             var output = ForwardAsync(child.StandardOutput.BaseStream, protocol, null, () => CloseInput("client protocol output unavailable"));
             var errors = ForwardAsync(child.StandardError.BaseStream, diagnostics, stderr, null);
             var exited = child.WaitForExitAsync();
