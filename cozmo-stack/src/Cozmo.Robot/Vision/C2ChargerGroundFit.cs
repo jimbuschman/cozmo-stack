@@ -3,16 +3,13 @@ namespace Cozmo.Robot.Vision;
 // C2:charger-flat (operator/manager 2026-12-08). The shipped Camera solver
 // (0x0085D89E..0x0085D8A2) has one unconstrained iterative solution, not a
 // prior-aware ambiguity selector. This is an explicitly non-stock fit of the
-// same known 3D corners and measured 2D corners with tilt fixed and height free.
-// Only after minimizing reprojection error is stored Z set to the historical ground.
+// same known 3D corners and measured 2D corners using both planar branches.
+// Select the lower raw reprojection RMS before projecting yaw and grounding Z.
 internal static class C2ChargerGroundFit
 {
     internal sealed record Result(Pose3d Pose,Vec3 RawA,double YawA,double RmsA,
-        Vec3 RawB,double YawB,double RmsB,double FitRmsA,double FitRmsB,double Rms,double FittedMarkerCentreZ);
+        Vec3 RawB,double YawB,double RmsB,double Rms,double MarkerCentreZ);
 
-    // Object-centred translation is ill-conditioned with yaw for a small
-    // marker 86 mm from the origin. Optimize marker-centre XYZ and yaw instead;
-    // this is a change of variables, not a pose prior.
     internal static Result? Solve(CameraModel camera,Pose3d rawRoot,double groundZ,
         IReadOnlyList<Vec3> corners,IReadOnlyList<Vec2> pixels)
     {
@@ -21,8 +18,6 @@ internal static class C2ChargerGroundFit
         var rootToCam=camRoot.Rotation.Transposed();
         var cameraCentre=camRoot.Translation;
         var centre=corners.Aggregate(Vec3.Zero,(sum,p)=>sum+p)/4;
-        var scale=Math.Sqrt(corners.Sum(p=>(p-centre).Dot(p-centre))/4);
-        if(!(scale>0))return null;
         // Compute both IPPE-style planar candidates from the measured homography.
         // Unlike the native one-solution iterative solver, the two signs of the
         // out-of-plane row are retained even if subsequent unconstrained LM
@@ -53,82 +48,18 @@ internal static class C2ChargerGroundFit
             return Math.Sqrt(sum/4);
         }
         double yawA=Yaw(aRot),yawB=Yaw(bRot);
-        var fitA=Fit(aCentre,yawA);
-        var fitB=Fit(bCentre,yawB);
-        var best=!double.IsFinite(fitB.Cost)||fitA.Cost<=fitB.Cost?fitA:fitB;
-        if(!double.IsFinite(best.Cost))return null;
-        double yaw=Math.IEEERemainder(best.Parameters[3]/scale,Math.Tau);
+        double rmsA=RawCost(aRot,aPos),rmsB=RawCost(bRot,bPos);
+        bool chooseA=rmsA<=rmsB;
+        double rms=chooseA?rmsA:rmsB;
+        if(!double.IsFinite(rms))return null;
+        var yaw=chooseA?yawA:yawB;
+        var position=chooseA?aPos:bPos;
         var rotation=Rotation3d.FromAngleAxis((float)yaw,new Vec3(0,0,1));
-        var position=new Vec3(best.Parameters[0],best.Parameters[1],best.Parameters[2])-RotateZ(centre,yaw);
         var pose=new Pose3d(rotation,new Vec3(position.X,position.Y,groundZ),rawRoot.Name){Id=rawRoot.Id};
         pose.KeepInputFrameContextOf(rawRoot);
         Pose3d parent=null!;
         if(rawRoot.HasParent&&rawRoot.TryGetParent(ref parent))using(parent)pose.SetParent(parent);
-        return new(pose,aPos,yawA,RawCost(aRot,aPos),bPos,yawB,RawCost(bRot,bPos),
-            Math.Sqrt(fitA.Cost/4),Math.Sqrt(fitB.Cost/4),Math.Sqrt(best.Cost/4),best.Parameters[2]);
-
-        (double[] Parameters,double Cost) Fit(Vec3 seed,double heading)
-        {
-            double[] p=[seed.X,seed.Y,seed.Z,heading*scale];
-            double[] error=new double[8];
-            double cost=Residual(p,error);
-            double damping=.001;
-            for(int iteration=0;iteration<40&&double.IsFinite(cost);iteration++)
-            {
-                var jac=new double[8,4];
-                // Central differences in scaled physical coordinates, double precision;
-                // derivative step/convergence are numerical tolerances, not a detection threshold.
-                const double h=1e-4;
-                bool valid=true;
-                for(int j=0;j<4;j++)
-                {
-                    var plus=(double[])p.Clone();var minus=(double[])p.Clone();
-                    plus[j]+=h;minus[j]-=h;
-                    double[] ep=new double[8],em=new double[8];
-                    if(!double.IsFinite(Residual(plus,ep))||!double.IsFinite(Residual(minus,em))){valid=false;break;}
-                    for(int i=0;i<8;i++)jac[i,j]=(ep[i]-em[i])/(2*h);
-                }
-                if(!valid)break;
-                var normalMatrix=new double[4,4];var gradient=new double[4];
-                for(int j=0;j<4;j++)for(int i=0;i<8;i++)
-                {
-                    gradient[j]+=jac[i,j]*error[i];
-                    for(int k2=0;k2<4;k2++)normalMatrix[j,k2]+=jac[i,j]*jac[i,k2];
-                }
-                bool improved=false;
-                for(int attempt=0;attempt<12;attempt++)
-                {
-                    var m=(double[,])normalMatrix.Clone();
-                    for(int j=0;j<4;j++)m[j,j]+=damping*Math.Max(normalMatrix[j,j],1e-12);
-                    var step=SolveLinear(m,gradient);
-                    if(step is null)break;
-                    double[] trial=[p[0]-step[0],p[1]-step[1],p[2]-step[2],p[3]-step[3]];
-                    var e=new double[8];double next=Residual(trial,e);
-                    if(next<cost)
-                    {
-                        double decrease=cost-next;p=trial;error=e;cost=next;damping=Math.Max(damping/10,1e-12);improved=true;
-                        if(decrease<1e-10||step.Sum(x=>x*x)<1e-14)return(p,cost);
-                        break;
-                    }
-                    damping*=10;
-                }
-                if(!improved)break;
-            }
-            return(p,cost);
-        }
-        double Residual(double[] p,double[] residual)
-        {
-            double heading=p[3]/scale,sum=0;
-            var markerCentre=new Vec3(p[0],p[1],p[2]);
-            for(int i=0;i<4;i++)
-            {
-                var world=markerCentre+RotateZ(corners[i]-centre,heading);
-                var projected=camera.ProjectCameraPoint(rootToCam*(world-cameraCentre));
-                if(projected is null)return double.PositiveInfinity;
-                var e=projected.Value-pixels[i];residual[2*i]=e.X;residual[2*i+1]=e.Y;sum+=e.LengthSq;
-            }
-            return sum;
-        }
+        return new(pose,aPos,yawA,rmsA,bPos,yawB,rmsB,rms,(chooseA?aCentre:bCentre).Z);
     }
 
     private readonly record struct Candidate(Rotation3d Rotation,Vec3 Position);
@@ -200,9 +131,6 @@ internal static class C2ChargerGroundFit
             }
         }
     }
-
-    private static Vec3 RotateZ(Vec3 p,double yaw)
-    {double c=Math.Cos(yaw),s=Math.Sin(yaw);return new(c*p.X-s*p.Y,s*p.X+c*p.Y,p.Z);}
 
     private static double[]? SolveLinear(double[,] m,double[] b)
     {
