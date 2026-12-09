@@ -23,7 +23,7 @@ public sealed partial class BlockWorld
     }
 
     private Pose3d? C2FlattenObservedCharger(EngineRobot owner,Pose3d rootPose,uint stamp,
-        VisionPoseData pd,Func<uint,Pose3d?>? nativeComputedPose)
+        VisionPoseData pd,Func<uint,Pose3d?>? nativeComputedPose,CameraModel camera,KnownMarker marker,ObservedMarker observation)
     {
         var historic=nativeComputedPose is not null ? nativeComputedPose(stamp) : pd.Timestamp==stamp ? pd.RobotPose : null;
         // The actual native marker handler has already validated the current root
@@ -36,9 +36,15 @@ public sealed partial class BlockWorld
             return null;
         }
         using var ground=historic.GetWithRespectToRoot();
-        var flat=C2FlatChargerPose(rootPose,ground.Translation.Z);
-        if(flat is null)owner.Engine.EmitStackLog($"C2:charger-flat: skipped marker t={stamp}: undefined planar marker normal/ground");
-        else owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-flat: t={stamp} z={rootPose.Translation.Z:F2}->{flat.Translation.Z:F2} yaw={flat.AngleAroundZ:F4}"));
-        return flat;
+        // C2 upright fit uses actual image corners and image-time camera; height is free in the fit.
+        // The raw fit is still used for native marker association, not for stored pose.
+        var fit=C2ChargerGroundFit.Solve(camera,rootPose,ground.Translation.Z,marker.CornersOnObject(),observation.Corners);
+        if(fit is null)
+        {
+            owner.Engine.EmitStackLog($"C2:charger-flat: skipped marker t={stamp}: no finite ground-constrained fit");
+            return null;
+        }
+        owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-flat: t={stamp} nativeZ={rootPose.Translation.Z:F2} rawA=({fit.RawA.X:F2},{fit.RawA.Y:F2},{fit.RawA.Z:F2}) yawA={fit.YawA:F4} rmsA={fit.RmsA:F3} rawB=({fit.RawB.X:F2},{fit.RawB.Y:F2},{fit.RawB.Z:F2}) yawB={fit.YawB:F4} rmsB={fit.RmsB:F3} ground=({fit.Pose.Translation.X:F2},{fit.Pose.Translation.Y:F2},{fit.Pose.Translation.Z:F2}) yaw={fit.Pose.AngleAroundZ:F4} fittedMarkerZ={fit.FittedMarkerCentreZ:F3} rms={fit.Rms:F3} seeds={fit.FitRmsA:F3}/{fit.FitRmsB:F3}"));
+        return fit.Pose;
     }
 }
