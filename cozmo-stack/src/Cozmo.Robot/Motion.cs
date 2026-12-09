@@ -450,6 +450,11 @@ public sealed partial class CozmoMotion
     public Task<AiPickupActionResult> QueueAiMountChargerAsync(uint chargerId,
         Manipulation.PathMotionProfile? motionProfile, CancellationToken cancellationToken)
     {
+        if(_robot.Engine.Options.C2.ChargerFlat)
+        {
+            _robot.LocalizationWorld.C2ResetChargerConsensus();
+            _robot.Engine.EmitStackLog($"{CozmoC2Settings.ChargerFlatName}: branch consensus reset for mount of charger {chargerId}");
+        }
         var trace=_robot.Engine.Options.C2.ChargerDock ? new DockTrace() : null;
         Task<AiPickupActionResult> Mount() => trace is not null
             ? QueueC2MountChargerAsync(chargerId,motionProfile,cancellationToken,trace)

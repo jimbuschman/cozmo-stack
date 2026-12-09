@@ -28,6 +28,14 @@ public sealed record CozmoC2Settings
     public bool MarkerGray { get; init; }
     public const string ExposureMarkersName = "C2:exposure-markers";
     public bool ExposureMarkers { get; init; }
+    /// <summary>
+    /// C2:marker-plain-retry (our design; no engine counterpart). The engine runs marker detection on the CLAHE image
+    /// whenever a frame is dark (DetectMarkersWithCLAHE 0x006B47A8..0x006B47B4, dark test 0x006B451A..0x006B457E). In a
+    /// dim room at maximum exposure, CLAHE turns the marker's white margin dark and the quad stage loses the marker
+    /// (2026-12-09 robot session). When the CLAHE pass finds no marker, this also runs the detector on the plain frame.
+    /// </summary>
+    public const string MarkerPlainRetryName = "C2:marker-plain-retry";
+    public bool MarkerPlainRetry { get; init; }
     public const string EnergyBatteryName = "C2:energy-battery";
     public bool EnergyBattery { get; init; }
     public bool CliffHoldStill { get; init; }
@@ -89,7 +97,7 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, EnergyBattery = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, MarkerPlainRetry = true, EnergyBattery = true };
     /// <summary>
     /// A copy with the named extensions switched off (operator, 2026-12-04: test one extension against the engine path
     /// without turning every other extension off). Names are the logged ones, with or without the "C2:" prefix.
@@ -108,7 +116,7 @@ public sealed record CozmoC2Settings
         ChargerDockName, ChargerLocalizeName, HeadingScaleName, ChargerMemoryName,
         MapReanchorName, MapFreshOriginName, ObstacleMemoryName, MapSaveName, MapExploreName,
         VisitEdgeBackoffName, SurfaceBoundaryName, CrossObstacleName, SlopePutdownName, EnergyBatteryName,
-        MarkerGrayName, ExposureMarkersName,
+        MarkerGrayName, ExposureMarkersName, MarkerPlainRetryName,
     ];
     /// <summary>What cozmo-mcp runs by default: McpDefaults without StockResetOff.</summary>
     public static CozmoC2Settings McpStartup { get; } = McpDefaults.Without(StockResetOff);
@@ -146,6 +154,7 @@ public sealed record CozmoC2Settings
             if (Temperament) active.Add(TemperamentName);
             if (MarkerGray) active.Add(MarkerGrayName);
             if (ExposureMarkers) active.Add(ExposureMarkersName);
+            if (MarkerPlainRetry) active.Add(MarkerPlainRetryName);
             if (EnergyBattery) active.Add(EnergyBatteryName);
             if (ChargerDriveOff) active.Add(ChargerDriveOffName);
             if (SlopePutdown) active.Add(SlopePutdownName);

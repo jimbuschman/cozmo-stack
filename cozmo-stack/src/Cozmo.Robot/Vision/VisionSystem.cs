@@ -1184,6 +1184,18 @@ public sealed partial class VisionSystem : IDisposable
     /// values are 4 and 32.0, so the first call always sets both; this stack applies them every call (a
     /// CLAHE object per frame), which is observationally the same and avoids a cached-field guess.
     /// </summary>
+    /// <summary>
+    /// C2:marker-plain-retry (our design; no engine counterpart). When the frame was dark, so detection ran on the CLAHE
+    /// image (<see cref="SelectMarkerImage"/>), and that pass found no marker, run the detector on the plain frame.
+    /// Returns the plain frame's markers when it found any, otherwise null (the engine's empty result stands).
+    /// </summary>
+    internal static IReadOnlyList<ObservedMarker>? C2MarkerPlainRetry(MarkerDetector detector, GrayImage gray, GrayImage markerImage, IReadOnlyList<ObservedMarker> claheMarkers, uint timestamp)
+    {
+        if (claheMarkers.Count > 0 || ReferenceEquals(markerImage, gray)) return null;
+        var plain = detector.Detect(gray, timestamp);
+        return detector.LastResult == 0 && plain.Count > 0 ? plain : null;
+    }
+
     internal static GrayImage SelectMarkerImage(GrayImage image)
     {
         if (!IsDarkForClahe(image)) return image;
@@ -2199,6 +2211,11 @@ public sealed partial class VisionSystem : IDisposable
                 EngineErrorState.StoreAndMaybeBreak();
                 if(queueForEngine)_robot.Engine.EmitSourceLog(EngineLogLevel.Warning,null,"VisionComponent.UpdateVisionSystem.UpdateFailed","");
                 return null;
+            }
+            if(markerMode && _robot.Engine.Options.C2.MarkerPlainRetry && C2MarkerPlainRetry(Detector,gray,markerImage,markers,timestamp) is {} plain)
+            {
+                markers=plain;
+                _robot.Engine.EmitStackLog($"{CozmoC2Settings.MarkerPlainRetryName}: t={timestamp} CLAHE pass found no marker; plain frame found {plain.Count} ({string.Join(',',plain.Select(m=>m.Code))})");
             }
             foreach(var marker in markers)qualityRectangles.Add(NativeQualityRectangles.Marker(marker)); // raw quad, before correction
             int markerQualityCount=qualityRectangles.Count;

@@ -12,6 +12,8 @@ public sealed partial class EngineRobot
     // Host input for PauseManager.AllowFreeplayOnResume (default true, PauseManager.cs:132).
     // An explicit LLM Freeplay setting fills the role of the app's screen/game override.
     internal bool AllowFreeplayOnWake = true;
+    // The host's last explicit Freeplay setting (null until the LLM sets one). Used only by C2:charger-drive-off.
+    internal bool? HostFreeplaySetting;
 }
 
 public sealed partial class CozmoEngine

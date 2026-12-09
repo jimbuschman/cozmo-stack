@@ -39,6 +39,7 @@ public sealed partial class CozmoRobot
         {
             if (!Engine.IsReadyDelivered || Engine.Robot is not { Lifetime.Destroying: false } owner) return false;
             owner.AllowFreeplayOnWake = enabled;
+            owner.HostFreeplaySetting = enabled;
             return DeliverHostFreeplayInput(owner, enabled);
         });
     }

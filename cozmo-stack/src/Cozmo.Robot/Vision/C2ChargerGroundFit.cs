@@ -4,14 +4,15 @@ namespace Cozmo.Robot.Vision;
 // (0x0085D89E..0x0085D8A2) has one unconstrained iterative solution, not a
 // prior-aware ambiguity selector. This is an explicitly non-stock fit of the
 // same known 3D corners and measured 2D corners using both planar branches.
-// Select the lower raw reprojection RMS before projecting yaw and grounding Z.
+// Branch choice: with a C2ChargerBranchConsensus (2026-12-09), the branch
+// nearer the running multi-view consensus yaw; without one, lower raw RMS.
 internal static class C2ChargerGroundFit
 {
     internal sealed record Result(Pose3d Pose,Vec3 RawA,double YawA,double RmsA,
-        Vec3 RawB,double YawB,double RmsB,double Rms,double MarkerCentreZ);
+        Vec3 RawB,double YawB,double RmsB,double Rms,double MarkerCentreZ,string Choice="rms",double? ConsensusYaw=null);
 
     internal static Result? Solve(CameraModel camera,Pose3d rawRoot,double groundZ,
-        IReadOnlyList<Vec3> corners,IReadOnlyList<Vec2> pixels)
+        IReadOnlyList<Vec3> corners,IReadOnlyList<Vec2> pixels,C2ChargerBranchConsensus? consensus=null,uint originId=0)
     {
         if(corners.Count!=4||pixels.Count!=4||!double.IsFinite(groundZ))return null;
         using var camRoot=camera.Pose.GetWithRespectToRoot();
@@ -50,6 +51,13 @@ internal static class C2ChargerGroundFit
         double yawA=Yaw(aRot),yawB=Yaw(bRot);
         double rmsA=RawCost(aRot,aPos),rmsB=RawCost(bRot,bPos);
         bool chooseA=rmsA<=rmsB;
+        string choice="rms";double? consensusYaw=null;
+        if(consensus is not null&&double.IsFinite(rmsA)&&double.IsFinite(rmsB)&&double.IsFinite(yawA)&&double.IsFinite(yawB))
+        {
+            consensusYaw=consensus.Add(originId,yawA,yawB);
+            double da=C2ChargerBranchConsensus.AngleDistance(yawA,consensusYaw.Value),db=C2ChargerBranchConsensus.AngleDistance(yawB,consensusYaw.Value);
+            if(da!=db){chooseA=da<db;choice="consensus";}
+        }
         double rms=chooseA?rmsA:rmsB;
         if(!double.IsFinite(rms))return null;
         var yaw=chooseA?yawA:yawB;
@@ -59,7 +67,7 @@ internal static class C2ChargerGroundFit
         pose.KeepInputFrameContextOf(rawRoot);
         Pose3d parent=null!;
         if(rawRoot.HasParent&&rawRoot.TryGetParent(ref parent))using(parent)pose.SetParent(parent);
-        return new(pose,aPos,yawA,rmsA,bPos,yawB,rmsB,rms,(chooseA?aCentre:bCentre).Z);
+        return new(pose,aPos,yawA,rmsA,bPos,yawB,rmsB,rms,(chooseA?aCentre:bCentre).Z,choice,consensusYaw);
     }
 
     private readonly record struct Candidate(Rotation3d Rotation,Vec3 Position);
@@ -148,4 +156,45 @@ internal static class C2ChargerGroundFit
         for(int i=n-1;i>=0;i--){for(int j=i+1;j<n;j++)x[i]-=m[i,j]*x[j];x[i]/=m[i,i];}
         return x.All(double.IsFinite)?x:null;
     }
+}
+
+// C2:charger-flat multi-view branch consensus (manager 2026-12-09; our design, no
+// engine counterpart: the shipped solver keeps one solution with no prior,
+// 0x0085D89E). A planar marker gives two pose branches. The charger does not
+// move while the robot does, so across sightings from different viewpoints the
+// true branch keeps the same world yaw while the mirrored branch swings with the
+// viewing direction. The consensus yaw is the value that best agrees with every
+// sighting in this origin: argmin over candidates v of sum_i min(|v-yawA_i|,
+// |v-yawB_i|). Candidates are the current estimate and the new sighting's two
+// branches, so the estimate only moves when a new value fits the whole history
+// better. No thresholds or tuned weights. History resets when the origin changes
+// (a new origin is a new map; the charger is re-seen from scratch).
+internal sealed class C2ChargerBranchConsensus
+{
+    private readonly List<(double A,double B)> _history=[];
+    private uint _origin;
+    private double? _estimate;
+
+    internal double? Estimate=>_estimate;
+    internal int Count=>_history.Count;
+    /// <summary>Forget all views. Called when a charger mount starts, so only views from the current approach count:
+    /// views taken before odometry drifted would otherwise outvote the current ones (robot session 2026-12-09, dock D).</summary>
+    internal void Reset(){_history.Clear();_estimate=null;}
+
+    internal double Add(uint originId,double yawA,double yawB)
+    {
+        if(originId!=_origin||_history.Count==0){_history.Clear();_estimate=null;_origin=originId;}
+        _history.Add((yawA,yawB));
+        double best=double.NaN,bestCost=double.PositiveInfinity;
+        foreach(var v in _estimate is {} e?new[]{e,yawA,yawB}:new[]{yawA,yawB})
+        {
+            double cost=0;
+            foreach(var (a,b) in _history)cost+=Math.Min(AngleDistance(v,a),AngleDistance(v,b));
+            if(cost<bestCost){bestCost=cost;best=v;}
+        }
+        _estimate=best;
+        return best;
+    }
+
+    internal static double AngleDistance(double a,double b)=>Math.Abs(Math.IEEERemainder(a-b,2*Math.PI));
 }

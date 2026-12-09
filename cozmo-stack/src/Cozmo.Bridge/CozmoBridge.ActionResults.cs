@@ -74,6 +74,11 @@ public sealed partial class CozmoBridge
             {
                 owner.ChargerSleepAppRecipient = null;
                 engine.EmitStackLog(CozmoC2Settings.ChargerDriveOffName + ": cancelling pending charger sleep");
+                // The app's sleep-cancel resumes Freeplay by default (PauseManager.AllowFreeplayOnResume, true). A drive-off
+                // the LLM asked for keeps the LLM's own Freeplay setting instead; with none set, Freeplay stays off, as the
+                // MCP server starts (robot session 2026-12-09: Freeplay switched on here and moved him between docks).
+                owner.AllowFreeplayOnWake = owner.HostFreeplaySetting ?? false;
+                engine.EmitStackLog(CozmoC2Settings.ChargerDriveOffName + $": wake keeps host Freeplay setting {(owner.HostFreeplaySetting is {} f ? (f ? "on" : "off") : "unset (off)")}");
                 engine.ApplyAppSleepCancel(owner, facade, null);
             }
             if (!ReferenceEquals(engine.Robot, owner) || owner.Lifetime.Destroying) return CommandResult.NotReady();
