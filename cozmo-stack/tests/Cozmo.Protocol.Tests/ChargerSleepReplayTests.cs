@@ -27,8 +27,8 @@ public sealed class ChargerSleepReplayTests(ITestOutputHelper output)
         using var bridge = new CozmoBridge(rig.Robot);
         await using var client = new McpServerTests.Client(bridge);
         await client.Initialize();
-        // App PauseManager.cs:132,378 and Robot.cs:667 default to resume
-        // Freeplay; an explicit host setting is the app-boundary override.
+        // App PauseManager.cs:132,378 and Robot.cs:667 default to resume Freeplay;
+        // the C2 drive-off instead keeps the host's own setting (off when unset).
         if(explicitOff)
             Assert.Equal("submitted",(await client.Tool("freeplay",new { enabled=false })).GetProperty("result").GetProperty("structuredContent").GetProperty("status").GetString());
         var manager = fixture.Robot.BehaviorManagerOwner!;
@@ -38,7 +38,8 @@ public sealed class ChargerSleepReplayTests(ITestOutputHelper output)
         // extra tick. Supply actual contacts, as in the wake replay.
         const RobotStatusFlag contacts=RobotStatusFlag.IsOnCharger|RobotStatusFlag.IsCharging|
             RobotStatusFlag.HeadInPos|RobotStatusFlag.LiftInPos|RobotStatusFlag.IsBodyAccMode;
-        if(explicitOff)
+        // With the C2 drive-off Freeplay stays off (Selection) whether or not it was set, so both cases need contacts.
+        if(explicitOff||enabled)
         {
             for(int i=0;i<3;i++)rig.State(contacts,fixture.Robot.CurrentOriginId,head:fixture.Head);
             Assert.True(rig.Robot.Sensors.OnChargerPlatform);
@@ -59,9 +60,11 @@ public sealed class ChargerSleepReplayTests(ITestOutputHelper output)
         Assert.Null(fixture.Robot.ChargerSleepAppRecipient);
         Assert.NotSame(reaction, manager.Current);
         for (int i = 0; i < 15 && drive.CurrentPhase == DriveOffChargerBehavior.Phase.Idle; i++)
-            if(explicitOff)rig.State(contacts,fixture.Robot.CurrentOriginId,head:fixture.Head);else rig.Tick();
+            rig.State(contacts,fixture.Robot.CurrentOriginId,head:fixture.Head);
         Assert.Equal(DriveOffChargerBehavior.Phase.Driving, drive.CurrentPhase);
-        Assert.Equal(!explicitOff,rig.Robot.GetFreeplayObservation().Enabled);
+        // C2:charger-drive-off keeps the host's Freeplay setting on wake, off when none was set (robot session
+        // 2026-12-09: the app default switched Freeplay on and moved him between docks).
+        Assert.False(rig.Robot.GetFreeplayObservation().Enabled);
     }
 
     [Fact]
