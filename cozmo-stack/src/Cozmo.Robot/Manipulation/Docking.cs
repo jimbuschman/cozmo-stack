@@ -246,6 +246,7 @@ public sealed class DockingSystem : IDisposable
         robot.Engine.PickAndPlaceRoute += OnNativePickAndPlace;
         vision.DockingMarkersProcessed += OnFrame; // M11-064: signal before UpdateAllResults error
         vision.NativeDockingMarkersProcessed += OnNativeFrame;
+        vision.C2DockingFrameWithoutMarkers += OnC2BridgeFrame;
         // Everything this instance installs on the vision system is remembered, so Dispose can take back
         // what it put there - and only what it put there. A replacement installs its own and owns them
         // from that moment; a late disposal of the old one must not clear the new one's.
@@ -890,8 +891,20 @@ public sealed class DockingSystem : IDisposable
         if(sent)Sent.Add(message);
         return sent;
     }
-    private void OnNativeFrame(EngineRobot owner, uint timestamp)
+    private uint? _c2LastMarkerFrame;
+    private long _c2LastMarkerGeneration=-1;
+    internal const uint C2DockGapBridgeMs=1000; // Vector's no-correction approach window (research 2026-12-07)
+    private void OnC2BridgeFrame(EngineRobot owner, uint timestamp)
     {
+        if(_c2LastMarkerFrame is not {} last || _c2LastMarkerGeneration!=NativeDockGeneration)return;
+        uint age=unchecked(timestamp-last);
+        if(age==0 || age>C2DockGapBridgeMs)return;
+        OnNativeFrame(owner,timestamp,bridged:true,age);
+    }
+    private void OnNativeFrame(EngineRobot owner, uint timestamp) => OnNativeFrame(owner,timestamp,false,0);
+    private void OnNativeFrame(EngineRobot owner, uint timestamp, bool bridged, uint age)
+    {
+        if(!bridged){_c2LastMarkerFrame=timestamp;_c2LastMarkerGeneration=NativeDockGeneration;}
         long generation = NativeDockGeneration;
         if (!NativeOwnerCurrent(owner) || _legacyDockSelected) return;
         if((_native.TargetId??uint.MaxValue)==uint.MaxValue)return;
@@ -935,7 +948,12 @@ public sealed class DockingSystem : IDisposable
                 // the copy to the current origin (0x00517134..0x00517144).
                 HistRobotState? computed = null;
                 uint key = 0;
-                uint status = owner.PoseHistory.GetComputedNative(timestamp, ref computed, requestKey: true, ref key);
+                uint resolvedTime = 0;
+                // C2:dock-gap-bridge: a frame with no marker has no computed state yet (the engine computes one only for
+                // marker frames, 0x00654D60), so the bridge computes it from the same history the marker path uses.
+                uint status = bridged
+                    ? owner.PoseHistory.ComputeAndInsertNative(timestamp, ref resolvedTime, ref computed, requestKey: true, ref key)
+                    : owner.PoseHistory.GetComputedNative(timestamp, ref computed, requestKey: true, ref key);
                 if (status != 0)
                 {
                     // 0x0063C00A..0x0063C020
@@ -973,7 +991,11 @@ public sealed class DockingSystem : IDisposable
         }
         if (signal is null) return;
         bool Current() => NativeDockGeneration == generation && NativeOwnerCurrent(owner) && !_legacyDockSelected && _native.TargetId == targetId && _native.MarkerCode == code;
-        if (owner.SendCheckedOwned(signal, Current) && Current()) { Sent.Add(signal); ErrorSignalsSent++; }
+        if (owner.SendCheckedOwned(signal, Current) && Current())
+        {
+            Sent.Add(signal); ErrorSignalsSent++;
+            if(bridged)owner.Engine.EmitStackLog(FormattableString.Invariant($"{CozmoC2Settings.DockGapBridgeName}: t={timestamp} no marker in frame; sent stored-pose error signal {age} ms after the last marker frame (x={signal.XDist:F1} y={signal.YDist:F1} angle={signal.Angle:F3})"));
+        }
     }
     private void OnFrame(VisionFrameResult r)
     {
@@ -1121,6 +1143,7 @@ public sealed class DockingSystem : IDisposable
         _robot.Engine.PickAndPlaceRoute -= OnNativePickAndPlace;
         _vision.DockingMarkersProcessed -= OnFrame;
         _vision.NativeDockingMarkersProcessed -= OnNativeFrame;
+        _vision.C2DockingFrameWithoutMarkers -= OnC2BridgeFrame;
         if (ReferenceEquals(_vision.IsCarryingObject, _isCarrying)) _vision.IsCarryingObject = null;
         if (ReferenceEquals(_vision.World.DockingObjectId, _dockTarget)) _vision.World.DockingObjectId = null;
         if (ReferenceEquals(_vision.CarriedObjects, _carriedObjects)) _vision.CarriedObjects = null;
