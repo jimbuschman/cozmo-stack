@@ -117,3 +117,25 @@ Bundle 20261208-231501-LLM-SESSION. The lamp was off to the side. He drove off t
 - Dock 3: VISUAL_OBSERVATION_FAILED after about 1.2 s, while charger sightings were still arriving.
 
 Two things are now fixed: the raw height no longer flips into the stored pose, and the fit's yaw holds steady while he's still. But the fit's yaw is 6-17 deg away from about 180 deg. The charger was not turned: he drove straight off it. The fit's error is about 4 times the better raw solution's, and the raw B yaw (175-178 deg) is closer to the truth. Queued as DOCK-POSE-AMBIGUITY-2. Battery: 4.74 V on the charger, then 4.02-4.04 V off it.
+
+## 7. Docking handoff, 2026-12-09 early (Claude, live)
+
+Builds on main 879bafea plus two uncommitted C2 changes (below). Same desk, room light only, good robot (3.9-4.0 V off the charger). Bundles 20261209-005407, 005840 and 011217-LLM-SESSION. **Result: 1 dock of 4 tries.**
+
+**Change 1, branch consensus under C2:charger-flat (our design; the shipped solver 0x0085D89E keeps one solution).** Each frame takes the IPPE branch nearer a running multi-view yaw estimate: the candidate yaw minimising the sum over sightings of the distance to the nearer branch. History resets when the origin changes. Tests: `C2ChargerBranchConsensusTests` (4). Offline on 231501: branch jumps fell from 321 to 33. Live: on 12-09 dock 1 and dock A below the branch held through the line-up, but see "Still open".
+
+**Finding: dim frames lose the marker in the engine's CLAHE path.** When a frame's sampled mean is below 80 (0x006B451A..0x006B457E), the engine detects on CLAHE(4x4, clip 32) plus a 3x3 box filter (0x006B44EC, 0x006B4686). Our CLAHE matches OpenCV 5 within 1 grey level. On these frames the CLAHE output turns the marker's white margin dark, so its border merges with the black charger body and fails the hollow test. Codex's ARM replay of the 12-08 verify frames (`20261209-dock-pose-ambiguity-2.md`) found zero quads there too, so the engine fails the same way. Frame mean depends on head angle: level (0 deg), more dark background is in view and the mean drops under 80. The engine raises the head to 0 deg for VisuallyVerifyObject and the approach, which is when sightings stopped (12-09 005840: the 18 verify frames had means of 70-72, 0 detections; the plain frames found the charger in all 18). Exposure is already at its ceiling (67 ms, gain 3.98).
+
+**Change 2, `C2:marker-plain-retry` (our design; no engine counterpart).** When a dark frame's CLAHE pass finds no marker, detection also runs on the plain frame. Off in baseline and at MCP startup; on for this run with `--c2-on marker-plain-retry`. Test: `C2MarkerPlainRetryTests` (4, recorded dark frame as fixture). Live: the charger is seen with the head level; 19 frames rescued during the first dock.
+
+**Docks (011217):**
+- **A, 23 cm: docked** (isOnCharger and isCharging, 4.52 V). The action itself ended CANCELLED_WHILE_RUNNING: UnexpectedMovement (wheels -45/-17 mm/s, count 11) fired during the final reverse onto the contacts. The firmware report said DockingController.Update.Success.
+- **B, 16 cm: LAST_PICK_AND_PLACE_FAILED, result 6.** Two sighting gaps (72815-73560 and 73765-74805). Every frame in them is motion-blurred while the firmware steered hard (wheels 68/-4, then -13/80); at 67 ms exposure any turn smears the marker. The stored branch also changed close in: y -57 at the start, y -36..-44 near the charger.
+- **C, 11 cm at -25 deg: DID_NOT_REACH_PREACTION_POSE**, 8 mm outside on X. Freeplay had turned itself on after DriveOffCharger and drove him around between docks; the charger estimate had moved from about (248,-57) to (195,-77) by odometry.
+- **D, 16 cm, freeplay off: DID_NOT_REACH_PREACTION_POSE**, 24 mm outside on Y. The consensus flipped to branch A (yaw -0.23 against -0.09 before); 0.15 rad at the pre-dock distance is about 24 mm.
+
+**Still open:**
+1. Consensus history spans every dock in the origin (377 samples) while odometry moves the charger estimate 5 cm; old views from a drifted pose decide new frames. It needs a window over the current approach, or a reset when the charger pose jumps.
+2. Motion blur at maximum exposure during firmware steering (result 6). The firmware gives up after about 0.5 s without a 0x48 correction.
+3. UnexpectedMovement fires on the final reverse onto the charger; the dock completed anyway.
+4. DriveOffCharger leaves freeplay running; for docking tests it must be off.
