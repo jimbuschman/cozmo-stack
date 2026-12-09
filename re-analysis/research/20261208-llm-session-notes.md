@@ -169,3 +169,15 @@ end of the line-up ranges 1-20 deg between attempts, and a bad one backs past th
 its side (one tread stalls). Next: record what the firmware receives during the line-up (each 0x48 correction and the
 robot pose) and compare with where he ends up, to tell marker-reading error from firmware following. No more tuning
 until that is measured.
+
+**Late 12-09: cause of the remaining misses (bundles 171808, 173015).** Across 31 docks the firmware align ends the same
+way whether the dock works or not, and every reverse backs the full ~106 mm (an earlier "never moved" reading was a
+script error). By his own camera the misses were lined up within 5 mm and a few degrees. The error comes from the blind
+180 deg turn between the last sighting and the reverse. Facing the charger, one 360 deg turn moved the charger 19 mm
+sideways and 7 deg in his view while odometry reported 1 mm and 0.1 deg; turning back undid most of it.
+`calibrate-heading` measured 741 deg physical for 721 deg of gyro (factor 1.0278, about 5 deg per 180 deg turn; the
+12-04 figure was 3%). `C2:heading-scale` as built does not help docking: it corrects the heading by re-posing him every
+0.3-1 s while moving, each re-pose starts a new pose frame, images straddling it are dropped
+(`VisionComponent.SetNextImage.OriginMismatch`), and the dock timed out re-observing the charger. Switched back off.
+Open: apply the turn correction where the dock turns (the commanded angle) instead of re-posing; the sideways slip
+(5-10 mm per half turn) is not covered by any scale factor.
