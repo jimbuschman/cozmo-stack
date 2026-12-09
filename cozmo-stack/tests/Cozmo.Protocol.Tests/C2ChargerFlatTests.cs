@@ -104,12 +104,28 @@ public sealed class C2ChargerFlatTests
             [134775]=(3.04222738,.061854),[134845]=(3.03710754,.081480),
             [134910]=(3.06272659,.062346),
         };
+        // 3ce39377 introduced per-approach branch consensus. Independent
+        // OpenCV IPPE on the same captured/native detector corners, followed
+        // by the specified cumulative min circular-distance cost (candidate
+        // labels are arbitrary, either initial tie converges at 75550).
+        var consensusOracle = new Dictionary<uint,double>
+        {
+            [75550]=3.12440101,[75960]=3.08527609,[78120]=3.09984642,
+            [129370]=3.08917342,[129640]=3.08948134,[130115]=3.11161698,
+            [133495]=3.08834037,[134775]=3.09787199,[134845]=3.10256755,
+            [134910]=3.07784247,
+        };
         var flat=Replay(true); var stock=Replay(false);
         Assert.True(flat.Count>=9); Assert.True(stock.Count>=9);
         foreach(var observation in flat)
         {
             Assert.Equal(0,observation.Z,5);Assert.Equal(0,observation.Tilt,5);
-            Assert.InRange(Math.Abs(Math.IEEERemainder(observation.Yaw-uprightOracle[observation.Ts].Yaw,Math.Tau)),0,.001);
+            // The first pair has equal consensus cost, so either IPPE
+            // branch is valid. Subsequent frames have a measured sequence.
+            double error=observation.Ts==75080
+                ?Math.Min(Math.Abs(Math.IEEERemainder(observation.Yaw-3.06971306,Math.Tau)),Math.Abs(Math.IEEERemainder(observation.Yaw-3.06644376,Math.Tau)))
+                :Math.Abs(Math.IEEERemainder(observation.Yaw-consensusOracle[observation.Ts],Math.Tau));
+            Assert.InRange(error,0,.001);
             Assert.Equal(observation.Ts,observation.MarkerStamp);
         }
         Assert.Contains(stock,p=>Math.Abs(p.Z)>5&&p.Tilt>5*Math.PI/180);

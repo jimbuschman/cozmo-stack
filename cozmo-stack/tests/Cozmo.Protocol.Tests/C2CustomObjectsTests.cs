@@ -380,9 +380,47 @@ public sealed class C2CustomObjectsTests
         f.Robot.ActionList.Cancel(drive.Tag);f.Rig.Tick();await pending.WaitAsync(TimeSpan.FromSeconds(4));
         uint stale=f.Robot.StoredState!.Timestamp;
         while(unchecked(f.Robot.StoredState!.Timestamp-stale)<2200)f.Motors();
-        var staleResult=await BridgeCommandTests.Invoke(bridge,"go-to-object",JsonSerializer.Serialize(new {objectId=obj.ObjectId,stopShortMm=100}));
-        Assert.Equal("not-admitted",staleResult.GetProperty("status").GetString());
-        Assert.Contains("fresh",staleResult.GetProperty("detail").GetString());
+        var staleTurn=BridgeCommandTests.Invoke(bridge,"turn-to-object",JsonSerializer.Serialize(new {objectId=obj.ObjectId}));
+        Assert.IsType<NativeTurnTowardsObjectRunner>(f.Robot.ActionList.GetCurrentAction());
+        for(int i=0;i<60&&!staleTurn.IsCompleted;i++){f.Motors();await Task.Delay(5);}
+        Assert.Equal(0u,(await staleTurn.WaitAsync(TimeSpan.FromSeconds(4))).GetProperty("engineResult").GetUInt32());
+        var staleDrive=BridgeCommandTests.Invoke(bridge,"go-to-object",JsonSerializer.Serialize(new {objectId=obj.ObjectId,stopShortMm=100}));
+        var staleAction=Assert.IsType<DriveToPoseAction>(f.Robot.ActionList.GetCurrentAction());
+        f.Robot.ActionList.Cancel(staleAction.Tag);f.Rig.Tick();
+        Assert.True((await staleDrive.WaitAsync(TimeSpan.FromSeconds(4))).GetProperty("admitted").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StaleGoToObjectUsesNativeArrivalVerificationAndMissingNotice(bool seen)
+    {
+        using var dir=new TempFolder();using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path));
+        Prepare(f);using var bridge=new CozmoBridge(f.Rig.Robot);var def=await Define(f,bridge);
+        for(uint i=700;i<705;i++){f.Motors();Frame(f,def,i,180);}
+        var obj=Assert.Single(f.M.World.LocatedObjects.Where(o=>o.Type==def.Type));
+        uint before=f.Robot.StoredState!.Timestamp;
+        while(unchecked(f.Robot.StoredState!.Timestamp-before)<2200)f.Motors();
+        var notices=new List<CustomObjectNotice>();
+        f.Rig.Engine.C2CustomObjectChanged+=n=>notices.Add(n);
+        var pending=BridgeCommandTests.Invoke(bridge,"go-to-object",JsonSerializer.Serialize(new {objectId=obj.ObjectId,stopShortMm=500}));
+        bool turning=false;uint frame=1000;
+        for(int i=0;i<200&&!pending.IsCompleted;i++)
+        {
+            f.Motors();
+            if(f.Robot.ActionList.GetCurrentAction() is NativeTurnTowardsObjectRunner)turning=true;
+            if(turning)Frame(f,def,frame++,seen?180:null);
+            await Task.Delay(5);
+        }
+        var result=await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(turning,result.GetRawText());
+        Assert.Equal(seen?0u:0x0300001Du,result.GetProperty("engineResult").GetUInt32());
+        Assert.Equal(!seen,Assert.Single(f.Robot.C2CustomSightings).Missing);
+        // Native action completion may resume on another thread and enqueue the
+        // host notice after the last simulation tick's delivery batch. Drain
+        // that normal app boundary explicitly, not by adding production timing.
+        f.Rig.Engine.DrainAppDelivery();
+        Assert.Equal(seen?0:1,notices.Count(n=>n.Type=="custom-object-missing"));
     }
     [Theory]
     [InlineData(false,true,false)]

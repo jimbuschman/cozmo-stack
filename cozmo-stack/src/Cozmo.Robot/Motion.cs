@@ -268,7 +268,12 @@ public sealed partial class CozmoMotion
         };
 
     /// <summary>Queues a turn toward an observed object; cancellation targets this action.</summary>
-    public async Task<AiTurnToObjectActionResult> QueueAiTurnToObjectAsync(uint objectId, float maximumTurnRadians, CancellationToken cancellationToken = default)
+    public Task<AiTurnToObjectActionResult> QueueAiTurnToObjectAsync(uint objectId, float maximumTurnRadians, CancellationToken cancellationToken = default)
+        => QueueAiTurnToObjectAsync(objectId,maximumTurnRadians,false,cancellationToken);
+
+    // Native DriveToObjectAction's arrival turn enables verification (0x00559392);
+    // the public TurnTowardsObject request still uses verify=false.
+    internal async Task<AiTurnToObjectActionResult> QueueAiTurnToObjectAsync(uint objectId, float maximumTurnRadians, bool verify, CancellationToken cancellationToken = default)
     {
         if (objectId > int.MaxValue) return new(false, null, "Object ID must be a nonnegative signed world ID");
         if (!float.IsFinite(maximumTurnRadians)) return new(false, null, "Maximum turn angle must be finite");
@@ -287,7 +292,7 @@ public sealed partial class CozmoMotion
             uint tag = AllocateAiTag();
             if (tag == 0) return new(false, null, "No external action tag is available");
             bool Current() => AiOwnerReady(engine, owner) && !runtime.IsRetired && ReferenceEquals(owner.NativeBehaviorRuntime, runtime);
-            action = new Vision.NativeTurnTowardsObjectRunner(manipulation, objectId, Vision.NativeTurnTowardsObjectRunner.AnyCode, maximumTurnRadians, false, false);
+            action = new Vision.NativeTurnTowardsObjectRunner(manipulation, objectId, Vision.NativeTurnTowardsObjectRunner.AnyCode, maximumTurnRadians, verify, false);
             action.ConfigurePublicRequest(owner, Current);
             task = AdmitAiAction(action, owner, tag, cancellationToken, "Native object turn ended", true, Current);
         }

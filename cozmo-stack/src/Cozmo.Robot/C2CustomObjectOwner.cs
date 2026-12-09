@@ -121,6 +121,20 @@ public sealed partial class EngineRobot
         }
     }
 
+    // C2 host navigation adapter: native DriveToObject turns and verifies on
+    // arrival (0x00559392, 0x0054AED8); the native verifier failure is 0x0300001D.
+    // Do not erase another observation that arrived after verification began.
+    internal void C2MarkNavigationMissing(uint id,uint origin,CustomObjectDefinition definition,uint lastSeen)
+    {
+        if(Lifetime.Destroying||!ReferenceEquals(this,Engine.Robot)||CurrentOriginId!=origin||
+            !_customMemory.TryGetValue(id,out var memory)||memory.Last.Missing||
+            memory.Last.OriginId!=origin||!ReferenceEquals(memory.Last.Definition,definition)||
+            memory.Last.LastSeenTimestamp!=lastSeen)return;
+        memory.Last=memory.Last with {Missing=true};
+        memory.VisibleSince=memory.LastVisible=null;
+        CustomNotice("custom-object-missing",memory.Last,StoredState?.Timestamp);
+    }
+
     private void CustomNotice(string type,CustomObjectSighting sighting,uint? eventTimestamp=null)
     {
         double? distance=null,bearing=null;

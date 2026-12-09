@@ -335,6 +335,10 @@ public sealed class M3M4ReviewFixTests
         }
         finally { f.Vision.SkipProcessorPass=false; }
         Assert.True(SpinWait.SpinUntil(()=>f.Vision.FramesProcessed>0,TimeSpan.FromSeconds(5)));
+        // FramesProcessed advances before the deferred marker source logs
+        // dispatch (VisionSystem.Commit result tail). Wait for that actual
+        // public diagnostic as well, rather than race the worker.
+        Assert.True(SpinWait.SpinUntil(()=>f.Logs.Any(e=>e.Name=="VisionComponent.UpdateVisionMarkers.OldOrigin"),TimeSpan.FromSeconds(5)));
         Assert.NotEmpty(f.Vision.LastResult!.Markers);Assert.Equal(0,worldCalls);
         Assert.Contains(f.Logs,e=>e.Name=="VisionComponent.UpdateVisionMarkers.OldOrigin");
     }

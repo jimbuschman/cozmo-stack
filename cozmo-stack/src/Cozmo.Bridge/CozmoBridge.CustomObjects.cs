@@ -218,6 +218,11 @@ public sealed partial class CozmoBridge
             nextOffset=offset+page.Length<objects.Length?offset+page.Length:(int?)null}));
     }
 
+    private bool CustomNavigationSafe(EngineRobot owner)=>
+        Robot.Sensors.OffTreadsState==OffTreadsState.OnTreads&&!Robot.Sensors.OnChargerContacts&&!Robot.Sensors.OnChargerPlatform&&
+        !Robot.Sensors.CliffDetectedNow&&!Robot.Sensors.CliffDetectedByEvent&&Robot.Sensors.CliffSensorEnabled&&
+        owner.BehaviorManagerOwner?.IsReactionTriggerEnabled(Cozmo.Robot.Behavior.ReactionTrigger.CliffDetected)==true;
+
     // Generic ID target, never a remembered/unlocated object. Native object
     // turn and pose-drive handlers remain the only motion paths; host stop-short
     // geometry is the same policy as go-to-place.
@@ -227,6 +232,7 @@ public sealed partial class CozmoBridge
         Task<CommandResult> action;WorldPose? here;
         EngineRobot? owner;uint origin;
         ObjectType? activeType=null;
+        CustomObjectDefinition? activeDefinition=null;
         object? customGoal=null;
         using(engine.EnterSynchronousOwner())
         using(Robot.LocalizationWorld.EnterPoseMutation())
@@ -236,25 +242,21 @@ public sealed partial class CozmoBridge
             if(owner is null||here is null||owner.Lifetime.Destroying)return CommandResult.NotReady();
             if(Robot.LocalizationWorld.GetLocatedObjectByIdHelper(id) is not {IsLocated:true} obj||obj.OriginId!=here.OriginId)
                 return Refused("Object is not located in the current origin");
-            if(Robot.Sensors.OffTreadsState!=OffTreadsState.OnTreads||Robot.Sensors.OnChargerContacts||Robot.Sensors.OnChargerPlatform||
-                Robot.Sensors.CliffDetectedNow||Robot.Sensors.CliffDetectedByEvent||!Robot.Sensors.CliffSensorEnabled||
-                owner.BehaviorManagerOwner?.IsReactionTriggerEnabled(Cozmo.Robot.Behavior.ReactionTrigger.CliffDetected)!=true)
-                return Refused("Robot is not safe to navigate now");
+            if(!CustomNavigationSafe(owner))return Refused("Robot is not safe to navigate now");
             if(owner.ActionList.ExternalActionsDisabled)return Refused("External actions are disabled by a reaction");
             origin=here.OriginId;
             CustomObjectSighting? latest=null;
             if(obj.CustomDefinition is {} definition)
             {
                 // Native observed-object commit 0x00621146..0x006211DC supplies
-                // LastObservedTimestamp and pose. A C2 navigation starts only
-                // from a currently installed, fresh confirmed sighting.
+                // LastObservedTimestamp and pose. Like the native located-ID lookup
+                // (0x0054A1F0, 0x00559650), age alone does not invalidate it.
                 latest=owner.C2CustomSightings.FirstOrDefault(s=>s.ObjectId==id&&s.OriginId==origin&&!s.Missing&&ReferenceEquals(s.Definition,definition));
                 if(latest is null||!owner.C2CustomObjectDefinitions.Any(d=>ReferenceEquals(d,definition))||
-                    latest.LastSeenTimestamp!=obj.LastObservedTimestamp||owner.StoredState is not {} state||
-                    unchecked((int)(state.Timestamp-latest.LastSeenTimestamp)) is <0 or >2000)
-                    return Refused("Custom object needs a fresh current-origin sighting within 2 s");
+                    latest.LastSeenTimestamp!=obj.LastObservedTimestamp)
+                    return Refused("Custom object is not located from a current-origin sighting");
                 if(customNavigation.Contains((owner,definition.Type)))return Refused("Custom object navigation already active");
-                activeType=definition.Type;
+                activeType=definition.Type;activeDefinition=definition;
             }
             if(activeType is {} type)customNavigation.Add((owner,type));
             try
@@ -283,12 +285,43 @@ public sealed partial class CozmoBridge
         try
         {
             var result=await action.ConfigureAwait(false);
-            if(customGoal is not null)result=result with {Report=customGoal};
+            Task<CommandResult>? verifyAction=null;
+            uint verifyLastSeen=0;
             using(engine.EnterSynchronousOwner())
+            using(Robot.LocalizationWorld.EnterPoseMutation())
             {
                 if(!ReferenceEquals(owner,engine.Robot)||owner!.Lifetime.Destroying)return result with {Status="owner-retired",OwnerRetired=true};
                 if(owner.CurrentOriginId!=origin)return result with {Status="unknown",Detail="Pose origin changed during navigation"};
+                // Native skips arrival verification when carrying the target (0x00559366..0x00559380).
+                if(!turnOnly && activeDefinition is not null && result.EngineResult==0 && result.Admitted==true &&
+                    owner.CarryingOwner?.CarriedObjectId!=id && owner.CarryingOwner?.CarriedOnTopId!=id)
+                {
+                    if(!CustomNavigationSafe(owner)||owner.ActionList.ExternalActionsDisabled)
+                        return result with {Status="unknown",EngineResult=null,EngineResultName=null,Detail="Arrival verification unavailable: robot not safe to navigate now",Report=customGoal};
+                    // CustomObject cannot generate the cube pre-action pose. The
+                    // C2 stop-short drive above remains host geometry; reuse the
+                    // native DriveToObject arrival turn with verify=true (0x00559392).
+                    var sighting=owner.C2CustomSightings.FirstOrDefault(s=>s.ObjectId==id&&s.OriginId==origin&&ReferenceEquals(s.Definition,activeDefinition));
+                    if(sighting is null)return CommandResult.Action(true,0x03000004,"Object no longer exists on arrival",false,customGoal);
+                    verifyLastSeen=sighting.LastSeenTimestamp;
+                    verifyAction=FromAction(Robot.Motion.QueueAiTurnToObjectAsync(id,0,true,token));
+                }
             }
+            if(verifyAction is not null)
+            {
+                result=await verifyAction.ConfigureAwait(false);
+                using(engine.EnterSynchronousOwner())
+                using(Robot.LocalizationWorld.EnterPoseMutation())
+                {
+                    if(!ReferenceEquals(owner,engine.Robot)||owner!.Lifetime.Destroying)return result with {Status="owner-retired",OwnerRetired=true};
+                    if(owner.CurrentOriginId!=origin)return result with {Status="unknown",Detail="Pose origin changed during navigation"};
+                    // BAD_OBJECT if the located ID disappeared; VISUAL_OBSERVATION_FAILED
+                    // when no 0x44 matched inside the native ten-image window.
+                    if(result.EngineResult is 0x03000004 or 0x0300001D)
+                        owner.C2MarkNavigationMissing(id,origin,activeDefinition!,verifyLastSeen);
+                }
+            }
+            if(customGoal is not null)result=result with {Report=customGoal};
             return result;
         }
         finally
