@@ -180,6 +180,20 @@ public sealed partial class CozmoMotion
                     recovery=QueueAiGotoPoseAsync((float)goal.XMm,(float)goal.YMm,(float)goal.HeadingRad,cancel);
                 }
                 var restored=await recovery.ConfigureAwait(false);
+                // The viewing pose only has to show the charger. The engine's DriveToPoseAction fails a finished path that
+                // ends outside its goal tolerance (DoneNotInPlace, FAILED_TRAVERSING_PATH); robot session 2026-12-09 ended
+                // 11.2 mm short with the marker in every frame. Re-observe from there; Reobserve still needs a fresh sighting.
+                if(restored is {Admitted:true,OwnerRetired:false} && restored.EngineResult==(uint)ActionResult.FailedTraversingPath &&
+                    !cancel.IsCancellationRequested)
+                {
+                    using(engine.EnterSynchronousOwner())
+                    {
+                        if(C2DockUnsafe(owner,manager) is {} unsafeAfter)return unsafeAfter;
+                        if(_robot.Sensors.OffTreadsState!=OffTreadsState.OnTreads||_robot.Sensors.OnChargerPlatform)return "view recovery ended: "+restored.Detail;
+                    }
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: viewing pose reached outside the path tolerance; re-observing from here");
+                    return await Reobserve(origin).ConfigureAwait(false);
+                }
                 if(!restored.Admitted||restored.EngineResult!=0||restored.OwnerRetired)return "view recovery ended: "+restored.Detail;
                 return await Reobserve(origin).ConfigureAwait(false);
             }

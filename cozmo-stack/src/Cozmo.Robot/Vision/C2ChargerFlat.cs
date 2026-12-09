@@ -44,7 +44,8 @@ public sealed partial class BlockWorld
         // C2 selects the branch nearer the multi-view consensus yaw (C2ChargerBranchConsensus),
         // falling back to the lower raw planar reprojection RMS on an exact tie.
         // The raw fit is still used for native marker association, not for stored pose.
-        var fit=C2ChargerGroundFit.Solve(camera,rootPose,ground.Translation.Z,marker.CornersOnObject(),observation.Corners,_c2ChargerConsensus,CurrentOriginId);
+        var fit=C2ChargerGroundFit.Solve(camera,rootPose,ground.Translation.Z,marker.CornersOnObject(),observation.Corners,
+            owner.Engine.Options.C2.ChargerConsensus?_c2ChargerConsensus:null,CurrentOriginId);
         if(fit is null)
         {
             owner.Engine.EmitStackLog($"C2:charger-flat: skipped marker t={stamp}: no finite planar fit");
