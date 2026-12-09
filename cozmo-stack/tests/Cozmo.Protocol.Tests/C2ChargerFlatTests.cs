@@ -39,6 +39,33 @@ public sealed class C2ChargerFlatTests
         Assert.Null(BlockWorld.C2FlatChargerPose(vertical,0));
     }
 
+    [Theory]
+    [InlineData(-.35f,-.20f,7)]
+    [InlineData(.35f,.10f,-3)]
+    [InlineData(0f,-.08f,0)]
+    public void GroundFitRecoversKnownPoseFromCalibratedCorners(float yawOffset,float head,float ground)
+    {
+        using var robot=new Pose3d(Rotation3d.Identity,new Vec3(0,0,ground));
+        using var cameraPose=HeadGeometry.CameraPoseInWorld(robot,head);
+        var camera=new CameraModel(CameraCalibration.Nominal(),cameraPose);
+        const double x=150,y=12;
+        double yaw=yawOffset;
+        using var actual=new Pose3d(Rotation3d.FromAngleAxis((float)yaw,new Vec3(0,0,1)),new Vec3(x,y,ground));
+        var corners=ChargerGeometry.Markers[0].CornersOnObject();
+        var pixels=corners.Select(p=>camera.Project(actual.Apply(p))!.Value).ToArray();
+        var solved=PoseEstimation.Solve(camera,corners,pixels);
+        Assert.NotNull(solved);
+        using var relative=solved.ObjectInCamera;using var raw=cameraPose.Compose(relative);
+        var fit=C2ChargerGroundFit.Solve(camera,raw,ground,corners,pixels);
+        Assert.NotNull(fit);using var pose=fit.Pose;
+        Assert.InRange(Math.Abs(pose.Translation.X-x),0,.03);
+        Assert.InRange(Math.Abs(pose.Translation.Y-y),0,.03);
+        Assert.Equal(ground,pose.Translation.Z,5);
+        Assert.InRange(Math.Abs(Math.IEEERemainder(pose.AngleAroundZ-yaw,Math.Tau)),0,.0003);
+        Assert.InRange(fit.Rms,0,.001);
+        Assert.Equal(Math.Min(fit.FitRmsA,fit.FitRmsB),fit.Rms);
+    }
+
     private static Fixture Create(bool enabled) => new(sourceNvEmpty:true,engineOptions:new CozmoEngineOptions
     {
         ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",C2=CozmoC2Settings.Baseline with {ChargerFlat=enabled}
@@ -67,18 +94,19 @@ public sealed class C2ChargerFlatTests
     {
         var flat=Replay(true); var stock=Replay(false);
         Assert.True(flat.Count>=9); Assert.True(stock.Count>=9);
-        // Independent shipped PnP replay, projected through the exposure-time head/root pose.
-        // The raw yaw itself varies by 2.53 degrees from its median; flattening must not smooth it.
-        var projectedDegrees = new Dictionary<uint,double>
+        // Independent trust-region least-squares of the native detector's four corners,
+        // historical camera and shipped geometry under the authorized ground constraint.
+        // DOCK-POSE-AMBIGUITY-1 documents the high residual/absolute-yaw caveat.
+        var constrainedYaw = new Dictionary<uint,double>
         {
-            [75080]=175.09436,[75550]=174.27316,[75960]=175.22497,[78120]=175.95030,
-            [129370]=177.31615,[129640]=174.79029,[130115]=173.66400,[133495]=174.57956,
-            [134775]=174.46531,[134845]=174.08936,[134910]=175.10252
+            [75080]=2.26647588,[75550]=2.26620019,[75960]=2.26693368,[78120]=2.26707324,
+            [129370]=2.28114947,[129640]=2.28421444,[130115]=2.28570360,[133495]=2.28717206,
+            [134775]=2.28483264,[134845]=2.28736313,[134910]=2.28750762
         };
         foreach(var observation in flat)
         {
             Assert.Equal(0,observation.Z,5);Assert.Equal(0,observation.Tilt,5);
-            Assert.InRange(Math.Abs(Math.IEEERemainder(observation.Yaw*180/Math.PI-projectedDegrees[observation.Ts],360)),0,.05);
+            Assert.InRange(Math.Abs(Math.IEEERemainder(observation.Yaw-constrainedYaw[observation.Ts],Math.Tau)),0,.001);
             Assert.Equal(observation.Ts,observation.MarkerStamp);
         }
         Assert.Contains(stock,p=>Math.Abs(p.Z)>5&&p.Tilt>5*Math.PI/180);

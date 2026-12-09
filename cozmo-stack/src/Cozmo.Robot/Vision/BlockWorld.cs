@@ -2226,7 +2226,7 @@ public sealed partial class BlockWorld
                 var flatOwner = instance.Type==ObjectType.Charger_Basic ? NativeSnapshotOwner?.Invoke() : null;
                 bool constrain = flatOwner?.Engine.Options.C2.ChargerFlat==true;
                 using var chargerFlat = constrain
-                    ? C2FlattenObservedCharger(flatOwner!,rootPose,seenMarkers[0].Timestamp,pd,nativeComputedPose) : null;
+                    ? C2FlattenObservedCharger(flatOwner!,rootPose,seenMarkers[0].Timestamp,pd,nativeComputedPose,camera,seed.Known,seed.Seen) : null;
                 if(constrain && (chargerFlat is null || flatOwner!.Lifetime.Destroying || !ReferenceEquals(NativeSnapshotOwner?.Invoke(),flatOwner)))
                     continue; // no historical ground plane or planar normal: do not store a guessed pose.
                 var placed = chargerFlat ?? uprightCube ?? (instance.IsActive ? ClampPoseToFlat(rootPose, CreationFlatClampAngleRad) : rootPose);   // 0x00625578
