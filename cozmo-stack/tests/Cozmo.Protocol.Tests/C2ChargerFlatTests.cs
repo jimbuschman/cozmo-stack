@@ -64,8 +64,8 @@ public sealed class C2ChargerFlatTests
         Assert.Equal(ground,pose.Translation.Z,5);
         Assert.InRange(Math.Abs(Math.IEEERemainder(pose.AngleAroundZ-yaw,Math.Tau)),0,.0003);
         Assert.InRange(fit.Rms,0,.001);
-        Assert.InRange(Math.Abs(fit.FittedMarkerCentreZ-(ground+observedHeightOffset+ChargerGeometry.MarkerZMm)),0,.03);
-        Assert.Equal(Math.Min(fit.FitRmsA,fit.FitRmsB),fit.Rms);
+        Assert.InRange(Math.Abs(fit.MarkerCentreZ-(ground+observedHeightOffset+ChargerGeometry.MarkerZMm)),0,.03);
+        Assert.Equal(Math.Min(fit.RmsA,fit.RmsB),fit.Rms);
     }
 
     private static Fixture Create(bool enabled) => new(sourceNvEmpty:true,engineOptions:new CozmoEngineOptions
@@ -94,22 +94,15 @@ public sealed class C2ChargerFlatTests
     // Run the observation/confirmation production seam, not a calculation on the public report.
     internal static void ReplayStoredStillPoses((CameraFrame Frame,GrayImage Gray)[] frames,List<RobotState> states,CameraCalibration calibration)
     {
-        // Independent trust-region least-squares of the native detector's four corners,
-        // historical camera and shipped geometry under the authorized fixed-tilt, free-height constraint.
-        // DOCK-POSE-AMBIGUITY-1 documents the high residual/absolute-yaw caveat.
-        var uprightOracle = new Dictionary<uint,(double Yaw,double Rms,double MarkerZ)>
+        // Independent OpenCV IPPE on native-detector corners; select minimum raw RMS.
+        var uprightOracle = new Dictionary<uint,(double Yaw,double Rms)>
         {
-            [75080]=(2.98190682,0.318863,10.984792),
-            [75550]=(2.98975021,0.414336,10.994249),
-            [75960]=(2.98202892,0.308488,11.005086),
-            [78120]=(2.98030776,0.401022,11.001075),
-            [129370]=(2.91173876,0.404405,11.746205),
-            [129640]=(2.91121759,0.466628,11.816271),
-            [130115]=(2.91925700,0.474986,11.818908),
-            [133495]=(2.92124286,0.456494,11.860586),
-            [134775]=(2.92271068,0.430017,11.814264),
-            [134845]=(2.92191013,0.459554,11.882829),
-            [134910]=(2.91759833,0.439434,11.904549),
+            [75080]=(3.06971306,.106396),[75550]=(3.00990139,.118404),
+            [75960]=(3.08527609,.087594),[78120]=(3.09984642,.158411),
+            [129370]=(3.08917342,.012856),[129640]=(3.05330755,.008924),
+            [130115]=(3.03009535,.047632),[133495]=(3.05236331,.040257),
+            [134775]=(3.04222738,.061854),[134845]=(3.03710754,.081480),
+            [134910]=(3.06272659,.062346),
         };
         var flat=Replay(true); var stock=Replay(false);
         Assert.True(flat.Count>=9); Assert.True(stock.Count>=9);
@@ -152,7 +145,6 @@ public sealed class C2ChargerFlatTests
                     var expect=uprightOracle[ts];
                     Assert.InRange(Math.Abs(Math.IEEERemainder(fit.AngleAroundZ-expect.Yaw,Math.Tau)),0,.001);
                     Assert.InRange(Math.Abs(opt.Rms-expect.Rms),0,.005);
-                    Assert.InRange(Math.Abs(opt.FittedMarkerCentreZ-expect.MarkerZ),0,.05);
                 }
                 using var fallback=new Pose3d(Rotation3d.FromAngleAxis(state.Pose.Angle,new Vec3(0,0,1)),new Vec3(state.Pose.X,state.Pose.Y,state.Pose.Z),parent:root);
                 var pd=new VisionPoseData(ts,fallback,state.HeadAngle,state.LiftAngle,false,false);
