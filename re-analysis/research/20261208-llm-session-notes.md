@@ -139,3 +139,33 @@ Builds on main 879bafea plus two uncommitted C2 changes (below). Same desk, room
 2. Motion blur at maximum exposure during firmware steering (result 6). The firmware gives up after about 0.5 s without a 0x48 correction.
 3. UnexpectedMovement fires on the final reverse onto the charger; the dock completed anyway.
 4. DriveOffCharger leaves freeplay running; for docking tests it must be off.
+
+## 8. Docking, 2026-12-09 afternoon (Claude, live)
+
+Same desk and room light. Bundles 20261209-121308 through 153121-LLM-SESSION. Committed as 0f1faf7b and b9afdf70.
+**Result: about 2 docks in 3.** 6 of 9 standard docks (drive off, turn, mount) on the committed setup, 18-21 s each when
+they work; recoveries from wherever a failed dock left him mostly worked too. 0 of 3 before these changes.
+
+**Fixed:**
+- **Firmware starved of corrections (`C2:dock-gap-bridge`, Vector's 1000 ms window).** Close in, the marker dropped out
+  and every line-up ended `TooLongWithoutErrorSignal` (505 ms). Frames without the marker now still send the engine's
+  own error signal from the stored marker pose, computing that frame's history state (`ComputeAndInsertNative`; the
+  engine computes one only for marker frames, so the first build's bridge failed with "result 1" on every frame).
+- **Crest past -15 deg (`C2:dock-ignore-pitch`, operator decision).** 7 of 15 reverses read -15.0..-16.0 deg at the
+  ramp crest; the engine's backup stop (0x0054E7C2..0x0054E7DE) then drove him off. Contacts-first success, distance and
+  timeout stay.
+- **Climbed without contacts:** one more engine backup instead of the forward recovery. **Turn refused off axis:**
+  re-line-up instead of driving off. **View drive ends a few mm outside the engine's tolerance** (DoneNotInPlace):
+  re-observe from there.
+- **`C2:charger-consensus`** is now its own switch, on at MCP startup.
+
+**Measured: line-up heading against the seated heading** (the platform holds him square, so the seated heading is the
+truth), 10 seated docks: the last lower-RMS frame before the reverse 2.4 deg mean (max 5.9); the consensus 4.6; every
+multi-frame median 3.8-4.6. So his own heading drifts a few degrees between line-up and seat. With the consensus off
+the per-frame yaw jittered and the C2 axis check refused three times in a row (worse), so it stays on.
+
+**Still open: line-up precision.** Every remaining failure starts the blind reverse misaligned: heading error at the
+end of the line-up ranges 1-20 deg between attempts, and a bad one backs past the ramp (pitch never changes) or into
+its side (one tread stalls). Next: record what the firmware receives during the line-up (each 0x48 correction and the
+robot pose) and compare with where he ends up, to tell marker-reading error from firmware following. No more tuning
+until that is measured.
