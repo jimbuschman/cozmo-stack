@@ -883,6 +883,7 @@ public sealed partial class EngineRobot
     internal EngineRobot(CozmoEngine engine, bool queueConnectionReads = false,uint robotId=CozmoEngine.RobotId)
     {
         Engine = engine;
+        C2ExploreFloorConfirmed = engine.ClaimExploreFloor();
         engine.NvStorage?.EnsureBackup(); // M15-038: the new Robot's NV owner precedes Messaging's first C9 subscription.
         NativeRobotId=robotId;
         Idle = new IdleTimeoutComponent(this);

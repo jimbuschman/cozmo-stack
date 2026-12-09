@@ -155,15 +155,11 @@ public sealed class C2SurfaceBoundaryTests
     }
 
     [Fact]
-    public void ExploreDoesNotChooseFrontierOutsideBoundary()
+    public void StockRoamingTargetsAreFilteredByConfirmedBoundary()
     {
-        var map=new MemoryMap();var surface=Rect(-260,260);
-        map.ReadC2SurfaceBoundary=()=>surface;
-        var result=CozmoBridge.ChooseExploreLeg(map,new(0,0),0,[],minimum:150,preferred:600);
-        Assert.NotNull(result);
-        Assert.True(surface.Allows(new(result.Value.XMm,result.Value.YMm)));
-        map.ReadC2SurfaceBoundary=()=>Rect(-100,100);
-        Assert.Null(CozmoBridge.ChooseExploreLeg(map,new(0,0),0,[],minimum:150,preferred:600));
+        var surface=Rect(-260,260);
+        var roaming=new Cozmo.Robot.Behavior.StockRoamingDestinations(new RoomPose(0,0,0),new Cozmo.Robot.Animation.EngineRandom(29));
+        while(roaming.Next() is {} goal) Assert.True(surface.Allows(new(goal.XMm,goal.YMm)));
     }
 
     [Fact]

@@ -640,8 +640,15 @@ public sealed partial class CozmoMotion
         CancellationToken cancellationToken = default) =>
         QueueAiGotoPoseAsync(xMm, yMm, angleRad, null, cancellationToken);
 
-    public async Task<AiDriveActionResult> QueueAiGotoPoseAsync(float xMm, float yMm, float angleRad,
-        Manipulation.PathMotionProfile? motionProfile, CancellationToken cancellationToken)
+    public Task<AiDriveActionResult> QueueAiGotoPoseAsync(float xMm, float yMm, float angleRad,
+        Manipulation.PathMotionProfile? motionProfile, CancellationToken cancellationToken) =>
+        QueueAiPoseCoreAsync(xMm, yMm, angleRad, motionProfile, false, cancellationToken);
+
+    internal Task<AiDriveActionResult> QueueAiStockRoamAsync(float xMm, float yMm, float angleRad,
+        CancellationToken cancellationToken) => QueueAiPoseCoreAsync(xMm, yMm, angleRad, null, true, cancellationToken);
+
+    private async Task<AiDriveActionResult> QueueAiPoseCoreAsync(float xMm, float yMm, float angleRad,
+        Manipulation.PathMotionProfile? motionProfile, bool stockRoam, CancellationToken cancellationToken)
     {
         if (!float.IsFinite(xMm) || !float.IsFinite(yMm) || !float.IsFinite(angleRad))
             return new(false, null, "Pose coordinates and angle must be finite");
@@ -649,18 +656,21 @@ public sealed partial class CozmoMotion
         var engine = _robot.Engine;
         var owner = engine.Robot;
         Manipulation.DriveToPoseAction action;
+        Manipulation.NativeStockRoamingRunner? roaming = null;
         Task<AiHeadActionResult> task;
         using (engine.EnterSynchronousOwner())
         {
             if (cancellationToken.IsCancellationRequested) return new(false, null, "Request cancelled before admission");
             if (owner is null || !AiOwnerReady(engine, owner)) return new(false, null, "Robot is not ready for an action");
+            if (stockRoam && !owner.C2ExploreFloorConfirmed) return new(false, null, "Operator floor confirmation is absent or revoked");
             var runtime = owner.NativeBehaviorRuntime;
             if (runtime is null || runtime.IsRetired || runtime.Manipulation is not { } manipulation || !owner.HasExternalInterface)
                 return new(false, null, "MISSING: original pose-drive owner unavailable");
             uint tag = AllocateAiTag();
             if (tag == 0) return new(false, null, "No external action tag is available");
             bool Current() => !owner.Lifetime.Destroying && ReferenceEquals(engine.Robot, owner) &&
-                !runtime.IsRetired && ReferenceEquals(owner.NativeBehaviorRuntime, runtime);
+                !runtime.IsRetired && ReferenceEquals(owner.NativeBehaviorRuntime, runtime) &&
+                (!stockRoam || owner.C2ExploreFloorConfirmed);
             using (manipulation.World.EnterPoseMutation())
             {
                 if (!owner.TryGetNativeOriginOwner(owner.CurrentOriginId, out var origin) || origin?.Node is null)
@@ -677,12 +687,24 @@ public sealed partial class CozmoMotion
                 action = new Manipulation.DriveToPoseAction(manipulation, false, false, owner, Current);
                 action.SetNativeGoals(new[] { goal });
             }
-            task = AdmitAiAction(action, owner, tag, cancellationToken, "Native pose drive ended", true,
+            ActionRunner parent = action;
+            if (stockRoam)
+            {
+                // BehaviorLookAround 0x005C4A5E..0x005C4AF2: parallel head/lift,
+                // then the single-goal DriveToPose (0x005C4A4A). Head -5 degrees,
+                // tolerance 0x3D0EFA35, variability zero; lift 32mm, 5mm, zero.
+                var head = CreateNativeHeadChild(-5f * MathF.PI / 180, GameHeadToleranceRad,
+                    ActionDefaultHeadSpeedRadPerSec, ActionDefaultHeadAccelRadPerSec2, owner, Current);
+                var lift = CreateNativeLiftChild(32, 5, owner, Current);
+                var pose = new CompoundActionParallel(() => engine.Timer.SecondsF, head, lift);
+                parent = roaming = new Manipulation.NativeStockRoamingRunner(owner, Current, pose, action);
+            }
+            task = AdmitAiAction(parent, owner, tag, cancellationToken, "Native pose drive ended", true,
                 () => Current() && AiOwnerReady(engine, owner), motionProfile);
         }
         var result = await task.ConfigureAwait(false);
         return new(result.Admitted, result.EngineResult,
-            action.HostUnavailable is null ? result.Detail : "MISSING: " + action.HostUnavailable, result.OwnerRetired);
+            (roaming?.HostUnavailable ?? action.HostUnavailable) is { } gap ? "MISSING: " + gap : result.Detail, result.OwnerRetired);
     }
 
     /// <summary>
@@ -856,6 +878,7 @@ public sealed partial class CozmoMotion
         else if(action is Manipulation.NativeDriveToMountChargerRunner mount){mount.AiNativeEnded=completion;mount.AiOwner=owner;}
         else if(action is Manipulation.AiCubeTrickCompound trick)trick.AiNativeEnded=completion;
         else if(action is Manipulation.NativeDriveToPlaceOnBeaconRunner placeOn){placeOn.AiNativeEnded=completion;placeOn.AiOwner=owner;}
+        else if (action is Manipulation.NativeStockRoamingRunner stockRoam) stockRoam.AiNativeEnded = completion;
         else if (action is Manipulation.DriveToPoseAction pose) pose.AiNativeEnded = completion;
         else ((Manipulation.DriveStraightAction)action).AiNativeEnded=completion;
         bool tagSet = action.SetTag(tag);

@@ -22,7 +22,7 @@ public sealed class SparksLookInPlaceNativeTests
     {
         using var f = new Fixture(sourceNvEmpty:true, engineOptions:new CozmoEngineOptions {
             ResourcesPath=PickupPyramidNativeExecutionTests.Resources(), BlockPoolPath="",
-            C2=CozmoC2Settings.McpDefaults with { MapExplore=enabled } });
+            C2=CozmoC2Settings.McpDefaults with { ExploreStock=enabled } });
         using var bridge = new CozmoBridge(f.Rig.Robot);
         var pending=BridgeCommandTests.Invoke(bridge,"explore","""{"maxSeconds":1}""");
         for(int i=0;i<400&&!pending.IsCompleted;i++){f.Motors();await Task.Delay(5);}
@@ -36,26 +36,10 @@ public sealed class SparksLookInPlaceNativeTests
         Assert.DoesNotContain(manager.GetReactionLocks(),l=>l.Id.StartsWith(CozmoC2Settings.MapExploreName+":scan:"));
     }
 
-    [Fact]
-    public void ExploreLegRejectsARememberedCliffAcrossTheForwardCorridor()
-    {
-        var map = new MemoryMap();
-        var first = CozmoBridge.ChooseExploreLeg(map, new(0, 0), 0, []);
-        Assert.NotNull(first);
-        Assert.Equal(600, first.Value.XMm, 4);
-        Vec2[] footprint = [new(60, -5), new(75, -5), new(75, 5), new(60, 5)];
-        map.ReadC2Hazards = () => [new(new RoomOrigin(1, 1), MemoryMapContentType.Cliff, null, footprint, footprint, 0)];
-        var avoided = CozmoBridge.ChooseExploreLeg(map, new(0, 0), 0, []);
-        Assert.NotNull(avoided);
-        Assert.NotEqual(0, avoided.Value.HeadingRad);
-        Assert.False(map.HasCollisionRayWithTypes(new(0, 0), new(avoided.Value.XMm, avoided.Value.YMm)));
-    }
-
     [Theory]
     [InlineData("cliff")]
     [InlineData("pickup")]
     [InlineData("cancel")]
-    [InlineData("refusal")]
     public async Task ExploreUsesTheNativeScanAndPlannerAndRetiresWhenInterrupted(string interrupt)
     {
         using var f = new Fixture(preloadAnimations:true, pumpAnimations:true, sourceNvEmpty:true,
@@ -65,31 +49,13 @@ public sealed class SparksLookInPlaceNativeTests
         using var cancel = new CancellationTokenSource();
         var task = BridgeCommandTests.Invoke(bridge, "explore", """{"maxSeconds":30}""", cancel.Token);
         var manager=f.Robot.BehaviorManagerOwner!;
-        var face=Assert.IsType<FacePositionUpdatedStrategy>(Assert.Single(manager.Reactions.Where(
-            r=>r.Strategy.Trigger==ReactionTrigger.FacePositionUpdated)).Strategy);
-        var scope=Assert.Single(manager.GetReactionLocks(),l=>l.Id.StartsWith(CozmoC2Settings.MapExploreName+":scan:"));
-        Assert.Equal(new[]{"FacePositionUpdated"},scope.Triggers);
-        Assert.False(face.AddDesiredFace(1)); // same desired-target gate as a named face observation
         Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected));
         Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.RobotPickedUp));
         var scan = Assert.IsType<NativeSparksLookInPlace>(f.Runtime.Bound["Hiking_LookInPlace360"]);
-        bool Driving()
-        {
-            lock (f.Rig.Log) return f.Rig.Log.Any(line => line.Contains("C2:map-explore: driving leg 1"));
-        }
-        // The C2 replacement now uses real queued native low-head and turn
-        // actions; the face-search behavior itself must remain unused.
-        uint image=900;
-        for (int i=0; i<500 && !Driving() && !task.IsCompleted; i++)
-        {
-            f.Motors();f.Image(image++);await Task.Delay(5);
-        }
-        Assert.Equal(0u,scan.SearchIterations);
-        Assert.InRange(Math.Abs(f.Head),0,.035);
-        Assert.Contains(f.Rig.SentSince(0).OfType<SetBodyAngle>(),m=>Math.Abs(m.AngleRad)>.1);
-        Assert.True(Driving());
+        for (int i=0; i<100 && !manager.IsRunning(scan) && !task.IsCompleted; i++)
+        { f.Motors(); await Task.Delay(5); }
+        Assert.True(manager.IsRunning(scan));
         Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.FacePositionUpdated));
-        Assert.DoesNotContain(manager.GetReactionLocks(),l=>l.Id==scope.Id);
         uint stamp = f.Robot.StoredState!.Timestamp;
         var pose = new EngineGamePose(100, 0, 0, 1, 0, 0, 0, f.Robot.CurrentOriginId);
         f.Rig.Engine.DeliverObservedObjectToApp(new(stamp, (uint)ObjectFamily.LightCube, (uint)ObjectType.Block_LIGHTCUBE1,
@@ -107,30 +73,12 @@ public sealed class SparksLookInPlaceNativeTests
         }
         else if (interrupt == "pickup")
             f.Rig.Robot.Sensors.DispatchOffTreadsStateChanged(OffTreadsState.OnTreads, OffTreadsState.InAir);
-        else if (interrupt == "refusal")
-        {
-            var drive = Assert.IsType<DriveToPoseAction>(f.Robot.ActionList.GetCurrentAction());
-            drive.State = 0x03000013;
-            f.Robot.ActionList.Update();
-            for (int i = 0; i < 1000; i++)
-            {
-                f.Motors();
-                lock (f.Rig.Log)
-                    if (f.Rig.Log.Count(line => line.Contains("C2:map-explore: driving leg")) >= 2) break;
-                await Task.Delay(1);
-            }
-            lock (f.Rig.Log)
-                Assert.True(f.Rig.Log.Count(line => line.Contains("C2:map-explore: driving leg")) >= 2);
-            cancel.Cancel();
-        }
         else cancel.Cancel();
         for (int i=0; i<10 && !task.IsCompleted; i++) { f.Rig.Tick(); await Task.Delay(10); }
         var result = await task.WaitAsync(TimeSpan.FromSeconds(3));
         var report = result.GetProperty("report");
         Assert.Equal(0, report.GetProperty("completedLegs").GetInt32());
-        Assert.Contains(interrupt switch { "pickup" => "picked up", "refusal" => "cancel", _ => interrupt }, report.GetProperty("reason").GetString());
-        if (interrupt == "refusal")
-            Assert.Equal(0x03000013u, report.GetProperty("blockedLegs")[0].GetProperty("engineResult").GetUInt32());
+        Assert.Contains(interrupt switch { "pickup" => "picked up", _ => interrupt }, report.GetProperty("reason").GetString());
         Assert.Equal(21u, Assert.Single(report.GetProperty("cubeIds").EnumerateArray()).GetUInt32());
         Assert.Equal(32u, Assert.Single(report.GetProperty("chargerIds").EnumerateArray()).GetUInt32());
         Assert.Equal(-7, Assert.Single(report.GetProperty("faceIds").EnumerateArray()).GetInt32());

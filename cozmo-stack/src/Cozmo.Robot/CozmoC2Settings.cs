@@ -89,6 +89,11 @@ public sealed record CozmoC2Settings
     public bool FaceRequests { get; init; }
     public const string MapExploreName = "C2:map-explore";
     public bool MapExplore { get; init; }
+    public const string ExploreStockName = "C2:explore-stock";
+    public bool ExploreStock { get; init; }
+    // Operator startup opt-in: unknown terrain must be a floor, not a raised surface.
+    public const string ExploreFloorName = "C2:explore-floor";
+    public bool ExploreFloor { get; init; }
     // C2 host policy, millimetres. Not native engine parameters.
     public float ExploreMinimumLegMm {get;init;}=150;
     public float ExplorePreferredFrontierMm {get;init;}=600;
@@ -111,7 +116,7 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, MarkerPlainRetry = true, DockGapBridge = true, DockIgnorePitch = true, EnergyBattery = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, ExploreStock = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, MarkerPlainRetry = true, DockGapBridge = true, DockIgnorePitch = true, EnergyBattery = true };
     /// <summary>
     /// A copy with the named extensions switched off (operator, 2026-12-04: test one extension against the engine path
     /// without turning every other extension off). Names are the logged ones, with or without the "C2:" prefix.
@@ -192,7 +197,8 @@ public sealed record CozmoC2Settings
             if (GoHome) active.Add(GoHomeName);
             if (LinkReconnect) active.Add(LinkReconnectName);
             if (FaceRequests) active.Add(FaceRequestsName);
-            if (MapExplore) active.Add(MapExploreName);
+            if (ExploreStock) active.Add(ExploreStockName);
+            if (ExploreStock && ExploreFloor) active.Add(ExploreFloorName);
             if (MapImage) active.Add(MapImageName);
             if (SpeechExpression) active.Add(SpeechExpressionName);
             if (PetVerification) active.Add(PetVerificationName);
@@ -204,6 +210,11 @@ public sealed record CozmoC2Settings
 
 public sealed partial class CozmoEngine
 {
+    // C2 host operator floor assertion is valid only for the first Robot owner;
+    // a reconnect cannot prove that the replacement stands on the same surface.
+    private int _c2ExploreFloorClaimed;
+    internal bool ClaimExploreFloor() => Options.C2.ExploreStock && Options.C2.ExploreFloor &&
+        Interlocked.CompareExchange(ref _c2ExploreFloorClaimed, 1, 0) == 0;
     internal Vision.C2RoomMap RoomMap { get; } = new();
     internal Vision.C2SurfaceBoundary SurfaceBoundary { get; } = new();
     internal Vision.C2ChargerMemory C2ChargerMemory { get; } = new();
@@ -221,13 +232,17 @@ public sealed partial class EngineRobot
     private RoomSurface _roomSurface = new(Guid.NewGuid());
     internal Guid C2RoomSurfaceId => Volatile.Read(ref _roomSurface).Id;
     internal bool C2RoomPickedUpSinceConnect { get; private set; }
+    internal bool C2ExploreFloorConfirmed { get; private set; }
     internal uint? C2RoomSurfaceChangedAt {get;private set;}
     internal uint? C2FreshChargerId {get;set;}
     internal bool C2FreshPickupPending {get;set;}
     internal sealed record FreshMapStatus(DateTimeOffset Since,string Reason,uint Origin);
     internal FreshMapStatus C2FreshMap {get;set;} = new(DateTimeOffset.UtcNow,"connection",0);
+    internal void C2RevokeExploreFloor() => C2ExploreFloorConfirmed = false;
+
     internal void C2RoomPickup()
     {
+        C2RevokeExploreFloor();
         if (Engine.Options.C2.MapFreshOrigin) C2FreshPickupPending=true;
         if (Engine.Options.C2.MapFreshOrigin || Engine.Options.C2.MapReanchor || Engine.Options.C2.ObstacleMemory || Engine.Options.C2.SurfaceBoundary)
             { C2RoomPickedUpSinceConnect=true; C2RoomSurfaceChangedAt=StoredState?.Timestamp; Volatile.Write(ref _roomSurface,new RoomSurface(Guid.NewGuid())); }

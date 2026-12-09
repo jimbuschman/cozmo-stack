@@ -77,6 +77,7 @@ internal sealed class NativeBehaviorRuntime : IDisposable
     private sealed record HostBehaviorRequest(SelectionChooser Chooser, IBehavior Target, IDisposable Lease)
     {
         internal string? LastReportedBlock;
+        internal bool Completed;
     }
     private HostBehaviorRequest? _hostBehaviorRequest;
     private long _hostBehaviorRequestEpoch;
@@ -428,7 +429,7 @@ internal sealed class NativeBehaviorRuntime : IDisposable
 
     // Our C2 scan uses the shipped behavior and the Selection chooser (0x0060AA58).
     // Scope cleanup to the exact request so cancellation cannot stop a newer command.
-    internal async Task<string?> ScanForC2Goal(string behavior, Func<bool> found, CancellationToken token)
+    internal async Task<string?> ScanForC2Goal(string behavior, Func<bool>? found, CancellationToken token)
     {
         HostBehaviorRequest request;
         var engine = _robot.Engine;
@@ -440,7 +441,7 @@ internal sealed class NativeBehaviorRuntime : IDisposable
             request = admitted;
         }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        if (found is not null) timeout.CancelAfter(TimeSpan.FromSeconds(30));
         try
         {
             while (true)
@@ -451,8 +452,9 @@ internal sealed class NativeBehaviorRuntime : IDisposable
                     if (_facade.Sensors.OffTreadsState != OffTreadsState.OnTreads ||
                         _facade.Sensors.CliffDetectedByEvent || _facade.Sensors.CliffDetectedNow)
                         return "scan interrupted by pickup or cliff";
-                    if (found()) return null;
-                    if (!ReferenceEquals(_hostBehaviorRequest, request)) return "scan ended without finding the requested target";
+                    if (found?.Invoke() == true) return null;
+                    if (!ReferenceEquals(_hostBehaviorRequest, request))
+                        return found is null ? (request.Completed ? null : "scan request superseded") : "scan ended without finding the requested target";
                     if (request.LastReportedBlock is { } reason) return "scan blocked: " + reason;
                 }
                 await Task.Delay(50, timeout.Token).ConfigureAwait(false);
@@ -706,7 +708,10 @@ internal sealed class NativeBehaviorRuntime : IDisposable
             _highLevel == 2 && _manager.CurrentReactionTrigger is null &&
             (request.Chooser.NumRuns == 0 || !ReferenceEquals(request.Chooser.Requested, request.Target)) &&
             !_manager.IsRunning(request.Target))
+        {
+            request.Completed = request.Chooser.NumRuns == 0; // 0x0060ADA0..0x0060ADC8
             RetireHostBehaviorRequest();
+        }
     }
 
     public void Dispose()
