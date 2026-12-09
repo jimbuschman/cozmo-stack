@@ -55,8 +55,11 @@ internal static class C2ChargerGroundFit
         if(consensus is not null&&double.IsFinite(rmsA)&&double.IsFinite(rmsB)&&double.IsFinite(yawA)&&double.IsFinite(yawB))
         {
             consensusYaw=consensus.Add(originId,yawA,yawB);
-            double da=C2ChargerBranchConsensus.AngleDistance(yawA,consensusYaw.Value),db=C2ChargerBranchConsensus.AngleDistance(yawB,consensusYaw.Value);
-            if(da!=db){chooseA=da<db;choice="consensus";}
+            if(consensusYaw is {} cy)
+            {
+                double da=C2ChargerBranchConsensus.AngleDistance(yawA,cy),db=C2ChargerBranchConsensus.AngleDistance(yawB,cy);
+                if(da!=db){chooseA=da<db;choice="consensus";}
+            }
         }
         double rms=chooseA?rmsA:rmsB;
         if(!double.IsFinite(rms))return null;
@@ -181,10 +184,14 @@ internal sealed class C2ChargerBranchConsensus
     /// views taken before odometry drifted would otherwise outvote the current ones (robot session 2026-12-09, dock D).</summary>
     internal void Reset(){_history.Clear();_estimate=null;}
 
-    internal double Add(uint originId,double yawA,double yawB)
+    /// <summary>Adds one view and returns the consensus yaw, or null while there is only one view: a single view fits
+    /// both branches exactly, so it cannot choose, and the caller keeps the lower-RMS branch (robot session 2026-12-09,
+    /// dock 2: right after the mount reset the first view's branch A became the estimate and stuck).</summary>
+    internal double? Add(uint originId,double yawA,double yawB)
     {
         if(originId!=_origin||_history.Count==0){_history.Clear();_estimate=null;_origin=originId;}
         _history.Add((yawA,yawB));
+        if(_history.Count==1)return null;
         double best=double.NaN,bestCost=double.PositiveInfinity;
         foreach(var v in _estimate is {} e?new[]{e,yawA,yawB}:new[]{yawA,yawB})
         {

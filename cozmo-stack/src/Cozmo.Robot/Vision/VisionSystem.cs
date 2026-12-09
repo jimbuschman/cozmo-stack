@@ -1225,6 +1225,8 @@ public sealed partial class VisionSystem : IDisposable
 
     internal event Action<VisionFrameResult>? DockingMarkersProcessed; // M11-064 UpdateVisionMarkers, before LocalHandlerFailed
     internal event Action<EngineRobot, uint>? NativeDockingMarkersProcessed;
+    /// <summary>C2:dock-gap-bridge only: a processed marker frame that kept no marker (the engine sends nothing here).</summary>
+    internal event Action<EngineRobot, uint>? C2DockingFrameWithoutMarkers;
     public event Action<VisionFrameResult>? FrameProcessed;
     public event Action<string>? Log;
     public SourceLogSink? SourceLog { get; set; }
@@ -2635,6 +2637,9 @@ public sealed partial class VisionSystem : IDisposable
                     DockingMarkersProcessed?.Invoke(new VisionFrameResult(imageId,timestamp,pd,keptMarkers,objects,forgotten,sw.Elapsed));
                     if(queueForEngine && StaleFrame())return null;
                 }
+                else if (queueForEngine && sourceOwner is not null && !sourceOwner.Lifetime.Destroying &&
+                    ReferenceEquals(_robot.Engine.Robot, sourceOwner) && !RemovedSince(removal) && _robot.Engine.Options.C2.DockGapBridge)
+                    C2DockingFrameWithoutMarkers?.Invoke(sourceOwner, timestamp);
                 if (worldFrame.Status != 0)
                 {
                     handlerFailed=true;

@@ -176,6 +176,20 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
                     if(_backup?.StallAtLip==true && SeatSafe() &&
                         result is (uint)ActionResult.RetryDriveDone or (uint)ActionResult.FailedTraversingPath)
                         return StartSeat();
+                    // The full reverse ran out without contacts after climbing the ramp: he is on or at the platform,
+                    // so seat backwards instead of the forward recovery off the charger (robot session 2026-12-09:
+                    // crested at -14.5 deg, level on the platform, one tread slipping, then driven off).
+                    // Continue straight with the engine's own backup (BackupOntoChargerAction 0x0054E7A8: 120 mm at 30 mm/s,
+                    // success on contacts, 0x0400000A below -15 deg), once; no seat turns on the ramp (2026-12-09: the
+                    // +-0.08 rad seat turns mid-ramp tipped him into the pitch stop).
+                    if(_backup is {Climbed:true,Extended:false} && SeatSafe() && result==(uint)ActionResult.RetryDriveDone)
+                    {
+                        _owner.Engine.EmitStackLog("C2:charger-dock: reverse ended without contacts after climbing the ramp; continuing the engine backup once more");
+                        var more=new BackupRunner(M,_owner,_mount,Math.Abs(MountChargerAction.MountDriveMm),seat:true){ Extended=true };
+                        _backup=more;
+                        SetStage(Stage.Mount,more);
+                        return CheckIfDone();
+                    }
                     // Vector-style C2 stages use the original Cozmo forward
                     // recovery only on category-4 and only when safe/facing away.
                     if(!_c2SkipAlign || !CozmoMotion.C2DockRetryResult(result) || !SeatSafe() || M.Robot.Sensors.OnChargerContacts || M.Robot.Sensors.OnChargerPlatform)return result;
@@ -290,6 +304,11 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         private float? _minimumPitch;
         private uint? _pitchCrossedAt;
         internal bool StallAtLip { get; private set; }
+        /// <summary>C2 design (no engine counterpart): the reverse climbed the charger ramp when its pitch fell past half of the
+        /// engine's own backup limit (MaxBackupPitchRad, 0x0054E7CC). Flat reverses stay within about 2 deg; every climb in the
+        /// 2026-12-09 sessions reached 10 deg or more.</summary>
+        internal bool Extended { get; init; }
+        internal bool Climbed=>_minimumPitch is {} p && p<MountChargerAction.MaxBackupPitchRad/2;
         internal bool ReverseStarted=>_initialized;
         public override int Init()
         {
@@ -329,7 +348,8 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         public override uint CheckIfDone()
         {
             SamplePitch();
-            uint result=mount.BackupCheckIfDone(base.CheckIfDone,_nativeOwner);
+            uint result=mount.BackupCheckIfDone(base.CheckIfDone,_nativeOwner,
+                c2IgnorePitch:mount.C2Geometry is not null && owner.Engine.Options.C2.DockIgnorePitch);
             if(result!=EngineActionResult.Running)LogPitch();
             if(mount.C2Geometry is null || seat || !_initialized || result==0 || owner.CurrentOriginId!=_origin ||
                 owner.StoredState is not { } state || m.Robot.Sensors.UnexpectedMovement.Last is not { } movement) return result;

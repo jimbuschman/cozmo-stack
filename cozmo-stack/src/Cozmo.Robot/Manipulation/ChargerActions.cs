@@ -311,6 +311,8 @@ public sealed class MountChargerAction
 
     public uint ChargerId { get; }
     internal bool C2ReverseRecoveryStarted {get;set;}
+    internal bool C2TurnRefusedOffAxis {get;set;}
+    internal bool C2PitchIgnoreLogged {get;set;}
     internal bool C2ReverseRecoveryCompleted {get;set;}
     public bool Flag80 { get; }
     public bool Flag81 { get; }
@@ -505,6 +507,7 @@ public sealed class MountChargerAction
             if(distance>Math.Abs(MountDriveMm) || error>DriveToObjectAction.PreActionAngleToleranceRad)
             {
                 owner!.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: turn refused; dock point {distance:F1} mm away, axis error {error*180/Math.PI:F1} deg"));
+                C2TurnRefusedOffAxis=true;
                 return ((uint)ActionResult.BadPose,0f,false);
             }
             _c2BackupHeading=(owner!.CurrentOriginId,angle);
@@ -569,7 +572,7 @@ public sealed class MountChargerAction
     // fidelity: M13-008
     internal uint BackupCheckIfDone(IDriveStraightTick drive) => BackupCheckIfDone(drive.CheckIfDone);
 
-    internal uint BackupCheckIfDone(Func<uint> checkDrive, EngineRobot? owner = null)
+    internal uint BackupCheckIfDone(Func<uint> checkDrive, EngineRobot? owner = null, bool c2IgnorePitch = false)
     {
         using var lease = _m.Robot.Engine.EnterSynchronousOwner();
         owner ??= _m.Robot.Engine.Robot;
@@ -584,9 +587,19 @@ public sealed class MountChargerAction
         }
         if (_m.Robot.Sensors.PitchRad is { } pitch && pitch < MaxBackupPitchRad)       // vcmpe.f32 s0, s2; bpl: not below (or NaN) falls through
         {
+            if (c2IgnorePitch)
+            {
+                if (!C2PitchIgnoreLogged)
+                {
+                    C2PitchIgnoreLogged = true;
+                    _m.Robot.Engine.EmitStackLog(FormattableString.Invariant($"{CozmoC2Settings.DockIgnorePitchName}: pitch {pitch * 180 / Math.PI:F1} deg is past the engine's backup stop; continuing the reverse to the contacts"));
+                }
+                goto drive;
+            }
             _trace.Add($"BackupOntoChargerAction: pitched to {pitch} rad, below {MaxBackupPitchRad}; 0x0400000A");
             return (uint)ActionResult.BackupPitchedTooFar;
         }
+        drive:
         uint r = checkDrive();                                                        // DriveStraightAction::CheckIfDone 0x0054E7E4
         if (r != 0) return r;                                                         // movne r4, r0: RUNNING or the drive's failure
         _trace.Add("BackupOntoChargerAction: the reverse finished off the contacts; 0x04000006");

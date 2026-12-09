@@ -247,8 +247,26 @@ public sealed partial class CozmoMotion
                 if(last.Admitted && last.EngineResult==0 && !last.OwnerRetired)return last;
                 if(last.DockSeatAttempts>0)return Fail("bounded seating ended without contact");
                 if(last.DockReverseRecoveryStarted&&!last.DockReverseRecoveryCompleted)return Fail("ramp recovery forward failed; no further movement");
+                // A turn refused off the ramp axis left him in front of the charger, unmoved: back to the viewing pose and
+                // line up again, as for a lost marker, within the same retry budget (robot session 2026-12-09: refused at
+                // 13 deg axis error and the dock ended).
+                if(last.DockTurnRefusedOffAxis && !last.OwnerRetired && !cancel.IsCancellationRequested && mountRetries++<C2DockStageRetries)
+                {
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: turn refused off axis; re-line-up {mountRetries}/{C2DockStageRetries}");
+                    if(engine.Options.C2.ChargerFlat){_robot.LocalizationWorld.C2ResetChargerConsensus();engine.EmitStackLog("C2:charger-flat: branch consensus reset for re-line-up");}
+                    if(await RestoreView(origin).ConfigureAwait(false) is {} refusedFailure)return Fail(refusedFailure,!Current());
+                    continue;
+                }
                 if(!Retry(last,ref mountRetries))return Fail("mount stage ended: "+last.Detail,last.OwnerRetired);
                 engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: retry mount {mountRetries}/{C2DockStageRetries}; re-drive and re-observe");
+                // A failed climb slips the treads, so odometry before the retry no longer matches the views after it.
+                // Forget the charger-flat branch votes, as at mount start (robot session 2026-12-09: a stale vote at
+                // yaw 0.00 chose the branch with 10x the RMS, 18 deg off, and the retry was refused at 11 deg axis error).
+                if(engine.Options.C2.ChargerFlat)
+                {
+                    _robot.LocalizationWorld.C2ResetChargerConsensus();
+                    engine.EmitStackLog("C2:charger-flat: branch consensus reset for mount retry");
+                }
                 if(C2DockViewRetry(last))
                 {
                     if(await RestoreView(origin).ConfigureAwait(false) is {} recoveryFailure)return Fail(recoveryFailure,!Current());
