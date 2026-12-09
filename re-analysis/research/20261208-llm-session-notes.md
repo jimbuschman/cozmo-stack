@@ -107,3 +107,13 @@ Room light on, as the operator's test list asked.
 
 - **Battery:** 4.71 V on the charger, then 4.05 V off it, falling to 3.94 V over 12 minutes of driving. Normal.
 - **Room camera:** 192.168.0.244 still refuses connections (-138).
+
+## 6. Late docking test on main 8e523d84 (tilt-fixed charger fit)
+
+Bundle 20261208-231501-LLM-SESSION. The lamp was off to the side. He drove off the charger, turned 180 deg and made three docks from 13-20 cm, square-on. **Result: 0 of 3.**
+
+- Dock 1: DID_NOT_REACH_PREACTION_POSE. He ended 39 mm sideways against a 21 mm limit; the fit put the charger yaw at 165.9 deg.
+- Dock 2: passed the pre-dock check, then LAST_PICK_AND_PLACE_FAILED (firmware dockingResult 6).
+- Dock 3: VISUAL_OBSERVATION_FAILED after about 1.2 s, while charger sightings were still arriving.
+
+Two things are now fixed: the raw height no longer flips into the stored pose, and the fit's yaw holds steady while he's still. But the fit's yaw is 6-17 deg away from about 180 deg. The charger was not turned: he drove straight off it. The fit's error is about 4 times the better raw solution's, and the raw B yaw (175-178 deg) is closer to the truth. Queued as DOCK-POSE-AMBIGUITY-2. Battery: 4.74 V on the charger, then 4.02-4.04 V off it.
