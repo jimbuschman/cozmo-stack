@@ -162,11 +162,51 @@ public sealed partial class CozmoMotion
                 }
                 return await C2WaitForDockView(owner,manipulation,manager,chargerId,stamp,origin,false,cancel,Current).ConfigureAwait(false);
             }
+            // C2:dock-near-turn (Vector design: a turn in place lines up with the charger, chargerActions.cpp
+            // TurnToAlignWithChargerAction, research 20261204-vector-docking-compare.md). Inside the engine's own pre-dock box
+            // (CubePreActionPoses.DistanceThresholdMm, 0x005500B8..0x005501A8, at the C2 drive tolerance) the native planner
+            // reaches a heading-only or few-mm correction by a loop of about 360 deg (robot session 2026-12-09: 346, 361 and
+            // 392 deg), and the gyro's 2.78% under-read leaves him about 10 deg off the charger. Turn in place instead.
+            // Returns 1 when it turned, 0 when it does not apply, -1 when the turn failed.
+            async Task<int> NearTurn(bool restoring)
+            {
+                Task<AiTurnActionResult> turn;
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(!engine.Options.C2.DockNearTurn||!Current()||cancel.IsCancellationRequested)return 0;
+                    if(C2DockUnsafe(owner,manager) is not null||owner.ActionList.ExternalActionsDisabled||
+                        _robot.Sensors.OffTreadsState!=OffTreadsState.OnTreads||_robot.Sensors.OnChargerPlatform||_robot.Sensors.OnChargerContacts)return 0;
+                    var actual=manipulation.World.GetLocatedObjectById(chargerId);
+                    using var live=C2CopyLiveDockPose(owner,actual);
+                    using var robot=manipulation.NativeMainSnapshot(owner);
+                    if(live is null||robot is null)return 0;
+                    using var pre=ChargerGeometry.PreDockPose(live);
+                    if(!CubePreActionPoses.DistanceThresholdMm(pre,live,C2DockDriveAngleToleranceRad,out double tx,out double ty))return 0;
+                    double dx=Math.Abs(robot.Value.Translation.X-pre.Translation.X),dy=Math.Abs(robot.Value.Translation.Y-pre.Translation.Y);
+                    double yaw=Math.IEEERemainder(pre.AngleAroundZ-robot.Value.AngleAroundZ,Math.Tau);
+                    if(dx>tx||dy>ty)return 0;
+                    if(!restoring&&Math.Abs(yaw)<C2DockDriveAngleToleranceRad)return 0;
+                    float current=(float)robot.Value.AngleAroundZ,target=(float)pre.AngleAroundZ;
+                    if(engine.Options.C2.DockTurnScale&&owner.C2DockTurnFactor() is var factor&&factor!=1)
+                        target=EngineRobot.C2ScaledDockTurn(current,target,factor);
+                    engine.EmitStackLog(FormattableString.Invariant($"{CozmoC2Settings.DockNearTurnName}: {(restoring?"restore-view":"drive-to")} inside the pre-dock box (|dx|={dx:F1}/{tx:F1} mm, |dy|={dy:F1}/{ty:F1} mm), heading off {yaw*180/Math.PI:F1} deg; turning in place to {target*180/Math.PI:F1} deg instead of a planned path"));
+                    turn=QueueAiTurnInPlaceAsync(target,MountChargerAction.TurnMaxSpeedRadPerSec,MountChargerAction.TurnAccelRadPerSec2,0,true,cancel);
+                }
+                var turned=await turn.ConfigureAwait(false);
+                if(turned.Admitted&&turned.EngineResult==0&&!turned.OwnerRetired)return 1;
+                engine.EmitStackLog($"{CozmoC2Settings.DockNearTurnName}: turn ended: {turned.Detail}");
+                return -1;
+            }
             // C2 recovery policy: return to the last authored native pre-dock
             // target (0x004E9FE4..0x004EA058) via the existing planned pose
             // action, then require a new current-origin view. No blind reverse.
             async Task<string?> RestoreView(uint origin)
             {
+                if(await NearTurn(true).ConfigureAwait(false)==1)
+                {
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: stage=restore-view by turn in place");
+                    return await Reobserve(origin).ConfigureAwait(false);
+                }
                 Task<AiDriveActionResult> recovery;
                 using(engine.EnterSynchronousOwner())
                 {
@@ -207,6 +247,7 @@ public sealed partial class CozmoMotion
                     if(last is not null && _robot.Sensors.OnChargerContacts)
                         return last with { ConfirmedDockContactTimestamp=owner.StoredState?.Timestamp };
                 }
+                await NearTurn(false).ConfigureAwait(false);
                 var drive=await Stage("drive-to",drive:true).ConfigureAwait(false);
                 if(!drive.Admitted || drive.EngineResult!=0 || drive.OwnerRetired)
                 {
