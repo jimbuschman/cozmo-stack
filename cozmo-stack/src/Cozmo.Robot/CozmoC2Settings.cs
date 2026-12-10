@@ -136,6 +136,15 @@ public sealed record CozmoC2Settings
     /// </summary>
     public const string ExploreRoamName = "C2:explore-roam";
     public bool ExploreRoam { get; init; }
+    /// <summary>
+    /// Learn a desk edge from one cliff hit and keep paths off it (operator 2026-12-10: "shouldn't he learn where the
+    /// edge is, and then avoid it?"). Each stock cliff insert also marks Vector's edge strip, 200 mm each side along
+    /// the edge and 20 mm deep (victor mapComponent.cpp kEdgeLineLengthToInsert_mm, kVisionCliffPadding_mm; the edge
+    /// direction here is the stop heading, without Vector's camera refinement), and the planner treats remembered cliff
+    /// cells as hard obstacles. Cozmo's stock planner avoids only cubes (0x004FDF18).
+    /// </summary>
+    public const string CliffEdgeName = "C2:cliff-edge";
+    public bool CliffEdge { get; init; }
     // C2 host policy, millimetres. Not native engine parameters.
     public float ExploreMinimumLegMm {get;init;}=150;
     public float ExplorePreferredFrontierMm {get;init;}=600;
@@ -158,7 +167,7 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { ExploreRoam = true, ExploreHiking = true, TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, MarkerPlainRetry = true, DockGapBridge = true, DockIgnorePitch = true, ChargerConsensus = true, DockTurnScale = true, DockAxisCheck = true, DockNearTurn = true, EnergyBattery = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { CliffEdge = true, ExploreRoam = true, ExploreHiking = true, TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, MarkerPlainRetry = true, DockGapBridge = true, DockIgnorePitch = true, ChargerConsensus = true, DockTurnScale = true, DockAxisCheck = true, DockNearTurn = true, EnergyBattery = true };
     /// <summary>
     /// A copy with the named extensions switched off (operator, 2026-12-04: test one extension against the engine path
     /// without turning every other extension off). Names are the logged ones, with or without the "C2:" prefix.
@@ -256,6 +265,7 @@ public sealed record CozmoC2Settings
             if (MapExplore) active.Add(MapExploreName);
             if (ExploreHiking) active.Add(ExploreHikingName);
             if (ExploreRoam) active.Add(ExploreRoamName);
+            if (CliffEdge) active.Add(CliffEdgeName);
             if (MapImage) active.Add(MapImageName);
             if (SpeechExpression) active.Add(SpeechExpressionName);
             if (PetVerification) active.Add(PetVerificationName);

@@ -127,9 +127,21 @@ public sealed partial class MemoryMap
     internal Func<C2KeepOutZone[]>? ReadC2KeepOutZones;
     internal Func<SurfacePolygon?>? ReadC2SurfaceBoundary;
     internal Action<string>? C2HazardDecision;
+    // C2:cliff-edge: set per map at construction (CozmoRobot); read by the cliff insert and the planner import.
+    internal bool C2CliffEdges;
+    internal const float C2CliffEdgeHalfLengthMm = 200, C2CliffEdgeDepthMm = 20;
     internal Action<Vec2[],CliffMapData>? CliffInsertForTest;
     internal void InsertCliff(Vec2[] polygon, CliffMapData data)
-    { CliffInsertForTest?.Invoke(polygon,data); Tree.Insert(polygon,data,1); RememberC2Hazard?.Invoke(polygon,data); }
+    {
+        CliffInsertForTest?.Invoke(polygon,data); Tree.Insert(polygon,data,1); RememberC2Hazard?.Invoke(polygon,data);
+        if(!C2CliffEdges||polygon.Length==0)return;
+        // Vector MapComponent: pose*(-pad,+L), pose*(-pad,-L), pose*(0,-L), pose*(0,+L), x along the cliff normal.
+        double nl=data.Normal.Length;if(nl<1e-9)return;
+        var n=data.Normal*(1/nl);var e=new Vec2(-n.Y,n.X);
+        var c=new Vec2(polygon.Average(p=>p.X),polygon.Average(p=>p.Y));
+        double L=C2CliffEdgeHalfLengthMm,d=C2CliffEdgeDepthMm;
+        Tree.Insert(new[]{c-n*d+e*L,c-n*d-e*L,c-e*L,c+e*L},data,1);
+    }
     // fidelity: M11-074, M13-017 — concrete vt+8, 0x006817C6..0x006817E0.
     internal Action<Vec2[],SourceMapData>? ObjectInsertForTest; // observation only
     internal Action<MemoryMapContentType,uint,SourceMapData>? ObjectBorderForTest; // observation only

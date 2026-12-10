@@ -1089,7 +1089,22 @@ public sealed class LatticeEnvironment
         }
         SurfaceBoundary=map.ReadC2SurfaceBoundary?.Invoke();
         _c2HardLog=map.C2HazardDecision;
-        if (map.ReadC2Hazards is null) return ImportObstaclePolygons(polygons,tightPadding,carrying);
+        if (map.ReadC2Hazards is null)
+        {
+            if(!map.C2CliffEdges)return ImportObstaclePolygons(polygons,tightPadding,carrying);
+            // C2:cliff-edge: remembered cliff cells are hard obstacles (Cozmo's stock import takes type 3 only).
+            float pad=tightPadding?TightObstaclePaddingMm:ObstaclePaddingMm;
+            var cliffHard=new List<C2HardSource>();
+            foreach(var cell in map.Tree.CaptureCells(0,0,1e7).Cells)
+            {
+                if(cell.Type!=MemoryMapContentType.Cliff)continue;
+                var b=cell.Bounds;
+                var pts=new[]{new Vec2(b.MinX,b.MinY),new Vec2(b.MaxX,b.MinY),new Vec2(b.MaxX,b.MaxY),new Vec2(b.MinX,b.MaxY)};
+                cliffHard.Add(new("cliff-edge",pts,PolygonF.RadialExpand(PolygonF.ConvexPolygon(pts.Select(p=>new P2f((float)p.X,(float)p.Y)).ToArray()),pad)));
+            }
+            var softOnly=polygons.Select(p=>PolygonF.RadialExpand(PolygonF.ConvexPolygon(p),pad)).ToList();
+            return BuildObstacleBuckets(softOnly,tightPadding,carrying,ObstaclePenalty,append:false,hard:cliffHard);
+        }
         // C2 adds remembered geometry to the native 0x004FDF18..0x004FDF8C
         // import. The planner expands each footprint by the same robot profile.
         float padding = tightPadding ? TightObstaclePaddingMm : ObstaclePaddingMm;
