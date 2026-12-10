@@ -235,3 +235,14 @@ odometry) before changing anything.
 
 Open: the 33 deg axis refusals came after a drive-to that ended inside the box with dy = 27 mm; the box allows that,
 the turn would not reach the ramp from there, and the re-line-up fixed it. Watch whether it repeats.
+
+**Late 12-09: seating at the ramp lip (commits 1a343295, a519310d).**
+- **The docking set is on at MCP startup** (charger-dock, charger-memory, marker-plain-retry, dock-gap-bridge,
+  dock-ignore-pitch, charger-consensus, dock-turn-scale, dock-axis-check, dock-near-turn); each stays `--c2-off`-able.
+- **The lip stall is a push problem, not a distance problem.** With one tread nearly stopped at the lip, a 120 mm reverse
+  at the engine's 30 mm/s spun the wheels (full distance by odometry, no contacts). The operator saw him almost on; his
+  cliff reaction's quick back-up then seated him. Cliff detection stays on during docking by design.
+- **Fix, Vector's design:** BehaviorWiggleOntoChargerContacts (back 15 mm at 100 mm/s, done on contacts; forward 6 mm at
+  120 mm/s), up to three times, then the engine's forward retry and a fresh line-up. Drive-to retries 3 (Vector goHome).
+- **Robot:** two angled starts seated, one request each; the second stalled at the lip (0.8 mm of the reverse left) and
+  the first wiggle seated him. Tonight's total since the near-turn fix: 6 of 6 angled starts seated.
