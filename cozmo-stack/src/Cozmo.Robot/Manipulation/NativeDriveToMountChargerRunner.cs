@@ -111,7 +111,17 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             if(_mount.C2SeatAttempts==MaxSeatAttempts)return (uint)ActionResult.RetryDriveDone;
             // Operator C2 policy. Native turn 0x00545D50 and DriveStraight
             // 0x005475F6; retain contact-first native backup CheckIfDone 0x0054E7A8.
-            float angle=(++_mount.C2SeatAttempts%2==1?1:-1)*SeatAngleRad;
+            // Robot session 2026-12-09: a lip stall with 19.6 mm of the engine reverse left did not seat after three
+            // turn-and-15 mm attempts, and one straight 40 mm reverse seated him. So the first attempt finishes the
+            // engine's own straight reverse (its remaining distance plus the seat push); the turns follow if it fails.
+            if(++_mount.C2SeatAttempts==1)
+            {
+                float straight=(float)Math.Max(0,_mount.C2LipRemainingMm)+SeatReverseMm;
+                _owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: seat attempt 1/{MaxSeatAttempts}, straight reverse {straight:F1} mm (engine reverse remaining {_mount.C2LipRemainingMm:F1} mm)"));
+                SetStage(Stage.Seat,new BackupRunner(M,_owner,_mount,straight,seat:true));
+                return CheckIfDone();
+            }
+            float angle=(_mount.C2SeatAttempts%2==0?1:-1)*SeatAngleRad;
             _owner.Engine.EmitStackLog($"C2:charger-dock: seat attempt {_mount.C2SeatAttempts}/{MaxSeatAttempts}, turn {angle} rad, reverse {SeatReverseMm} mm");
             var turn=new NativeTurnInPlaceRunner(M,_owner,angle,MountChargerAction.TurnMaxSpeedRadPerSec,
                 MountChargerAction.TurnAccelRadPerSec2,0,false){ ScopedParentCurrent=Live };
@@ -368,6 +378,7 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             }
             if(!C2IsRampLipStall(remaining,_stamp,state.Timestamp,movement))return result;
             StallAtLip=true;
+            mount.C2LipRemainingMm=remaining;
             owner.Engine.EmitStackLog($"C2:charger-dock: ramp lip stall, {remaining:F1} mm remaining; {movement}");
             // End the current owned drive before admitting the seat child.
             return result==EngineActionResult.Running ? (uint)ActionResult.RetryDriveDone : result;

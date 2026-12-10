@@ -1161,11 +1161,14 @@ public sealed class ChargerMountCliffReplayTests
             Assert.True(root.Mount.C2SeatAttempts==1,$"seat attempts {root.Mount.C2SeatAttempts}; state={owner.StoredState?.Timestamp}; pose={owner.GetCheckedMainPose().Translation}; start={start}; heading={heading}; report={f.Rig.Robot.Sensors.UnexpectedMovement.Last}; eval={f.Rig.Robot.Sensors.UnexpectedMovement.LastEvaluation}; ended={root.DestructionObserved}; result={root.State:X8}"+
                 "\n"+string.Join("\n",f.Rig.Log.TakeLast(50)));
             WaitFor(f,mark,sent=>sent.OfType<ExecutePath>().Count()>=2);
-            var seatTurn=f.Rig.SentSince(mark).OfType<SetBodyAngle>().Last();
-            Assert.InRange(Math.Abs(Radians.Rescale(seatTurn.AngleRad-(float)heading)),.079,.081);
+            // First seat attempt: no turn, a straight reverse of the engine's remaining distance plus the 15 mm push.
+            Assert.DoesNotContain(f.Rig.SentSince(mark).OfType<SetBodyAngle>(),t=>Math.Abs(Radians.Rescale(t.AngleRad-(float)heading))>.01);
+            Assert.InRange(root.Mount.C2LipRemainingMm,0,20);
+            Assert.Contains(f.Rig.Log,l=>l.Contains("seat attempt 1/3, straight reverse"));
             var seat=f.Rig.SentSince(mark).OfType<AppendPathSegmentLine>().Last();
             Assert.Equal(-30,seat.Speed.SpeedMmps);
-            Assert.InRange(Math.Sqrt(Math.Pow(seat.XEndMm-seat.XStartMm,2)+Math.Pow(seat.YEndMm-seat.YStartMm,2)),14.99,15.01);
+            double expected=root.Mount.C2LipRemainingMm+15;
+            Assert.InRange(Math.Sqrt(Math.Pow(seat.XEndMm-seat.XStartMm,2)+Math.Pow(seat.YEndMm-seat.YStartMm,2)),expected-.05,expected+.05);
             var seatPath=f.Rig.SentSince(mark).OfType<ExecutePath>().Last();
             DeliverPath(f,seatPath.EventId,PathEventType.Started);
             f.Motors(RobotStatusFlag.IsOnCharger);

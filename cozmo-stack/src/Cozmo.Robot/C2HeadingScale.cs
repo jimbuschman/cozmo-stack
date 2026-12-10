@@ -47,6 +47,32 @@ public sealed partial class EngineRobot
         System.Threading.Volatile.Write(ref _headingTurnAwaitStill,1);
         return true;
     }
+    private (uint Serial,double Factor)? _dockTurnFactor;
+    /// <summary>C2:dock-turn-scale: the saved heading-scale factor for this robot, read without enabling C2:heading-scale's
+    /// pose corrections. 1 when none is saved or the file is unusable.</summary>
+    internal double C2DockTurnFactor()
+    {
+        if(Engine.AcquiredSerialNumber is not uint serial||serial==0)return 1;
+        if(_dockTurnFactor is {} cached&&cached.Serial==serial)return cached.Factor;
+        double factor=1;
+        try
+        {
+            var path=HeadingPath(serial);
+            if(File.Exists(path))
+            {
+                var record=JsonSerializer.Deserialize<StoredHeadingScale>(File.ReadAllText(path));
+                if(record is {Version:1}&&record.Serial==serial&&C2ValidHeadingFactor(record.Factor))factor=record.Factor;
+                else Engine.EmitStackLog($"{CozmoC2Settings.DockTurnScaleName}: invalid heading-scale file for {serial:X8}; using factor 1");
+            }
+        }
+        catch(Exception e) when(HeadingStorageFailure(e)){Engine.EmitStackLog($"{CozmoC2Settings.DockTurnScaleName}: could not load {serial:X8}, using factor 1: {e.Message}");}
+        _dockTurnFactor=(serial,factor);
+        return factor;
+    }
+    /// <summary>The gyro target that makes a physical turn from <paramref name="current"/> to <paramref name="target"/> when
+    /// the robot turns <paramref name="factor"/> times what its gyro reports.</summary>
+    internal static float C2ScaledDockTurn(float current,float target,double factor)
+        =>Radians.Rescale((float)(current+Radians.Rescale(target-current)/factor));
     internal void C2EndScaledTurn()=>System.Threading.Interlocked.Decrement(ref _headingTurnHolds);
     private string HeadingPath(uint serial)=>Path.Combine(Engine.Options.FilesPath,"heading-scale",$"{serial:X8}.json");
     private bool HeadingOwnerCurrent()=>!Lifetime.Destroying&&ReferenceEquals(Engine.Robot,this);
