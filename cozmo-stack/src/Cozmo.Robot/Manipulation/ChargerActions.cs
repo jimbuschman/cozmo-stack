@@ -506,12 +506,14 @@ public sealed class MountChargerAction
             float outward=Radians.Rescale((float)fresh.AngleAroundZ+MathF.PI);
             float error=Math.Abs(Radians.Rescale(angle-outward));
             double distance=Math.Sqrt((double)vx*vx+(double)vy*vy);
-            if(distance>Math.Abs(MountDriveMm) || error>DriveToObjectAction.PreActionAngleToleranceRad)
+            if(distance>Math.Abs(MountDriveMm) || (owner!.Engine.Options.C2.DockAxisCheck && error>DriveToObjectAction.PreActionAngleToleranceRad))
             {
                 owner!.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: turn refused; dock point {distance:F1} mm away, axis error {error*180/Math.PI:F1} deg"));
                 C2TurnRefusedOffAxis=true;
                 return ((uint)ActionResult.BadPose,0f,false);
             }
+            if(error>DriveToObjectAction.PreActionAngleToleranceRad)
+                owner!.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: axis error {error*180/Math.PI:F1} deg at {distance:F1} mm; {CozmoC2Settings.DockAxisCheckName} off, turning as the engine does"));
             if(owner!.Engine.Options.C2.DockTurnScale && owner.C2DockTurnFactor() is var factor && factor!=1)
             {
                 float current=(float)robot.Value.AngleAroundZ;
