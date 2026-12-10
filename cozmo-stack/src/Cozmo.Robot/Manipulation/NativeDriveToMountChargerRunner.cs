@@ -112,11 +112,14 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             // Operator C2 policy. Native turn 0x00545D50 and DriveStraight
             // 0x005475F6; retain contact-first native backup CheckIfDone 0x0054E7A8.
             // Robot session 2026-12-09: a lip stall with 19.6 mm of the engine reverse left did not seat after three
-            // turn-and-15 mm attempts, and one straight 40 mm reverse seated him. So the first attempt finishes the
-            // engine's own straight reverse (its remaining distance plus the seat push); the turns follow if it fails.
+            // turn-and-15 mm attempts, and one straight 40 mm reverse seated him. So the first attempt is a straight reverse;
+            // the turns follow if it fails. Its length is the engine's own full backup (MountDriveMm, 0x0054E7A8: 120 mm at
+            // 30 mm/s, done on contacts): after a lip stall the remaining distance plus 15 mm stopped him on the ramp short of
+            // the contacts (robot session 2026-12-09 evening, three times; the operator saw him up on it and stopped). The
+            // engine's backup ends on contacts, so the longer distance only runs while he is still short of them.
             if(++_mount.C2SeatAttempts==1)
             {
-                float straight=(float)Math.Max(0,_mount.C2LipRemainingMm)+SeatReverseMm;
+                float straight=Math.Max((float)Math.Max(0,_mount.C2LipRemainingMm)+SeatReverseMm,Math.Abs(MountChargerAction.MountDriveMm));
                 _owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: seat attempt 1/{MaxSeatAttempts}, straight reverse {straight:F1} mm (engine reverse remaining {_mount.C2LipRemainingMm:F1} mm)"));
                 SetStage(Stage.Seat,new BackupRunner(M,_owner,_mount,straight,seat:true));
                 return CheckIfDone();

@@ -216,3 +216,22 @@ robot went to sleep on the charger and dropped Wi-Fi before the run).
 Open: the drive-to's arrival from an angled start (10-14 deg, 30+ mm off). The firmware align cannot remove that in
 the distance it has. Next: measure why the arrival is off (charger pose from an oblique view vs. the drive's own
 odometry) before changing anything.
+
+**Evening 12-09: why angled starts arrive off, and the fixes (bundles 20261209-2020xx..203509).**
+- **Cause of the angled arrival.** Inside the engine's pre-dock "in position" box (CubePreActionPoses.DistanceThresholdMm,
+  0x005500B8..0x005501A8; |dx| <= 85 mm, |dy| <= 42.5 mm here) but with the heading out of tolerance, the native planner
+  plans a near-full loop to fix the heading (measured 346, 361 and 392 deg of turning). The gyro under-reads by 2.78 %,
+  so a loop that size ends about 10 deg off, 30+ mm to the side, which the firmware align cannot remove.
+- **`C2:dock-near-turn`** (commits 4c664a5f, e88493d9): inside that box, with the heading off, he turns in place to the
+  pre-dock heading instead of driving the planned loop (Vector's design for small corrections; no engine counterpart).
+  It fired on robot runs at 25.3, 5.7 and 1.4 deg off and each line-up then succeeded.
+- **Seating after a ramp-lip stall** (commit b11971ff). The operator watched him get up onto the ramp and stop: the first
+  seat reverse ran only the engine's leftover distance plus 15 mm, which wheel slip had already used up. It now runs the
+  engine's full 120 mm backup (0x0054E7A8), which ends on contacts. A seat that still fails no longer ends the dock: he
+  does the engine's forward retry drive (0x0054E3D4..0x0054E3E8), turns back and lines up again within the retry budget.
+- **Result:** after the change, 4 angled starts (both sides, 5-8 cm off axis, about 20-30 deg) all seated, one request
+  each. Two needed in-request retries (axis refusals at 33 deg, a lost marker). The lip-stall seat path was not hit
+  in those four; before the change it failed three times out of three.
+
+Open: the 33 deg axis refusals came after a drive-to that ended inside the box with dy = 27 mm; the box allows that,
+the turn would not reach the ramp from there, and the re-line-up fixed it. Watch whether it repeats.

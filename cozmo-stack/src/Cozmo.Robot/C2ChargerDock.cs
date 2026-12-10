@@ -162,11 +162,55 @@ public sealed partial class CozmoMotion
                 }
                 return await C2WaitForDockView(owner,manipulation,manager,chargerId,stamp,origin,false,cancel,Current).ConfigureAwait(false);
             }
+            // C2:dock-near-turn (Vector design: a turn in place lines up with the charger, chargerActions.cpp
+            // TurnToAlignWithChargerAction, research 20261204-vector-docking-compare.md). Inside the engine's own pre-dock box
+            // (CubePreActionPoses.DistanceThresholdMm, 0x005500B8..0x005501A8, at the C2 drive tolerance) the native planner
+            // reaches a heading-only or few-mm correction by a loop of about 360 deg (robot session 2026-12-09: 346, 361 and
+            // 392 deg), and the gyro's 2.78% under-read leaves him about 10 deg off the charger. Turn in place instead.
+            // Returns 1 when it turned, 0 when it does not apply, -1 when the turn failed.
+            async Task<int> NearTurn(bool restoring)
+            {
+                Task<AiTurnActionResult> turn;
+                using(engine.EnterSynchronousOwner())
+                {
+                    if(!engine.Options.C2.DockNearTurn||!Current()||cancel.IsCancellationRequested)return 0;
+                    if(C2DockUnsafe(owner,manager) is not null||owner.ActionList.ExternalActionsDisabled||
+                        _robot.Sensors.OffTreadsState!=OffTreadsState.OnTreads||_robot.Sensors.OnChargerPlatform||_robot.Sensors.OnChargerContacts)return 0;
+                    var actual=manipulation.World.GetLocatedObjectById(chargerId);
+                    using var live=C2CopyLiveDockPose(owner,actual);
+                    using var robot=manipulation.NativeMainSnapshot(owner);
+                    if(live is null||robot is null)return 0;
+                    using var pre=ChargerGeometry.PreDockPose(live);
+                    // DistanceThresholdMm's box (0x00550102..0x005501A8): d = |charger - pre-dock|, once = d*sin(tol), twice = 2*once.
+                    // The norm is frame-free, so it is taken from the two free-standing poses directly.
+                    float ex=(float)(live.Translation.X-pre.Translation.X),ey=(float)(live.Translation.Y-pre.Translation.Y),ez=(float)(live.Translation.Z-pre.Translation.Z);
+                    float once=MathF.Sqrt(ex*ex+ey*ey+ez*ez)*MathF.Sin((float)C2DockDriveAngleToleranceRad);
+                    double tx=once+once,ty=once;
+                    double dx=Math.Abs(robot.Value.Translation.X-pre.Translation.X),dy=Math.Abs(robot.Value.Translation.Y-pre.Translation.Y);
+                    double yaw=Math.IEEERemainder(pre.AngleAroundZ-robot.Value.AngleAroundZ,Math.Tau);
+                    if(dx>tx||dy>ty)return 0;
+                    if(!restoring&&Math.Abs(yaw)<C2DockDriveAngleToleranceRad)return 0;
+                    float current=(float)robot.Value.AngleAroundZ,target=(float)pre.AngleAroundZ;
+                    if(engine.Options.C2.DockTurnScale&&owner.C2DockTurnFactor() is var factor&&factor!=1)
+                        target=EngineRobot.C2ScaledDockTurn(current,target,factor);
+                    engine.EmitStackLog(FormattableString.Invariant($"{CozmoC2Settings.DockNearTurnName}: {(restoring?"restore-view":"drive-to")} inside the pre-dock box (|dx|={dx:F1}/{tx:F1} mm, |dy|={dy:F1}/{ty:F1} mm), heading off {yaw*180/Math.PI:F1} deg; turning in place to {target*180/Math.PI:F1} deg instead of a planned path"));
+                    turn=QueueAiTurnInPlaceAsync(target,MountChargerAction.TurnMaxSpeedRadPerSec,MountChargerAction.TurnAccelRadPerSec2,0,true,cancel);
+                }
+                var turned=await turn.ConfigureAwait(false);
+                if(turned.Admitted&&turned.EngineResult==0&&!turned.OwnerRetired)return 1;
+                engine.EmitStackLog($"{CozmoC2Settings.DockNearTurnName}: turn ended: {turned.Detail}");
+                return -1;
+            }
             // C2 recovery policy: return to the last authored native pre-dock
             // target (0x004E9FE4..0x004EA058) via the existing planned pose
             // action, then require a new current-origin view. No blind reverse.
             async Task<string?> RestoreView(uint origin)
             {
+                if(await NearTurn(true).ConfigureAwait(false)==1)
+                {
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: stage=restore-view by turn in place");
+                    return await Reobserve(origin).ConfigureAwait(false);
+                }
                 Task<AiDriveActionResult> recovery;
                 using(engine.EnterSynchronousOwner())
                 {
@@ -207,6 +251,7 @@ public sealed partial class CozmoMotion
                     if(last is not null && _robot.Sensors.OnChargerContacts)
                         return last with { ConfirmedDockContactTimestamp=owner.StoredState?.Timestamp };
                 }
+                await NearTurn(false).ConfigureAwait(false);
                 var drive=await Stage("drive-to",drive:true).ConfigureAwait(false);
                 if(!drive.Admitted || drive.EngineResult!=0 || drive.OwnerRetired)
                 {
@@ -259,7 +304,41 @@ public sealed partial class CozmoMotion
                     }
                 }
                 if(last.Admitted && last.EngineResult==0 && !last.OwnerRetired)return last;
-                if(last.DockSeatAttempts>0)return Fail("bounded seating ended without contact");
+                // Seating ended without contacts, off the platform: the engine's own answer to a failed turn-and-mount is a
+                // forward drive to position for a retry (MountChargerAction.CheckIfDone 0x0054E3D4..0x0054E3E8, 120 mm at
+                // 100 mm/s). Do that, turn back to face the charger and line up again within the mount retry budget,
+                // instead of ending the dock (robot session 2026-12-09 evening: "you keep giving up too quick").
+                if(last.DockSeatAttempts>0)
+                {
+                    if(last.OwnerRetired||cancel.IsCancellationRequested||mountRetries++>=C2DockStageRetries)
+                        return Fail("bounded seating ended without contact");
+                    engine.EmitStackLog(FormattableString.Invariant($"{CozmoC2Settings.ChargerDockName}: seating ended without contact; engine forward retry {MountChargerAction.RetryDriveMm:F0} mm, turn back, line up again {mountRetries}/{C2DockStageRetries}"));
+                    Task<AiDriveActionResult> forward;
+                    using(engine.EnterSynchronousOwner())
+                    {
+                        if(!Current()||owner.CurrentOriginId!=origin)return Fail("owner/origin changed after seating",true);
+                        if(C2DockUnsafe(owner,manager) is {} seatUnsafe)return Fail(seatUnsafe);
+                        if(_robot.Sensors.OffTreadsState!=OffTreadsState.OnTreads||_robot.Sensors.OnChargerContacts||_robot.Sensors.OnChargerPlatform)
+                            return Fail("bounded seating ended without contact; unsafe to drive forward");
+                        forward=QueueAiDriveStraightAsync(MountChargerAction.RetryDriveMm,MountChargerAction.RetrySpeedMmps,false,cancel);
+                    }
+                    var moved=await forward.ConfigureAwait(false);
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: stage=seat-retry-forward, result={moved.EngineResult:X8}");
+                    if(!moved.Admitted||moved.EngineResult!=0||moved.OwnerRetired)return Fail("forward retry after seating failed: "+moved.Detail,moved.OwnerRetired);
+                    Task<AiTurnActionResult> back;
+                    using(engine.EnterSynchronousOwner())
+                    {
+                        if(!Current()||owner.CurrentOriginId!=origin)return Fail("owner/origin changed after seating",true);
+                        if(C2DockUnsafe(owner,manager) is {} turnUnsafe)return Fail(turnUnsafe);
+                        back=QueueAiTurnInPlaceAsync(MathF.PI,MountChargerAction.TurnMaxSpeedRadPerSec,MountChargerAction.TurnAccelRadPerSec2,0,false,cancel);
+                    }
+                    var turnedBack=await back.ConfigureAwait(false);
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: stage=seat-retry-turn, result={turnedBack.EngineResult:X8}");
+                    if(!turnedBack.Admitted||turnedBack.EngineResult!=0||turnedBack.OwnerRetired)return Fail("turn back after seating failed: "+turnedBack.Detail,turnedBack.OwnerRetired);
+                    if(engine.Options.C2.ChargerFlat){_robot.LocalizationWorld.C2ResetChargerConsensus();engine.EmitStackLog("C2:charger-flat: branch consensus reset for seat retry");}
+                    if(await Reobserve(origin).ConfigureAwait(false) is {} seatRetryFailure)return Fail(seatRetryFailure,!Current());
+                    continue;
+                }
                 if(last.DockReverseRecoveryStarted&&!last.DockReverseRecoveryCompleted)return Fail("ramp recovery forward failed; no further movement");
                 // A turn refused off the ramp axis left him in front of the charger, unmoved: back to the viewing pose and
                 // line up again, as for a lost marker, within the same retry budget (robot session 2026-12-09: refused at
