@@ -304,7 +304,41 @@ public sealed partial class CozmoMotion
                     }
                 }
                 if(last.Admitted && last.EngineResult==0 && !last.OwnerRetired)return last;
-                if(last.DockSeatAttempts>0)return Fail("bounded seating ended without contact");
+                // Seating ended without contacts, off the platform: the engine's own answer to a failed turn-and-mount is a
+                // forward drive to position for a retry (MountChargerAction.CheckIfDone 0x0054E3D4..0x0054E3E8, 120 mm at
+                // 100 mm/s). Do that, turn back to face the charger and line up again within the mount retry budget,
+                // instead of ending the dock (robot session 2026-12-09 evening: "you keep giving up too quick").
+                if(last.DockSeatAttempts>0)
+                {
+                    if(last.OwnerRetired||cancel.IsCancellationRequested||mountRetries++>=C2DockStageRetries)
+                        return Fail("bounded seating ended without contact");
+                    engine.EmitStackLog(FormattableString.Invariant($"{CozmoC2Settings.ChargerDockName}: seating ended without contact; engine forward retry {MountChargerAction.RetryDriveMm:F0} mm, turn back, line up again {mountRetries}/{C2DockStageRetries}"));
+                    Task<AiDriveActionResult> forward;
+                    using(engine.EnterSynchronousOwner())
+                    {
+                        if(!Current()||owner.CurrentOriginId!=origin)return Fail("owner/origin changed after seating",true);
+                        if(C2DockUnsafe(owner,manager) is {} seatUnsafe)return Fail(seatUnsafe);
+                        if(_robot.Sensors.OffTreadsState!=OffTreadsState.OnTreads||_robot.Sensors.OnChargerContacts||_robot.Sensors.OnChargerPlatform)
+                            return Fail("bounded seating ended without contact; unsafe to drive forward");
+                        forward=QueueAiDriveStraightAsync(MountChargerAction.RetryDriveMm,MountChargerAction.RetrySpeedMmps,false,cancel);
+                    }
+                    var moved=await forward.ConfigureAwait(false);
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: stage=seat-retry-forward, result={moved.EngineResult:X8}");
+                    if(!moved.Admitted||moved.EngineResult!=0||moved.OwnerRetired)return Fail("forward retry after seating failed: "+moved.Detail,moved.OwnerRetired);
+                    Task<AiTurnActionResult> back;
+                    using(engine.EnterSynchronousOwner())
+                    {
+                        if(!Current()||owner.CurrentOriginId!=origin)return Fail("owner/origin changed after seating",true);
+                        if(C2DockUnsafe(owner,manager) is {} turnUnsafe)return Fail(turnUnsafe);
+                        back=QueueAiTurnInPlaceAsync(MathF.PI,MountChargerAction.TurnMaxSpeedRadPerSec,MountChargerAction.TurnAccelRadPerSec2,0,false,cancel);
+                    }
+                    var turnedBack=await back.ConfigureAwait(false);
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: stage=seat-retry-turn, result={turnedBack.EngineResult:X8}");
+                    if(!turnedBack.Admitted||turnedBack.EngineResult!=0||turnedBack.OwnerRetired)return Fail("turn back after seating failed: "+turnedBack.Detail,turnedBack.OwnerRetired);
+                    if(engine.Options.C2.ChargerFlat){_robot.LocalizationWorld.C2ResetChargerConsensus();engine.EmitStackLog("C2:charger-flat: branch consensus reset for seat retry");}
+                    if(await Reobserve(origin).ConfigureAwait(false) is {} seatRetryFailure)return Fail(seatRetryFailure,!Current());
+                    continue;
+                }
                 if(last.DockReverseRecoveryStarted&&!last.DockReverseRecoveryCompleted)return Fail("ramp recovery forward failed; no further movement");
                 // A turn refused off the ramp axis left him in front of the charger, unmoved: back to the viewing pose and
                 // line up again, as for a lost marker, within the same retry budget (robot session 2026-12-09: refused at

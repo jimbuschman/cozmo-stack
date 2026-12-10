@@ -1161,13 +1161,14 @@ public sealed class ChargerMountCliffReplayTests
             Assert.True(root.Mount.C2SeatAttempts==1,$"seat attempts {root.Mount.C2SeatAttempts}; state={owner.StoredState?.Timestamp}; pose={owner.GetCheckedMainPose().Translation}; start={start}; heading={heading}; report={f.Rig.Robot.Sensors.UnexpectedMovement.Last}; eval={f.Rig.Robot.Sensors.UnexpectedMovement.LastEvaluation}; ended={root.DestructionObserved}; result={root.State:X8}"+
                 "\n"+string.Join("\n",f.Rig.Log.TakeLast(50)));
             WaitFor(f,mark,sent=>sent.OfType<ExecutePath>().Count()>=2);
-            // First seat attempt: no turn, a straight reverse of the engine's remaining distance plus the 15 mm push.
+            // First seat attempt: no turn, a straight reverse of the engine's full backup (120 mm, 0x0054E7A8), done on contacts.
             Assert.DoesNotContain(f.Rig.SentSince(mark).OfType<SetBodyAngle>(),t=>Math.Abs(Radians.Rescale(t.AngleRad-(float)heading))>.01);
             Assert.InRange(root.Mount.C2LipRemainingMm,0,20);
             Assert.Contains(f.Rig.Log,l=>l.Contains("seat attempt 1/3, straight reverse"));
             var seat=f.Rig.SentSince(mark).OfType<AppendPathSegmentLine>().Last();
             Assert.Equal(-30,seat.Speed.SpeedMmps);
-            double expected=root.Mount.C2LipRemainingMm+15;
+            double expected=Math.Max(root.Mount.C2LipRemainingMm+15,Math.Abs(MountChargerAction.MountDriveMm));
+            Assert.Equal(120,expected,3);
             Assert.InRange(Math.Sqrt(Math.Pow(seat.XEndMm-seat.XStartMm,2)+Math.Pow(seat.YEndMm-seat.YStartMm,2)),expected-.05,expected+.05);
             var seatPath=f.Rig.SentSince(mark).OfType<ExecutePath>().Last();
             DeliverPath(f,seatPath.EventId,PathEventType.Started);
