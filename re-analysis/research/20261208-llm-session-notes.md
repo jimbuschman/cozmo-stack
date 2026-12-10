@@ -181,3 +181,18 @@ sideways and 7 deg in his view while odometry reported 1 mm and 0.1 deg; turning
 (`VisionComponent.SetNextImage.OriginMismatch`), and the dock timed out re-observing the charger. Switched back off.
 Open: apply the turn correction where the dock turns (the commanded angle) instead of re-posing; the sideways slip
 (5-10 mm per half turn) is not covered by any scale factor.
+
+**Evening 12-09: `C2:dock-turn-scale` on the robot (bundle 175959, commit 881661ab).** The blind dock turn is now
+scaled by the calibrated factor at ConfigureTurnAndMount only (no re-posing). Three standard docks from about 20 cm:
+3 of 3 seated, each on the first reverse. Varied starts: run A (about 30 cm) seated on its third attempt (first reverse
+into the ramp side after a 10 deg turn-to-dock error, second refused at 17.8 deg axis error); run B (angled about 23 deg,
+16 cm, dim room) failed: three firmware aligns gave up with `LOOKING_FOR_BLOCK/APPROACH_FOR_DOCK.TooLongWithoutErrorSignal`;
+a recovery dock from straight on seated first try. Tally since the fix: 5 of 6 dock requests ended seated.
+
+**Run B's cause: the marker decodes in about 1 frame in 5.** Replaying the recorded frames (t=526075..528515) through
+the stack's detector, which is bit-exact with the shipped code under the emulator (MARKER-DETECTOR-1): every frame
+yields the charger quad (31x23 px) and its nearest library row is the charger label (145) at distance 47-53, against
+the engine's match threshold of 50 (0x008C098C). Exposure and gain were at their maximum (67 ms, 3.98). Decodes were
+335-810 ms apart, at the edge of the firmware's ~1 s no-signal timeout. This is the engine's behaviour on that image,
+not a stack defect; the threshold stays. Next to try: Cozmo's own IR headlight during the dock (not yet tested; the
+robot went to sleep on the charger and dropped Wi-Fi before the run).
