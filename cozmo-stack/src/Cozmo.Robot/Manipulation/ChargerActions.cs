@@ -447,6 +447,8 @@ public sealed class MountChargerAction
     /// </summary>
     internal ObservableObject? C2Geometry { get; set; }
     internal int C2SeatAttempts { get; set; }
+    /// <summary>The engine reverse distance still left when C2 saw the ramp-lip stall.</summary>
+    internal double C2LipRemainingMm { get; set; }
     private (uint Origin, float Angle)? _c2BackupHeading;
 
     // C2 host policy, not the native BackupOntoChargerAction at 0x0054E7A8.
@@ -510,7 +512,14 @@ public sealed class MountChargerAction
                 C2TurnRefusedOffAxis=true;
                 return ((uint)ActionResult.BadPose,0f,false);
             }
-            _c2BackupHeading=(owner!.CurrentOriginId,angle);
+            if(owner!.Engine.Options.C2.DockTurnScale && owner.C2DockTurnFactor() is var factor && factor!=1)
+            {
+                float current=(float)robot.Value.AngleAroundZ;
+                float scaled=EngineRobot.C2ScaledDockTurn(current,angle,factor);
+                owner.Engine.EmitStackLog(FormattableString.Invariant($"{CozmoC2Settings.DockTurnScaleName}: factor={factor:F4} from {current*180/MathF.PI:F1} deg, physical target {angle*180/MathF.PI:F1}, gyro target {scaled*180/MathF.PI:F1}"));
+                angle=scaled;
+            }
+            _c2BackupHeading=(owner.CurrentOriginId,angle);
             owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: refreshed native pose at close alignment, dock point {distance:F1} mm away"));
         }
         bool liftBelow = _m.Robot.Sensors.LiftHeightMm is { } lift && lift < LiftHeightForMountMm;   // 0x0054E592..0x0054E59E: bpl skips when >= 45

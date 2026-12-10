@@ -56,6 +56,13 @@ public sealed record CozmoC2Settings
     /// estimate was about 4.5 off, so part of that gap is heading drift between line-up and seat; with the consensus
     /// off, the per-frame yaw jittered and the C2 axis check refused the turn three times in a row. On at MCP startup
     /// (as before this switch existed), off in baseline; --c2-off charger-consensus for the per-frame branch.</summary>
+    /// <summary>Scale only the charger dock's blind turn (ConfigureTurnAndMount 0x0054E458, atan2f 0x0054E536) by the
+    /// robot's saved heading-scale factor (calibrate-heading; physical turn / gyro turn), so the commanded gyro turn lands on
+    /// the engine's physical dock heading. Our design: the engine trusts the gyro here. Unlike C2:heading-scale it rewrites no
+    /// pose, so no camera frame is dropped. Robot session 2026-12-09: factor 1.0278 measured, about 5 deg on the 180 deg dock
+    /// turn; with C2:heading-scale's re-posing the dock lost its charger sightings (OriginMismatch) and failed.</summary>
+    public const string DockTurnScaleName = "C2:dock-turn-scale";
+    public bool DockTurnScale { get; init; }
     public const string ChargerConsensusName = "C2:charger-consensus";
     public bool ChargerConsensus { get; init; }
     public const string EnergyBatteryName = "C2:energy-battery";
@@ -119,7 +126,7 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, MarkerPlainRetry = true, DockGapBridge = true, DockIgnorePitch = true, ChargerConsensus = true, EnergyBattery = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, MarkerPlainRetry = true, DockGapBridge = true, DockIgnorePitch = true, ChargerConsensus = true, DockTurnScale = true, EnergyBattery = true };
     /// <summary>
     /// A copy with the named extensions switched off (operator, 2026-12-04: test one extension against the engine path
     /// without turning every other extension off). Names are the logged ones, with or without the "C2:" prefix.
@@ -138,7 +145,7 @@ public sealed record CozmoC2Settings
         ChargerDockName, ChargerLocalizeName, HeadingScaleName, ChargerMemoryName,
         MapReanchorName, MapFreshOriginName, ObstacleMemoryName, MapSaveName, MapExploreName,
         VisitEdgeBackoffName, SurfaceBoundaryName, CrossObstacleName, SlopePutdownName, EnergyBatteryName,
-        MarkerGrayName, ExposureMarkersName, MarkerPlainRetryName, DockGapBridgeName, DockIgnorePitchName, ChargerConsensusName,
+        MarkerGrayName, ExposureMarkersName, MarkerPlainRetryName, DockGapBridgeName, DockIgnorePitchName, ChargerConsensusName, DockTurnScaleName,
     ];
     /// <summary>What cozmo-mcp runs by default: McpDefaults without StockResetOff.</summary>
     public static CozmoC2Settings McpStartup { get; } = McpDefaults.Without(StockResetOff);
@@ -179,6 +186,7 @@ public sealed record CozmoC2Settings
             if (MarkerPlainRetry) active.Add(MarkerPlainRetryName);
             if (DockGapBridge) active.Add(DockGapBridgeName);
             if (DockIgnorePitch) active.Add(DockIgnorePitchName);
+            if (DockTurnScale) active.Add(DockTurnScaleName);
             if (ChargerConsensus) active.Add(ChargerConsensusName);
             if (EnergyBattery) active.Add(EnergyBatteryName);
             if (ChargerDriveOff) active.Add(ChargerDriveOffName);
