@@ -196,3 +196,23 @@ the engine's match threshold of 50 (0x008C098C). Exposure and gain were at their
 335-810 ms apart, at the edge of the firmware's ~1 s no-signal timeout. This is the engine's behaviour on that image,
 not a stack defect; the threshold stays. Next to try: Cozmo's own IR headlight during the dock (not yet tested; the
 robot went to sleep on the charger and dropped Wi-Fi before the run).
+
+**Late 12-09: headlight and the axis check (bundles 190549, 191709).**
+- **IR headlight makes it worse.** With the headlight on, a straight-on view at about 10 cm decoded no charger marker
+  at all; within about 400 ms of turning it off the charger was seen and the dock seated first try. Leave it off for
+  docking.
+- **Where the line-up goes wrong.** Recorded 0x48 corrections against the robot heading: when the drive-to arrives well
+  lined up (first reading y=-2 mm, 0.2 deg) the firmware align ends at y=-3.6 mm, 0.2 deg and he seats. When it arrives
+  off (y=-36 mm, -14 deg) the firmware overshoots to y=+35 and is still converging (y=24 mm) when the align ends.
+- **The axis check is now its own switch, `C2:dock-axis-check`** (commit fe696853). Most of today's refusals were at
+  7.8-9.5 deg, and the original engine and Vector have no such check, so it was tried off. Off, one dock turned with
+  a 23.4 deg axis error and reversed into the side of the ramp (pitch -3 deg, NOT_ON_CHARGER). So the check stops real
+  misses; it is back on through `--c2-on dock-axis-check`. Whether 7.5 deg is too strict is open: refusals at 8-9.5 deg
+  have no known outcome.
+- **Tally tonight with dock-turn-scale:** 12 dock requests, 8 seated: 3 standard; run A on its third attempt; 4
+  recovery or angled starts, including one from 18 cm at 73 deg off. 4 failed: run B (borderline marker decodes), the
+  headlight run, one angled start whose line-ups were refused at 18 and 9.3 deg, and the 23.4 deg miss with the check off.
+
+Open: the drive-to's arrival from an angled start (10-14 deg, 30+ mm off). The firmware align cannot remove that in
+the distance it has. Next: measure why the arrival is off (charger pose from an oblique view vs. the drive's own
+odometry) before changing anything.
