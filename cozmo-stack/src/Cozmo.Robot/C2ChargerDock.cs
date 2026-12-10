@@ -16,6 +16,9 @@ public sealed partial class CozmoMotion
     // C2 extension based on the later Vector approach; native +0x14C remains 7.5deg.
     internal const double C2DockDriveAngleToleranceRad = Math.PI/12;
     internal const int C2DockStageRetries = 2;
+    // Vector's GoHome design (goHome.json driveToRetryCount 3; read for the design only): the drive to the charger is
+    // retried three times. Turn-to-dock and mount keep two (Vector: 1 and 2).
+    internal const int C2DockDriveToRetries = 3;
     internal static bool C2DockRetryResult(uint result)=>(result&0xFF000000)==0x04000000;
     // C2 only: native visual observation failure 0x0300001D or the
     // explicit stale-view admission gate are eligible for viewing recovery.
@@ -93,10 +96,10 @@ public sealed partial class CozmoMotion
             // command; a mount recovery starts anew from drive-to.
             int driveRetries=0,alignRetries=0,mountRetries=0;
             RoomPose? recoveryView=null;uint recoveryOrigin=0;
-            bool Retry(AiPickupActionResult result,ref int used) =>
+            bool Retry(AiPickupActionResult result,ref int used,int budget=C2DockStageRetries) =>
                 !result.OwnerRetired && !cancel.IsCancellationRequested &&
                 (result.Admitted && result.EngineResult is uint code && C2DockRetryResult(code) || C2DockViewRetry(result)) &&
-                !result.Detail.Contains("MISSING:",StringComparison.Ordinal) && used++<C2DockStageRetries;
+                !result.Detail.Contains("MISSING:",StringComparison.Ordinal) && used++<budget;
             string Heading(bool mount)
             {
                 if(!Current())return "n/a";
@@ -256,9 +259,9 @@ public sealed partial class CozmoMotion
                 if(!drive.Admitted || drive.EngineResult!=0 || drive.OwnerRetired)
                 {
                     last=drive;
-                    if(Retry(drive,ref driveRetries))
+                    if(Retry(drive,ref driveRetries,C2DockDriveToRetries))
                     {
-                        engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: retry drive-to {driveRetries}/{C2DockStageRetries}");
+                        engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: retry drive-to {driveRetries}/{C2DockDriveToRetries}");
                         if(C2DockViewRetry(drive))
                         {
                             if(await RestoreView(origin).ConfigureAwait(false) is {} recoveryFailure)return Fail(recoveryFailure,!Current());

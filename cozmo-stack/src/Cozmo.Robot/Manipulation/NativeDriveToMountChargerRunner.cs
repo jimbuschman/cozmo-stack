@@ -103,32 +103,31 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             !M.Robot.Sensors.CliffDetectedNow && !_owner.C2CliffHoldActive &&
             _owner.BehaviorManagerOwner?.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected)==true;
         private const int MaxSeatAttempts=3;
-        private const float SeatAngleRad=.08f,SeatReverseMm=15;
+        // Vector's design, read for the design only (BehaviorWiggleOntoChargerContacts, victor engine/aiComponent/
+        // behaviorComponent/behaviors/basicWorldInteractions): back up 15 mm at 100 mm/s, done once the contacts hold, then
+        // forward 6 mm at 120 mm/s, stopping on contacts. Cozmo's engine has no seat step after a stalled backup.
+        // Robot session 2026-12-09 evening: after a ramp-lip stall the engine-speed (30 mm/s) seat reverses spun the
+        // wheels at the lip, 120 mm by odometry with no contacts, while the faster back-up of his cliff reaction put him
+        // on. The earlier small turns (+-0.08 rad) mid-ramp tipped him into the pitch stop, so the wiggle is straight.
+        private const float WiggleBackMm=15,WiggleBackMmps=100,WiggleForwardMm=6,WiggleForwardMmps=120;
+        private bool _seatForwardPending;
         private uint StartSeat()
         {
             if(!SeatSafe()||!Live())return (uint)ActionResult.RetryDriveDone;
             if(M.Robot.Sensors.OnChargerContacts)return _mount.BackupCheckIfDone(()=>EngineActionResult.Running,_owner);
-            if(_mount.C2SeatAttempts==MaxSeatAttempts)return (uint)ActionResult.RetryDriveDone;
-            // Operator C2 policy. Native turn 0x00545D50 and DriveStraight
-            // 0x005475F6; retain contact-first native backup CheckIfDone 0x0054E7A8.
-            // Robot session 2026-12-09: a lip stall with 19.6 mm of the engine reverse left did not seat after three
-            // turn-and-15 mm attempts, and one straight 40 mm reverse seated him. So the first attempt is a straight reverse;
-            // the turns follow if it fails. Its length is the engine's own full backup (MountDriveMm, 0x0054E7A8: 120 mm at
-            // 30 mm/s, done on contacts): after a lip stall the remaining distance plus 15 mm stopped him on the ramp short of
-            // the contacts (robot session 2026-12-09 evening, three times; the operator saw him up on it and stopped). The
-            // engine's backup ends on contacts, so the longer distance only runs while he is still short of them.
-            if(++_mount.C2SeatAttempts==1)
+            // Operator C2 policy. Native DriveStraight 0x005475F6; contact-first native backup CheckIfDone 0x0054E7A8.
+            if(_seatForwardPending)
             {
-                float straight=Math.Max((float)Math.Max(0,_mount.C2LipRemainingMm)+SeatReverseMm,Math.Abs(MountChargerAction.MountDriveMm));
-                _owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: seat attempt 1/{MaxSeatAttempts}, straight reverse {straight:F1} mm (engine reverse remaining {_mount.C2LipRemainingMm:F1} mm)"));
-                SetStage(Stage.Seat,new BackupRunner(M,_owner,_mount,straight,seat:true));
+                _seatForwardPending=false;
+                _owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: seat wiggle {_mount.C2SeatAttempts}/{MaxSeatAttempts}, forward {WiggleForwardMm:F0} mm at {WiggleForwardMmps:F0} mm/s"));
+                SetStage(Stage.Seat,new DriveStraightAction(M,_owner,WiggleForwardMm,WiggleForwardMmps,false));
                 return CheckIfDone();
             }
-            float angle=(_mount.C2SeatAttempts%2==0?1:-1)*SeatAngleRad;
-            _owner.Engine.EmitStackLog($"C2:charger-dock: seat attempt {_mount.C2SeatAttempts}/{MaxSeatAttempts}, turn {angle} rad, reverse {SeatReverseMm} mm");
-            var turn=new NativeTurnInPlaceRunner(M,_owner,angle,MountChargerAction.TurnMaxSpeedRadPerSec,
-                MountChargerAction.TurnAccelRadPerSec2,0,false){ ScopedParentCurrent=Live };
-            SetStage(Stage.Seat,turn,new BackupRunner(M,_owner,_mount,SeatReverseMm,seat:true));
+            if(_mount.C2SeatAttempts==MaxSeatAttempts)return (uint)ActionResult.RetryDriveDone;
+            ++_mount.C2SeatAttempts;
+            _seatForwardPending=true;
+            _owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: seat wiggle {_mount.C2SeatAttempts}/{MaxSeatAttempts}, back {WiggleBackMm:F0} mm at {WiggleBackMmps:F0} mm/s (engine reverse remaining {_mount.C2LipRemainingMm:F1} mm)"));
+            SetStage(Stage.Seat,new BackupRunner(M,_owner,_mount,WiggleBackMm,seat:true,speedMmps:WiggleBackMmps));
             return CheckIfDone();
         }
         private bool Live() => ScopedCurrent && !DestructionObserved;
@@ -236,7 +235,8 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
                     return CheckIfDone();
                 }
             }
-            if(_phase==Stage.Seat && result is (uint)ActionResult.RetryDriveDone or (uint)ActionResult.FailedTraversingPath)
+            if(_phase==Stage.Seat && (result is (uint)ActionResult.RetryDriveDone or (uint)ActionResult.FailedTraversingPath ||
+                result==0 && !M.Robot.Sensors.OnChargerContacts))
                 return StartSeat();
             if(_phase==Stage.Retry && _c2ReverseFailure is uint reverseFailure)
             {
@@ -302,8 +302,8 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             movement.Type is UnexpectedMovementType.TurnedButStopped or UnexpectedMovementType.TurnedInOppositeDirection;
 
     private sealed class BackupRunner(ManipulationSystem m, EngineRobot owner, MountChargerAction mount,
-        float distanceMm,bool seat=false)
-        : DriveStraightAction(m, owner, -Math.Abs(distanceMm), MountChargerAction.MountSpeedMmps, false)
+        float distanceMm,bool seat=false,float speedMmps=0)
+        : DriveStraightAction(m, owner, -Math.Abs(distanceMm), speedMmps>0?speedMmps:MountChargerAction.MountSpeedMmps, false)
     {
         // Original factory shape remains available to the native baseline and
         // the recorded post-alignment fixture.
