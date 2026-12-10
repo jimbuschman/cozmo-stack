@@ -120,6 +120,14 @@ public sealed record CozmoC2Settings
     public bool FaceRequests { get; init; }
     public const string MapExploreName = "C2:map-explore";
     public bool MapExplore { get; init; }
+    /// <summary>
+    /// EXPLORE-STOCK-1 (operator 2026-12-08): the explore tool runs Cozmo's own Hiking activity (shipped
+    /// activities/freeplay/hiking.json: LookInPlaceMemoryMap, VisitInterestingEdge and the rest) for the requested
+    /// time and reports what he did. It issues no motion of its own and changes no engine behaviour. Replaces the
+    /// retired C2:map-explore frontier legs, which are used only if that switch is turned on.
+    /// </summary>
+    public const string ExploreHikingName = "C2:explore-hiking";
+    public bool ExploreHiking { get; init; }
     // C2 host policy, millimetres. Not native engine parameters.
     public float ExploreMinimumLegMm {get;init;}=150;
     public float ExplorePreferredFrontierMm {get;init;}=600;
@@ -142,7 +150,7 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, MarkerPlainRetry = true, DockGapBridge = true, DockIgnorePitch = true, ChargerConsensus = true, DockTurnScale = true, DockAxisCheck = true, DockNearTurn = true, EnergyBattery = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { ExploreHiking = true, TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, MarkerPlainRetry = true, DockGapBridge = true, DockIgnorePitch = true, ChargerConsensus = true, DockTurnScale = true, DockAxisCheck = true, DockNearTurn = true, EnergyBattery = true };
     /// <summary>
     /// A copy with the named extensions switched off (operator, 2026-12-04: test one extension against the engine path
     /// without turning every other extension off). Names are the logged ones, with or without the "C2:" prefix.
@@ -238,6 +246,7 @@ public sealed record CozmoC2Settings
             if (LinkReconnect) active.Add(LinkReconnectName);
             if (FaceRequests) active.Add(FaceRequestsName);
             if (MapExplore) active.Add(MapExploreName);
+            if (ExploreHiking) active.Add(ExploreHikingName);
             if (MapImage) active.Add(MapImageName);
             if (SpeechExpression) active.Add(SpeechExpressionName);
             if (PetVerification) active.Add(PetVerificationName);
