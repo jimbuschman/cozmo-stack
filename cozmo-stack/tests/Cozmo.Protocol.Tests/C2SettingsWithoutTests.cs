@@ -34,8 +34,10 @@ public class C2SettingsWithoutTests
         Assert.Contains(CozmoC2Settings.TiltStopName, start.ActiveExtensions);
         Assert.Contains(CozmoC2Settings.CliffHoldStillName, start.ActiveExtensions);
         Assert.Equal(CozmoC2Settings.McpDefaults.ActiveExtensions.Except(CozmoC2Settings.StockResetOff), start.ActiveExtensions);
-        var withDock = start.With(["charger-dock"]);
-        Assert.True(withDock.ChargerDock);
+        foreach (var name in CozmoC2Settings.DockingBroughtBack)
+            Assert.Contains(name, start.ActiveExtensions);
+        var withDock = start.With(["charger-localize"]);
+        Assert.True(withDock.ChargerLocalize);
         Assert.Equal(start.ActiveExtensions.Count + 1, withDock.ActiveExtensions.Count);
         Assert.Throws<ArgumentException>(() => start.With(["charger-dok"]));
     }

@@ -163,10 +163,20 @@ public sealed record CozmoC2Settings
     /// </summary>
     public static IReadOnlyList<string> StockResetOff { get; } =
     [
-        ChargerDockName, ChargerLocalizeName, HeadingScaleName, ChargerMemoryName,
+        ChargerLocalizeName, HeadingScaleName,
         MapReanchorName, MapFreshOriginName, ObstacleMemoryName, MapSaveName, MapExploreName,
         VisitEdgeBackoffName, SurfaceBoundaryName, CrossObstacleName, SlopePutdownName, EnergyBatteryName,
-        MarkerGrayName, ExposureMarkersName, MarkerPlainRetryName, DockGapBridgeName, DockIgnorePitchName, ChargerConsensusName, DockTurnScaleName, DockAxisCheckName, DockNearTurnName,
+        MarkerGrayName, ExposureMarkersName,
+    ];
+    /// <summary>
+    /// The docking set brought back at MCP startup (operator, 2026-12-09) after robot runs showed it helps: 2026-12-09
+    /// evening, four angled starts on both sides all seated with it, where angled starts had failed before. Each one was
+    /// first switched on alone with --c2-on and is still switched off with --c2-off.
+    /// </summary>
+    public static IReadOnlyList<string> DockingBroughtBack { get; } =
+    [
+        ChargerDockName, ChargerMemoryName, MarkerPlainRetryName, DockGapBridgeName, DockIgnorePitchName,
+        ChargerConsensusName, DockTurnScaleName, DockAxisCheckName, DockNearTurnName,
     ];
     /// <summary>What cozmo-mcp runs by default: McpDefaults without StockResetOff.</summary>
     public static CozmoC2Settings McpStartup { get; } = McpDefaults.Without(StockResetOff);
