@@ -428,6 +428,33 @@ internal sealed class SourceQuadTree
         }
     }
 
+    // C2:explore-roam host read of the stock cliff records (AddCliff, Sensors SC5): one entry per cliff data
+    // object, at the mean centre of its leaves, with the stored cliff normal. Vector's RejectIfWouldCrossCliff
+    // reads each cliff's pose and direction the same way (robotPointSamplerHelper.cpp UpdateCliffs).
+    internal (Vec2 Centre, Vec2 Normal)[] CaptureCliffs(double x, double y, double radius)
+    {
+        lock (_geometryGate)
+        {
+            var found = new Dictionary<CliffMapData, (double X, double Y, int N)>(ReferenceEqualityComparer.Instance);
+            void Visit(SourceQuadNode node)
+            {
+                var b = node.Bounds;
+                if (b.MinX > x + radius || b.MaxX < x - radius || b.MinY > y + radius || b.MaxY < y - radius) return;
+                if (node.Children.Count == 0)
+                {
+                    if (node.Content.Data is CliffMapData cliff)
+                    {
+                        var c = found.GetValueOrDefault(cliff);
+                        found[cliff] = (c.X + (b.MinX + b.MaxX) * .5, c.Y + (b.MinY + b.MaxY) * .5, c.N + 1);
+                    }
+                }
+                else foreach (var child in node.Children) Visit(child!);
+            }
+            Visit(Root);
+            return found.Select(kv => (new Vec2(kv.Value.X / kv.Value.N, kv.Value.Y / kv.Value.N), kv.Key.Normal)).ToArray();
+        }
+    }
+
     // Host diagnostic of the native leaf timestamp beside its actual bounds.
     internal (MemoryMapContentType Type, SourceQuadBounds Bounds, uint Last)[] CaptureTimedCells(double x,double y,double radius)
     {

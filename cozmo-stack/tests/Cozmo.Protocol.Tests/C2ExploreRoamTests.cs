@@ -1,0 +1,90 @@
+using System.Text.Json;
+using Cozmo.Bridge;
+using Cozmo.Robot;
+using Cozmo.Robot.Manipulation;
+using Cozmo.Robot.Vision;
+using Xunit;
+using Fixture=Cozmo.Protocol.Tests.PickupPyramidNativeExecutionTests.Fixture;
+
+namespace Cozmo.Protocol.Tests;
+
+// C2:explore-roam: Vector's BehaviorExploring sampling (behaviorExploring.cpp, robotPointSamplerHelper.cpp,
+// exploring.json) with Cozmo's forward-drive ray. Expected values are Vector's constants, not read from the code.
+[Collection("SteppedBehavior missing-report statics")]
+public sealed class C2ExploreRoamTests
+{
+    private static CozmoBridge.RoamWorld OpenWorld(Vec2 robot, CozmoBridge.Pose2? charger=null, CozmoBridge.RoamCliff[]? cliffs=null,
+        Func<Vec2,Vec2,bool>? ray=null, Func<Vec2[],Func<MemoryMapContentType,bool>,bool>? touches=null) =>
+        new(robot, charger, cliffs ?? [], touches ?? ((_, _) => false), ray ?? ((_, _) => false));
+
+    [Fact]
+    public void CliffRuleRejectsALineCrossingNearTheCliffAndAcceptsOneThatMissesIt()
+    {
+        // A cliff 200 mm ahead on +x, its edge running along y (normal along +x).
+        var cliff = new CozmoBridge.RoamCliff(new(200, 0), new(1, 0));
+        var rng = new Random(1);
+        Assert.False(CozmoBridge.RoamCliffAccepts(new(0, 0), new(400, 0), [cliff], rng));   // crosses 0 mm from it: < 100 mm
+        Assert.False(CozmoBridge.RoamCliffAccepts(new(0, 50), new(400, 50), [cliff], rng)); // crosses 50 mm from it
+        Assert.True(CozmoBridge.RoamCliffAccepts(new(0, 0), new(150, 0), [cliff], rng));    // stops short: no crossing
+        Assert.True(CozmoBridge.RoamCliffAccepts(new(0, 700), new(400, 700), [cliff], rng)); // crosses 700 mm away: beyond 600 mm, p = 0
+    }
+
+    [Fact]
+    public void GoalsStayWithinHalfAMetreAndComeInSixHeadingsPerPosition()
+    {
+        var goals = CozmoBridge.SampleRoamGoals(OpenWorld(new(100, 100)), new Random(7), out _);
+        Assert.Equal(2 * 6, goals.Count);
+        Assert.All(goals, g => Assert.InRange(Math.Sqrt(Math.Pow(g.X - 100, 2) + Math.Pow(g.Y - 100, 2)), 0, 500.01));
+        Assert.Equal(2, goals.Select(g => (g.X, g.Y)).Distinct().Count());
+    }
+
+    [Fact]
+    public void AKnownChargerKeepsGoalsInFrontOfItsLip()
+    {
+        // Charger at the origin facing +x into its marker: "in view" means x < 0 in its frame.
+        var goals = CozmoBridge.SampleRoamGoals(OpenWorld(new(-200, 0), new CozmoBridge.Pose2(0, 0, 0)), new Random(3), out _);
+        Assert.NotEmpty(goals);
+        Assert.All(goals, g => Assert.True(g.X < 0, $"goal at x={g.X} is behind the charger"));
+    }
+
+    [Fact]
+    public void FarFromTheChargerGoalsAreDrawnBackWithinTwoMetres()
+    {
+        var goals = CozmoBridge.SampleRoamGoals(OpenWorld(new(-1900, 0), new CozmoBridge.Pose2(0, 0, 0)), new Random(5), out _);
+        Assert.NotEmpty(goals);
+        Assert.All(goals, g => Assert.InRange(Math.Sqrt(g.X * g.X + g.Y * g.Y), 68.88, 2000.01));
+    }
+
+    [Fact]
+    public void TheForwardRayOrABlockingFootprintRejectsEveryGoal()
+    {
+        Assert.Empty(CozmoBridge.SampleRoamGoals(OpenWorld(new(0, 0), ray: (_, _) => true), new Random(2), out int tried));
+        Assert.Equal(50, tried);
+        Assert.Empty(CozmoBridge.SampleRoamGoals(OpenWorld(new(0, 0),
+            touches: (_, types) => types(MemoryMapContentType.InterestingEdge)), new Random(2), out _));
+    }
+
+    [Fact]
+    public async Task ExploreDrivesOneMultiGoalPoseAction()
+    {
+        using var f=new Fixture(preloadAnimations:true,pumpAnimations:true,sourceNvEmpty:true,keepNeedsFull:true,
+            engineOptions:new CozmoEngineOptions{ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",
+                C2=CozmoC2Settings.Baseline with {ExploreRoam=true}});
+        f.Motors();
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        var pending=BridgeCommandTests.Invoke(bridge,"explore",JsonSerializer.Serialize(new{maxSeconds=2}));
+        DriveToPoseAction? drive=null;int goalCount=0;
+        for(int i=0;i<400&&!pending.IsCompleted;i++)
+        {
+            f.Motors();
+            if(drive is null&&f.Robot.ActionList.GetCurrentAction() is DriveToPoseAction current){drive=current;goalCount=current.Goals?.Count??0;}
+            await Task.Delay(5);
+        }
+        var result=await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("confirmed",result.GetProperty("status").GetString());
+        Assert.Equal(CozmoC2Settings.ExploreRoamName,result.GetProperty("report").GetProperty("mode").GetString());
+        Assert.NotNull(drive);
+        Assert.Equal(0,goalCount%6);
+        Assert.InRange(goalCount,6,12);
+    }
+}

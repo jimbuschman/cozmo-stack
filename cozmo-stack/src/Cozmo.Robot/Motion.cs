@@ -635,10 +635,19 @@ public sealed partial class CozmoMotion
         CancellationToken cancellationToken = default) =>
         QueueAiGotoPoseAsync(xMm, yMm, angleRad, null, cancellationToken);
 
-    public async Task<AiDriveActionResult> QueueAiGotoPoseAsync(float xMm, float yMm, float angleRad,
+    public Task<AiDriveActionResult> QueueAiGotoPoseAsync(float xMm, float yMm, float angleRad,
+        Manipulation.PathMotionProfile? motionProfile, CancellationToken cancellationToken) =>
+        QueueAiGotoPosesAsync(new[] { (xMm, yMm, angleRad) }, motionProfile, cancellationToken);
+
+    /// <summary>
+    /// One native DriveToPoseAction with several goal poses; the planner picks among them, as the engine's
+    /// DriveToPoseAction does with its goal list (SetNativeGoals). Used by C2:explore-roam for Vector's sampled poses.
+    /// </summary>
+    public async Task<AiDriveActionResult> QueueAiGotoPosesAsync(IReadOnlyList<(float XMm, float YMm, float AngleRad)> poses,
         Manipulation.PathMotionProfile? motionProfile, CancellationToken cancellationToken)
     {
-        if (!float.IsFinite(xMm) || !float.IsFinite(yMm) || !float.IsFinite(angleRad))
+        if (poses.Count == 0) return new(false, null, "At least one goal pose is required");
+        if (poses.Any(p => !float.IsFinite(p.XMm) || !float.IsFinite(p.YMm) || !float.IsFinite(p.AngleRad)))
             return new(false, null, "Pose coordinates and angle must be finite");
         if (cancellationToken.IsCancellationRequested) return new(false, null, "Request cancelled before admission");
         var engine = _robot.Engine;
@@ -664,13 +673,18 @@ public sealed partial class CozmoMotion
                     return new(false, null, "MISSING: original world origin unavailable");
                 }
                 if(engine.Options.C2.SurfaceBoundary && engine.SurfaceBoundary.Current(owner,manipulation.World) is {} surface &&
-                    !surface.Allows(new(xMm,yMm)))
+                    poses.Any(p=>!surface.Allows(new(p.XMm,p.YMm))))
                     return new(false,null,"Goal outside the charger-anchored surface boundary or footprint clearance");
                 // 0x0052A128..0x0052A196: Radians about Z, (x,y,0), GetWorldOrigin, then name.
-                var rotation = Vision.Rotation3d.FromAngleAxis(new Radians(angleRad).Value, new Vision.Vec3(0, 0, 1));
-                using var goal = new Vision.Pose3d(rotation, new Vision.Vec3(xMm, yMm, 0), "GotoPoseTarget", origin);
-                action = new Manipulation.DriveToPoseAction(manipulation, false, false, owner, Current);
-                action.SetNativeGoals(new[] { goal });
+                var goals = poses.Select(p => new Vision.Pose3d(
+                    Vision.Rotation3d.FromAngleAxis(new Radians(p.AngleRad).Value, new Vision.Vec3(0, 0, 1)),
+                    new Vision.Vec3(p.XMm, p.YMm, 0), "GotoPoseTarget", origin)).ToArray();
+                try
+                {
+                    action = new Manipulation.DriveToPoseAction(manipulation, false, false, owner, Current);
+                    action.SetNativeGoals(goals);
+                }
+                finally { foreach (var goal in goals) goal.Dispose(); }
             }
             task = AdmitAiAction(action, owner, tag, cancellationToken, "Native pose drive ended", true,
                 () => Current() && AiOwnerReady(engine, owner), motionProfile);
