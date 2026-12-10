@@ -181,7 +181,11 @@ public sealed partial class CozmoMotion
                     using var robot=manipulation.NativeMainSnapshot(owner);
                     if(live is null||robot is null)return 0;
                     using var pre=ChargerGeometry.PreDockPose(live);
-                    if(!CubePreActionPoses.DistanceThresholdMm(pre,live,C2DockDriveAngleToleranceRad,out double tx,out double ty))return 0;
+                    // DistanceThresholdMm's box (0x00550102..0x005501A8): d = |charger - pre-dock|, once = d*sin(tol), twice = 2*once.
+                    // The norm is frame-free, so it is taken from the two free-standing poses directly.
+                    float ex=(float)(live.Translation.X-pre.Translation.X),ey=(float)(live.Translation.Y-pre.Translation.Y),ez=(float)(live.Translation.Z-pre.Translation.Z);
+                    float once=MathF.Sqrt(ex*ex+ey*ey+ez*ez)*MathF.Sin((float)C2DockDriveAngleToleranceRad);
+                    double tx=once+once,ty=once;
                     double dx=Math.Abs(robot.Value.Translation.X-pre.Translation.X),dy=Math.Abs(robot.Value.Translation.Y-pre.Translation.Y);
                     double yaw=Math.IEEERemainder(pre.AngleAroundZ-robot.Value.AngleAroundZ,Math.Tau);
                     if(dx>tx||dy>ty)return 0;
