@@ -163,10 +163,14 @@ public sealed class C2CustomObjectsTests
         for(int i=0;i<5;i++){f.Motors();Frame(f,definition,image++,215);}
         Assert.Equal(1,Count("custom-object-moved"));
         Assert.Equal(id,Assert.Single(f.Robot.C2CustomSightings).ObjectId);
-        // Frames while facing away do not imply a missing object.
-        f.Yaw=MathF.PI;f.Motors();
-        for(int i=0;i<8;i++){for(int j=0;j<10;j++)f.Motors();Frame(f,definition,image++,null);}
-        Assert.Equal(0,Count("custom-object-missing"));
+        // Frames while facing away do not imply a missing object: side-on (robot run 20261210-000900 counted the
+        // light at 99 degrees off as visible) and turned round.
+        foreach(var away in new[]{MathF.PI/2,MathF.PI})
+        {
+            f.Yaw=away;f.Motors();
+            for(int i=0;i<8;i++){for(int j=0;j<10;j++)f.Motors();Frame(f,definition,image++,null);}
+            Assert.Equal(0,Count("custom-object-missing"));
+        }
         f.Yaw=0;f.Motors();f.Motors();
         for(int i=0;i<9;i++){for(int j=0;j<10;j++)f.Motors();Frame(f,definition,image++,null);}
         Assert.Equal(1,Count("custom-object-missing"));
@@ -380,9 +384,12 @@ public sealed class C2CustomObjectsTests
         f.Robot.ActionList.Cancel(drive.Tag);f.Rig.Tick();await pending.WaitAsync(TimeSpan.FromSeconds(4));
         uint stale=f.Robot.StoredState!.Timestamp;
         while(unchecked(f.Robot.StoredState!.Timestamp-stale)<2200)f.Motors();
-        var staleResult=await BridgeCommandTests.Invoke(bridge,"go-to-object",JsonSerializer.Serialize(new {objectId=obj.ObjectId,stopShortMm=100}));
-        Assert.Equal("not-admitted",staleResult.GetProperty("status").GetString());
-        Assert.Contains("fresh",staleResult.GetProperty("detail").GetString());
+        // Like a cube (DriveToObjectAction goal from the located pose, 0x005590AE), an old sighting still drives to the
+        // last located pose; CUSTOM-OBJECT-STALE-1 removed the 2 s freshness gate.
+        var stalePending=BridgeCommandTests.Invoke(bridge,"go-to-object",JsonSerializer.Serialize(new {objectId=obj.ObjectId,stopShortMm=100}));
+        var staleDrive=Assert.IsType<DriveToPoseAction>(f.Robot.ActionList.GetCurrentAction());
+        Assert.InRange(staleDrive.Goal!.Translation.X,103,107);
+        f.Robot.ActionList.Cancel(staleDrive.Tag);f.Rig.Tick();await stalePending.WaitAsync(TimeSpan.FromSeconds(4));
     }
     [Theory]
     [InlineData(false,true,false)]

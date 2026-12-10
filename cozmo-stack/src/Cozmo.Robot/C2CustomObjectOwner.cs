@@ -98,20 +98,38 @@ public sealed partial class EngineRobot
         foreach(var memory in _customMemory.Values)
         {
             var remembered=memory.Last;
-            if(remembered.Missing||!settled||remembered.OriginId!=CurrentOriginId||
-                timestamp<=remembered.LastSeenTimestamp||!TryGetNativeOriginOwner(CurrentOriginId,out var origin)||origin is null)
-            {memory.VisibleSince=memory.LastVisible=null;continue;}
+            if(remembered.Missing)continue;
+            string? skip=!settled?"not settled":remembered.OriginId!=CurrentOriginId?"other origin":
+                timestamp<=remembered.LastSeenTimestamp?"seen this frame":null;
+            Pose3d? origin=null;
+            if(skip is null&&(!TryGetNativeOriginOwner(CurrentOriginId,out origin)||origin is null))skip="no origin owner";
+            if(skip is not null){CustomVisibilityLog(remembered.ObjectId,timestamp,skip);memory.VisibleSince=memory.LastVisible=null;continue;}
             var instance=ObservableObject.FromCustomDefinition(remembered.Definition);
             using var pose=new Pose3d(remembered.Orientation,new(remembered.Pose.XMm,remembered.Pose.YMm,remembered.ZMm),parent:origin);
             instance.SetPose(pose,-1,PoseState.Known);
             using var relative=new Pose3d();
-            bool visible;
+            bool visible;string why;
             try
             {
-                visible=instance.NativePose.TryWithRespectTo(camera.Pose,relative)&&relative.Translation.Length<=500&&
-                    instance.IsVisibleFrom(camera,BlockWorld.VisibilityNormalAngleRad,minMarkerPx,0,0,out _,requireSomethingBehind:false);
+                bool related=instance.NativePose.TryWithRespectTo(camera.Pose,relative);
+                double range=related?relative.Translation.Length:double.NaN;
+                var reason=NotVisibleReason.PoseProblem;
+                // The marker-to-camera relation goes through the pose tree, as the
+                // native CheckForUnobservedObjects does on the owned-pose path
+                // (KnownMarker::IsVisibleFrom 0x0087E4A8, marker pose wrt camera
+                // 0x0087E504). NOTHING_BEHIND is the last test (0x0087E87A), so it
+                // means every visibility test passed: our check needs nothing behind.
+                if(related&&range<=500)
+                {
+                    instance.IsVisibleFrom(camera,BlockWorld.VisibilityNormalAngleRad,minMarkerPx,0,0,out reason,out _,ownedMarkerPoses:true);
+                    if(reason==NotVisibleReason.NothingBehind)reason=NotVisibleReason.IsVisible;
+                }
+                visible=related&&range<=500&&reason==NotVisibleReason.IsVisible;
+                why=!related?"no camera relation":range>500?FormattableString.Invariant($"range {range:F0} mm"):
+                    FormattableString.Invariant($"range {range:F0} mm, {reason}");
             }
             finally{instance.DisposeCustomTemporary();}
+            CustomVisibilityLog(remembered.ObjectId,timestamp,why);
             if(!visible){memory.VisibleSince=memory.LastVisible=null;continue;}
             if(memory.LastVisible is not uint prior||timestamp<=prior||timestamp-prior>750)memory.VisibleSince=timestamp;
             memory.LastVisible=timestamp;
@@ -119,6 +137,16 @@ public sealed partial class EngineRobot
             memory.Last=remembered with {Missing=true};
             CustomNotice("custom-object-missing",memory.Last,timestamp);
         }
+    }
+
+    // Host diagnostic only (CUSTOM-OBJECT-STALE-1 robot run): why the missing
+    // check did or did not count a frame; logged when the reason changes.
+    private readonly Dictionary<uint,string> _customVisibilityWhy=new();
+    private void CustomVisibilityLog(uint id,uint timestamp,string why)
+    {
+        if(_customVisibilityWhy.TryGetValue(id,out var last)&&last==why)return;
+        _customVisibilityWhy[id]=why;
+        Engine.EmitStackLog(FormattableString.Invariant($"{CozmoC2Settings.CustomObjectsName}: missing check id={id} t={timestamp}: {why}"));
     }
 
     private void CustomNotice(string type,CustomObjectSighting sighting,uint? eventTimestamp=null)

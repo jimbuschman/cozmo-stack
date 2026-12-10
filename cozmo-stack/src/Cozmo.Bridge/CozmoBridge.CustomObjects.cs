@@ -246,13 +246,16 @@ public sealed partial class CozmoBridge
             if(obj.CustomDefinition is {} definition)
             {
                 // Native observed-object commit 0x00621146..0x006211DC supplies
-                // LastObservedTimestamp and pose. A C2 navigation starts only
-                // from a currently installed, fresh confirmed sighting.
+                // LastObservedTimestamp and pose. Like a cube, the target is the
+                // last located pose with no age limit (DriveToObjectAction goal from
+                // the located object pose, 0x005590AE; M12-022): a located object is
+                // forgotten only by CheckForUnobservedObjects 0x00621C6C (M11-010),
+                // and a custom one is also marked missing by C2CheckCustomVisibility.
+                // The 2 s freshness gate is gone (operator 2026-12-08, CUSTOM-OBJECT-STALE-1).
                 latest=owner.C2CustomSightings.FirstOrDefault(s=>s.ObjectId==id&&s.OriginId==origin&&!s.Missing&&ReferenceEquals(s.Definition,definition));
                 if(latest is null||!owner.C2CustomObjectDefinitions.Any(d=>ReferenceEquals(d,definition))||
-                    latest.LastSeenTimestamp!=obj.LastObservedTimestamp||owner.StoredState is not {} state||
-                    unchecked((int)(state.Timestamp-latest.LastSeenTimestamp)) is <0 or >2000)
-                    return Refused("Custom object needs a fresh current-origin sighting within 2 s");
+                    latest.LastSeenTimestamp!=obj.LastObservedTimestamp)
+                    return Refused("Custom object needs a current-origin sighting that is not marked missing");
                 if(customNavigation.Contains((owner,definition.Type)))return Refused("Custom object navigation already active");
                 activeType=definition.Type;
             }
