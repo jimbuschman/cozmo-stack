@@ -11,18 +11,20 @@ public sealed class C2DockAxisCheckTests
     {
         Assert.False(CozmoC2Settings.Baseline.DockAxisCheck);
         Assert.True(CozmoC2Settings.McpDefaults.DockAxisCheck);
-        Assert.False(CozmoC2Settings.McpStartup.DockAxisCheck);
-        Assert.Contains(CozmoC2Settings.DockAxisCheckName, CozmoC2Settings.StockResetOff);
-        Assert.Contains("C2:dock-axis-check", CozmoC2Settings.McpStartup.With(["dock-axis-check"]).ActiveExtensions);
+        Assert.True(CozmoC2Settings.McpStartup.DockAxisCheck);
+        Assert.DoesNotContain(CozmoC2Settings.DockAxisCheckName, CozmoC2Settings.StockResetOff);
+        Assert.Contains(CozmoC2Settings.DockAxisCheckName, CozmoC2Settings.DockingBroughtBack);
+        Assert.False(CozmoC2Settings.McpStartup.Without(["dock-axis-check"]).DockAxisCheck);
     }
 
     [Fact]
-    public void TheNearTurnSwitchIsNamedOffAtStartupAndInBaseline()
+    public void TheNearTurnSwitchIsNamedOnAtStartupAndOffInBaseline()
     {
         Assert.False(CozmoC2Settings.Baseline.DockNearTurn);
         Assert.True(CozmoC2Settings.McpDefaults.DockNearTurn);
-        Assert.False(CozmoC2Settings.McpStartup.DockNearTurn);
-        Assert.Contains(CozmoC2Settings.DockNearTurnName, CozmoC2Settings.StockResetOff);
-        Assert.Contains("C2:dock-near-turn", CozmoC2Settings.McpStartup.With(["dock-near-turn"]).ActiveExtensions);
+        Assert.True(CozmoC2Settings.McpStartup.DockNearTurn);
+        Assert.DoesNotContain(CozmoC2Settings.DockNearTurnName, CozmoC2Settings.StockResetOff);
+        Assert.Contains(CozmoC2Settings.DockNearTurnName, CozmoC2Settings.DockingBroughtBack);
+        Assert.False(CozmoC2Settings.McpStartup.Without(["dock-near-turn"]).DockNearTurn);
     }
 }

@@ -52,11 +52,11 @@ public sealed class C2MarkerPlainRetryTests
     }
 
     [Fact]
-    public void TheExtensionIsOffInBaselineAndAtMcpStartupAndNamed()
+    public void TheExtensionIsOffInBaselineOnAtMcpStartupAndNamed()
     {
         Assert.False(CozmoC2Settings.Baseline.MarkerPlainRetry);
         Assert.True(CozmoC2Settings.McpDefaults.MarkerPlainRetry);
-        Assert.False(CozmoC2Settings.McpStartup.MarkerPlainRetry);
+        Assert.True(CozmoC2Settings.McpStartup.MarkerPlainRetry);
         Assert.Contains("C2:marker-plain-retry",CozmoC2Settings.McpDefaults.With(["marker-plain-retry"]).ActiveExtensions);
     }
 }

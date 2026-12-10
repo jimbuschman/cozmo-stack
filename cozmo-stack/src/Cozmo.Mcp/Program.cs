@@ -69,7 +69,7 @@ public static class Program
             }
             if (significantTypes?.Any(string.IsNullOrWhiteSpace) == true)
                 throw new ArgumentException("--significant-events requires nonempty comma-separated event types.");
-            // Operator reset 2026-12-07: start from McpStartup (motion/map/position/docking extensions off).
+            // Operator reset 2026-12-07: start from McpStartup (motion/map/position extensions off; the docking set is back on since 2026-12-09).
             var c2 = baseline ? CozmoC2Settings.Baseline : CozmoC2Settings.McpStartup;
             if (values.TryGetValue("--c2-on", out var c2On))
             {

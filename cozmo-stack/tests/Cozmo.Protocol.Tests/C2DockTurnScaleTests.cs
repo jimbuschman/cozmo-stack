@@ -31,11 +31,11 @@ public sealed class C2DockTurnScaleTests
     }
 
     [Fact]
-    public void OnlyInMcpDefaultsAndStockResetOff()
+    public void OnInMcpDefaultsAndAtStartupOffInBaseline()
     {
         Assert.False(CozmoC2Settings.Baseline.DockTurnScale);
         Assert.True(CozmoC2Settings.McpDefaults.DockTurnScale);
-        Assert.False(CozmoC2Settings.McpStartup.DockTurnScale);
-        Assert.True(CozmoC2Settings.McpStartup.With(["dock-turn-scale"]).DockTurnScale);
+        Assert.True(CozmoC2Settings.McpStartup.DockTurnScale);
+        Assert.False(CozmoC2Settings.McpStartup.Without(["dock-turn-scale"]).DockTurnScale);
     }
 }
