@@ -87,4 +87,26 @@ public sealed class C2CarryGuardTests
         await putDown.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Null(f.Robot.CarryingOwner!.CarriedObjectId);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnimationsKeepBodyAndLiftStillWhileCarrying(bool enabled)
+    {
+        // LLM session 20261210-205453: holding the light raised, anim_reacttocliff_wheely_03 (CodeLabExcited) drove
+        // him backwards and he went over. With C2:carry-guard a trigger animation locks body and lift while carrying.
+        using var f = new Fixture(sourceNvEmpty: true, engineOptions: Options(enabled));
+        var robot = f.Rig.Robot;
+        var request = new Cozmo.Robot.Animation.DrivingAnimationRequest(Cozmo.Robot.Behavior.AnimationTrigger.CodeLabExcited, 1, true, 0, 60f, false);
+        Assert.Equal(0u, new Cozmo.Robot.Animation.TriggerAnimationAction(robot, request).RequiredTrackMask & 6u);
+        var cube = new Cozmo.Robot.Vision.ObservableObject(7, Cozmo.Protocol.ObjectType.Block_LIGHTCUBE1,
+            Cozmo.Robot.Vision.CubeGeometry.MarkersFor(Cozmo.Protocol.ObjectType.Block_LIGHTCUBE1))
+            { Pose = new Cozmo.Robot.Vision.Pose3d(Cozmo.Robot.Vision.Rotation3d.Identity, new Cozmo.Robot.Vision.Vec3(2, 3, 4), parent: f.Robot.LiftPose),
+              PoseState = Cozmo.Robot.Vision.PoseState.Known, OriginId = f.Robot.CurrentOriginId, NativeCarryingTree = true };
+        f.M.Vision.World.AddLocatedObject(cube);
+        f.M.Docking.Carrying.AttachToLift(cube.ObjectId, cube.Markers[0], new Cozmo.Robot.Vision.Pose3d(""), null, null);
+        Assert.Same(f.M.Docking.Carrying, f.Robot.CarryingOwner);
+        var mask = new Cozmo.Robot.Animation.TriggerAnimationAction(robot, request).RequiredTrackMask;
+        Assert.Equal(enabled ? 6u : 0u, mask & 6u);
+    }
 }

@@ -52,6 +52,18 @@ internal class TriggerAnimationAction : ActionRunner
         // Checked M8-005/007 lift-safe ctor gate, 0x00544714..0x00544732.
         if(liftSafe && robot.Engine.Robot is {} owner && owner.CarryingOwner is {} carrying &&
             (carrying.CarriedObjectId??uint.MaxValue)!=uint.MaxValue && robot.Sensors.OffTreadsState==OffTreadsState.OnTreads)RequiredTrackMask|=2;
+        // C2:carry-guard (2026-12-10, LLM session 20261210-205453): holding the light raised, the speech expression's
+        // anim_reacttocliff_wheely_03 drove him backwards and he went over (pitch -70 deg), dropping it. The engine
+        // locks only the lift track while carrying (above, lift-safe only); with the extension every trigger animation
+        // also locks the body (wheels) and lift tracks while something is carried. Same locking the bridge uses on
+        // the charger (tracksToLock 4).
+        if(robot.Engine.Options.C2.CarryGuard && robot.Engine.Robot is {} carrier && carrier.CarryingOwner is {} held &&
+            (held.CarriedObjectId??uint.MaxValue)!=uint.MaxValue && robot.Sensors.OffTreadsState==OffTreadsState.OnTreads &&
+            (RequiredTrackMask&6)!=6)
+        {
+            RequiredTrackMask|=6;
+            robot.Engine.EmitStackLog($"{CozmoC2Settings.CarryGuardName}: carrying object {held.CarriedObjectId}; {request.Trigger} plays with body and lift still");
+        }
         _directClip=directClip;
         if (directClip is null) SetAnimGroupFromTrigger(request.Trigger);
     }
