@@ -190,6 +190,11 @@ public sealed partial class CozmoBridge
                         if(Math.Abs(bearing)>TurnInPlaceAction.MinToleranceRad)blocked="floor target bearing changed during turn";
                     }
                 }
+                if(turn.EngineResult==0 && blocked is null)
+                {
+                    var guard=MapGuard(distance);
+                    distance=guard.Distance;blocked=guard.Blocked;
+                }
                 driving = turn.EngineResult == 0 && blocked is null
                     ? FromAction(Robot.Motion.QueueAiDriveStraightAsync(distance, ApproachSpeedMmps, false, stop.Token))
                     : null;

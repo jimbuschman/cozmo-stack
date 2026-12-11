@@ -1,0 +1,61 @@
+using Cozmo.Robot;
+using Cozmo.Robot.Vision;
+
+namespace Cozmo.Bridge;
+
+// C2:map-guard (operator 2026-12-10: "it keeps running into the same spot, which tells me it doesn't have a map").
+// approach-image-point is a native straight drive that never looked at the map, so he drove into places he had already
+// bumped (15 collision obstacles in session 20261210-210836). Before the straight drive, the corridor ahead is checked
+// against the engine's memory map: obstacles (seen, sensed or bumped) and cliffs stop the drive short of them.
+// Camera edges are left out: on their own they are specks (see C2:edge-walls). Our own design; the cells and types are
+// the engine's map (MemoryMapContentType, M14-007).
+public sealed partial class CozmoBridge
+{
+    internal const float MapGuardHalfWidthMm = 35f, MapGuardMarginMm = 30f, MapGuardMinimumDriveMm = 10f;
+
+    internal static bool MapGuardBlocks(MemoryMapContentType t) => t is MemoryMapContentType.ObstacleObservable or
+        MemoryMapContentType.ObstacleProx or MemoryMapContentType.ObstacleUnrecognized or MemoryMapContentType.ObstacleCharger or
+        MemoryMapContentType.Cliff;
+
+    /// <summary>The nearest blocking cell in the straight corridor ahead, as (distance ahead in mm, type), or null.</summary>
+    internal static (float AheadMm, MemoryMapContentType Type)? MapGuardFirstHit(IEnumerable<MemoryMapCell> cells,
+        double x, double y, double heading, float lengthMm)
+    {
+        var (sin, cos) = Math.SinCos(heading);
+        (float, MemoryMapContentType)? best = null;
+        foreach (var c in cells)
+        {
+            if (!MapGuardBlocks(c.Type)) continue;
+            // the cell's corners in the robot frame (x ahead, y left)
+            double minA = double.MaxValue, maxA = double.MinValue, minL = double.MaxValue, maxL = double.MinValue;
+            foreach (var (cx, cy) in new[] { (c.Bounds.MinX, c.Bounds.MinY), (c.Bounds.MaxX, c.Bounds.MinY),
+                         (c.Bounds.MaxX, c.Bounds.MaxY), (c.Bounds.MinX, c.Bounds.MaxY) })
+            {
+                double dx = cx - x, dy = cy - y;
+                double a = dx * cos + dy * sin, l = -dx * sin + dy * cos;
+                minA = Math.Min(minA, a); maxA = Math.Max(maxA, a); minL = Math.Min(minL, l); maxL = Math.Max(maxL, l);
+            }
+            if (maxA <= 0 || minA > lengthMm || maxL < -MapGuardHalfWidthMm || minL > MapGuardHalfWidthMm) continue;
+            if (minA <= 0) continue; // a cell already under him is not ahead of him
+            float ahead = (float)minA;
+            if (best is null || ahead < best.Value.Item1) best = (ahead, c.Type);
+        }
+        return best;
+    }
+
+    /// <summary>Shortens or refuses a straight forward drive by what the map knows ahead. Call under the engine owner.</summary>
+    private (float Distance, string? Blocked, string? Note) MapGuard(float distance)
+    {
+        if (!Robot.Engine.Options.C2.MapGuard || distance <= 0) return (distance, null, null);
+        if (ReadWorldPose() is not { } here || Robot.LocalizationWorld.Maps.Current is not { } map) return (distance, null, null);
+        var cells = map.Tree.CaptureCells(here.XMm, here.YMm, distance + 200).Cells;
+        if (MapGuardFirstHit(cells, here.XMm, here.YMm, here.HeadingRad, distance + MapGuardMarginMm) is not { } hit)
+            return (distance, null, null);
+        string what = hit.Type == MemoryMapContentType.Cliff ? "a drop" : "an obstacle";
+        float allowed = Math.Max(0, hit.AheadMm - MapGuardMarginMm);
+        string note = $"my map has {what} ({hit.Type}) {hit.AheadMm:F0} mm ahead";
+        Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: {note}; drive {distance:F0} -> {Math.Min(distance, allowed):F0} mm");
+        if (allowed < MapGuardMinimumDriveMm) return (0, note + "; not driving into it", note);
+        return (Math.Min(distance, allowed), null, note);
+    }
+}
