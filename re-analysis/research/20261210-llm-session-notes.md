@@ -68,3 +68,35 @@ Bundles: 20261210-000341, -000900, -001428 (all `-LLM-SESSION`). Bridge from `Co
 - **Built:** C2:cliff-edge (one hit marks 200 mm of edge each side; planner treats it as a wall); C2:edge-walls (camera-seen edge runs of 60 mm or more are planner walls for every drive; specks and cells under him are not); roam picks only spots reachable without crossing a wall, and its stop reason counts why spots were rejected; the straight-line goal check was dropped.
 - **Seen on the robot, not yet fixed:** "unexpected movement" fires when he hits something beside or behind him mid-turn (rotation stops dead, wheels keep driving), which cancels the drive and adds an obstacle in front.
 - **Operator direction:** the goal is a body for the AI, not desk roaming or a Cozmo recreation. Next: run cozmo-mind with him and fix what it actually hits.
+
+## Night: cozmo-mind on the floor with the light (operator present)
+
+Operator direction, restated: the goal is an autonomous AI body, not a recreation of Cozmo; no narrowing to a
+checklist; the mind must be in charge and must have the map; the operator should not have to supervise.
+
+What failed, and the cause found in each run's logs:
+- **Light not pickable by the mind:** the mind's pickup goals took only cube IDs. Fixed in cozmo-mind.
+- **Pickup refused, "fresh grip-marker observation":** a 2 s freshness gate. Fixed by admitting a remembered sighting, as a cube's is (f9c2a41c).
+- **Light marked missing seconds after being seen:** the C2 missing check used no image-border pads, while the
+  engine's own check (CheckForUnobservedObjects, pads 24 px) said OutsideFieldOfView. Fixed (7a9a87e3).
+- **Mind never knew what the light was:** list-custom-objects nests its answer under `report` and the mind read the
+  top level. list-places had the same bug. Both fixed in cozmo-mind.
+- **"Carry" set the light straight back down:** cozmo-mind now keeps holding a custom object on carry.
+- **He flipped over holding the light:** the speech expression's anim_reacttocliff_wheely_03 drove him backwards and
+  his pitch went to -70 deg. Animations now lock the body and lift tracks while carrying (C2:carry-guard, 9c707d5d).
+- **He drove into the same spot repeatedly:**
+  - the mind never read the map (nothing called get_map);
+  - approach-image-point and drive-straight ignored the memory map;
+  - the map reset 4 times in one run.
+  The mind now gets a per-direction map summary each turn. Straight drives stop short of known obstacles and drops
+  (C2:map-guard, d2ce4cda, 742e49ac). The light is a localization landmark, so an old map is kept and rejoined
+  (C2:custom-localize, d5c7cd35).
+- **He spun in circles:** repeated full-turn scans. cozmo-mind no longer turns again at the same spot within 3 min,
+  and drops a want after 4 tries that get nowhere.
+- **He sat idle after finishing a want:** the idle turn came after 120 s. It now comes after 20 s and asks for a new
+  want of his own.
+- **The mind could only pick from a fixed goal menu:** cozmo-mind now has use_body, so it can call any body tool
+  directly in its own order and see each result. Its prompt lists the tools and their required arguments.
+
+Not yet robot-tested: all of the above after f9c2a41c. The charger is still not a cross-origin landmark (deliberately
+same-origin only in C2:charger-localize).
