@@ -63,6 +63,39 @@ public sealed partial class CozmoBridge
             TaskScheduler.Default);
     }
 
+    // His back corners are hypot(55.9, 27.1) = 62 mm from the pose point (0x00514D74), so a turn in place sweeps that
+    // circle. With a mapped obstacle inside it, he eases 60 mm forward (or back) first (sim 2026-12-10: turns near a
+    // wall he had bumped failed again and again, including look-around).
+    internal const float TurnSweepMm = 65f, TurnClearMm = 60f;
+
+    internal static bool SweepBlocked(IEnumerable<MemoryMapCell> cells, double x, double y) => cells.Any(c => MapGuardBlocks(c.Type) &&
+        Math.Pow(Math.Clamp(x, c.Bounds.MinX, c.Bounds.MaxX) - x, 2) + Math.Pow(Math.Clamp(y, c.Bounds.MinY, c.Bounds.MaxY) - y, 2) < TurnSweepMm * TurnSweepMm);
+
+    /// <summary>A turn in place with C2:map-guard: clear a mapped obstacle out of his turning sweep first.</summary>
+    private async Task<CommandResult> GuardedTurn<T>(Func<Task<T>> turn, CancellationToken token)
+    {
+        float nudge = 0;
+        if (Robot.Engine.Options.C2.MapGuard)
+        {
+            using (Robot.Engine.EnterSynchronousOwner())
+            {
+                if (ReadWorldPose() is { } here && Robot.LocalizationWorld.Maps.Current is { } map &&
+                    SweepBlocked(map.Tree.CaptureCells(here.XMm, here.YMm, 150).Cells, here.XMm, here.YMm))
+                {
+                    if (MapGuard(TurnClearMm).Distance >= TurnClearMm - 1) nudge = TurnClearMm;
+                    else if (MapGuard(TurnClearMm, backwards: true).Distance >= TurnClearMm - 1) nudge = -TurnClearMm;
+                    Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: obstacle in my turning sweep; easing {nudge:F0} mm first");
+                }
+            }
+        }
+        if (nudge != 0)
+        {
+            var eased = await FromAction(Robot.Motion.QueueAiDriveStraightAsync(nudge, 40, false, token));
+            if (eased.EngineResult != 0) return eased;
+        }
+        return await FromAction(turn());
+    }
+
     /// <summary>Shortens or refuses a straight forward drive by what the map knows ahead. Call under the engine owner.</summary>
     private (float Distance, string? Blocked, string? Note) MapGuard(float distance, bool backwards = false)
     {

@@ -88,4 +88,12 @@ public sealed class C2MapGuardTests
         Assert.Contains("mm behind; not backing into it", result.GetRawText());
         Assert.Null(f.Robot.ActionList.GetCurrentAction());
     }
+
+    [Fact]
+    public void AnObstacleInHisTurningSweepIsSeenOnlyWhenClose()
+    {
+        Assert.True(CozmoBridge.SweepBlocked([Cell(MemoryMapContentType.ObstacleObservable, -70, 0)], 0, 0));
+        Assert.False(CozmoBridge.SweepBlocked([Cell(MemoryMapContentType.ObstacleObservable, -100, 0)], 0, 0));
+        Assert.False(CozmoBridge.SweepBlocked([Cell(MemoryMapContentType.ClearOfObstacle, -20, 0)], 0, 0));
+    }
 }
