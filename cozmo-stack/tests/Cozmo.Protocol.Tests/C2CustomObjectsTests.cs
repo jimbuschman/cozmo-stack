@@ -16,10 +16,10 @@ public sealed class C2CustomObjectsTests
         {"label":"Desk box","kind":"box","markers":["Sdk2Circles","Sdk3Circles","Sdk4Circles","Sdk5Circles","Sdk2Diamonds","Sdk3Diamonds"],
          "sizes":{"depthMm":60,"widthMm":80,"heightMm":60,"markerWidthMm":32,"markerHeightMm":32},"unique":true}
         """;
-    private static CozmoEngineOptions Options(string path,bool enabled=true,bool mapPlaces=false,bool pickup=false,bool markGone=false,bool outcomeConfirm=false,bool worldFacts=false)=>new()
+    private static CozmoEngineOptions Options(string path,bool enabled=true,bool mapPlaces=false,bool pickup=false,bool markGone=false,bool outcomeConfirm=false,bool worldFacts=false,bool localize=false)=>new()
     {
         ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",FilesPath=path,
-        C2=CozmoC2Settings.Baseline with {CustomObjects=enabled,MapImage=enabled,MapPlaces=mapPlaces,CustomPickup=pickup,CarryGuard=pickup,MarkGone=markGone,OutcomeConfirm=outcomeConfirm,WorldFacts=worldFacts}
+        C2=CozmoC2Settings.Baseline with {CustomObjects=enabled,MapImage=enabled,MapPlaces=mapPlaces,CustomPickup=pickup,CarryGuard=pickup,MarkGone=markGone,OutcomeConfirm=outcomeConfirm,WorldFacts=worldFacts,CustomLocalize=localize}
     };
     private sealed class TempFolder:IDisposable
     {
@@ -142,6 +142,37 @@ public sealed class C2CustomObjectsTests
         for(uint i=710;i<715;i++){f.Motors();Frame(f,definition,i,170);}
         Assert.Contains(f.M.World.LocatedObjects,o=>o.Type==definition.Type&&o.IsLocated);
     }
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SeeingTheLightAfterAPickUpBringsTheOldMapBack(bool localize)
+    {
+        // Operator 2026-12-10: "why would we clear the map every single time?" C2:custom-localize makes a unique
+        // custom object a landmark like a cube: after a delocalize, re-seeing it rejoins the old origin.
+        using var dir=new TempFolder();
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path,localize:localize));
+        Prepare(f);using var bridge=new CozmoBridge(f.Rig.Robot);
+        var definition=await Define(f,bridge);
+        uint image=700;
+        for(int i=0;i<6;i++){f.Motors();Frame(f,definition,image++,150);}
+        uint first=f.Robot.CurrentOriginId;
+        Assert.Single(f.M.World.LocatedObjects.Where(o=>o.Type==definition.Type&&o.OriginId==first));
+        using(f.Rig.Engine.EnterSynchronousOwner())f.Robot.Delocalize(false);
+        uint second=f.Robot.CurrentOriginId;
+        Assert.NotEqual(first,second);
+        Assert.Equal(localize,f.M.World.LocatedObjects.Any(o=>o.Type==definition.Type&&o.OriginId==first)); // stock drops an origin with no cube
+        for(int i=0;i<8;i++){for(int j=0;j<3;j++)f.Motors();Frame(f,definition,image++,150);}
+        var lights=f.M.World.LocatedObjects.Where(o=>o.Type==definition.Type).ToArray();
+        if(localize)
+        {
+            var light=Assert.Single(lights);
+            Assert.Equal(f.Robot.CurrentOriginId,light.OriginId);
+            Assert.Equal(light.ObjectId,f.M.World.LocalizedToObjectId);
+            Assert.Contains(CozmoC2Settings.CustomLocalizeName,f.Rig.Engine.Options.C2.ActiveExtensions);
+        }
+        else Assert.DoesNotContain(lights,o=>o.OriginId==first);
+    }
+
     [Fact]
     public async Task RenderedBoxIsSeenWithNativeIdMovesAndMissingRequiresVisibleWindow()
     {

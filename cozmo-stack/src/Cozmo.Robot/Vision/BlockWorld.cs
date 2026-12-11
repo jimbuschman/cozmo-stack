@@ -2723,8 +2723,20 @@ public sealed partial class BlockWorld
     /// 0x0101E1DC) is 0x004EA66E, <c>movs r0,#0; bx lr</c>: false; every other non-cube type reaches the <c>ObservableObject</c> default 0x004E024A: false.
     /// </summary>
     // fidelity: M11-007, M11-044
+    // C2:custom-localize (operator 2026-12-10: "why would we clear the map every single time?"). Stock Cozmo keeps an
+    // old origin's map only while it holds a localizable object (0x00626FB0 predicate, vtable+0x18) and rejoins it
+    // only through one (Robot::LocalizeToObject cross-origin Rejigger 0x00515854); only resting connected cubes
+    // qualify. A unique marker custom object (the light) is made a landmark the same way, so seeing it after a
+    // pick-up brings the old map back. Our design: the object has no motion sensor, so a moved light misplaces
+    // the old map, as a cube moved while disconnected would.
+    private bool C2CustomLandmark(ObservableObject o)=>
+        o.CustomDefinition is {Unique:true} && o.PoseState==PoseState.Known && !o.IsMoving &&
+        NativeSnapshotOwner?.Invoke() is {Lifetime.Destroying:false} owner && owner.Engine.Options.C2.CustomLocalize &&
+        !CarriedOnly(o.ObjectId);
+
     internal bool CanBeUsedForLocalization(ObservableObject o)
     {
+        if (C2CustomLandmark(o)) return true;
         if (!CubeGeometry.IsCube(o.Type)) return false;
         if (o.PoseState != PoseState.Known) return false;
         if (o.IsMoving)
