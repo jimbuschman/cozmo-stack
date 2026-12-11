@@ -43,6 +43,22 @@ public sealed partial class CozmoBridge
         return best;
     }
 
+    /// <summary>drive-straight with C2:map-guard on forward drives: shortened or refused by what the map knows ahead.</summary>
+    private Task<CommandResult> GuardedDriveStraight(float distanceMm, float speedMmps, bool animate, CancellationToken token)
+    {
+        string? note = null;
+        if (distanceMm > 0 && Robot.Engine.Options.C2.MapGuard)
+        {
+            (float Distance, string? Blocked, string? Note) guard;
+            using (Robot.Engine.EnterSynchronousOwner()) guard = MapGuard(distanceMm);
+            if (guard.Blocked is { } blocked) return Task.FromResult(Refused(blocked));
+            distanceMm = guard.Distance; note = guard.Note;
+        }
+        var run = FromAction(Robot.Motion.QueueAiDriveStraightAsync(distanceMm, speedMmps, animate, token));
+        return note is null ? run : run.ContinueWith(t => t.Result with { Detail = $"{t.Result.Detail}; shortened: {note}" },
+            TaskScheduler.Default);
+    }
+
     /// <summary>Shortens or refuses a straight forward drive by what the map knows ahead. Call under the engine owner.</summary>
     private (float Distance, string? Blocked, string? Note) MapGuard(float distance)
     {

@@ -47,4 +47,30 @@ public sealed class C2MapGuardTests
         Assert.Contains(CozmoC2Settings.MapGuardName, CozmoC2Settings.McpStartup.ActiveExtensions);
         Assert.DoesNotContain(CozmoC2Settings.MapGuardName, CozmoC2Settings.Baseline.ActiveExtensions);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DriveStraightIntoAKnownBumpIsRefusedWithTheReason(bool guarded)
+    {
+        using var f = new PickupPyramidNativeExecutionTests.Fixture(sourceNvEmpty: true, engineOptions: new CozmoEngineOptions
+            { ResourcesPath = PickupPyramidNativeExecutionTests.Resources(), BlockPoolPath = "", C2 = CozmoC2Settings.Baseline with { MapGuard = guarded } });
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        f.Motors();
+        var map = f.M.World.Maps.Current!;
+        map.InsertObject([new(35, -40), new(75, -40), new(75, 40), new(35, 40)],
+            new SourceMapData(MemoryMapContentType.ObstacleObservable, 100, 100));
+        var pending = BridgeCommandTests.Invoke(bridge, "drive-straight", """{"distanceMm":150,"speedMmps":50,"shouldPlayAnimation":false}""");
+        if (guarded)
+        {
+            var result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Contains("my map has an obstacle", result.GetRawText());
+            Assert.Null(f.Robot.ActionList.GetCurrentAction());
+        }
+        else
+        {
+            f.Rig.Tick();
+            Assert.NotNull(f.Robot.ActionList.GetCurrentAction()); // stock drives regardless
+        }
+    }
 }
