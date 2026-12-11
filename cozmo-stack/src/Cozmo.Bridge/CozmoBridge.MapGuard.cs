@@ -51,12 +51,12 @@ public sealed partial class CozmoBridge
     private Task<CommandResult> GuardedDriveStraight(float distanceMm, float speedMmps, bool animate, CancellationToken token)
     {
         string? note = null;
-        if (distanceMm > 0 && Robot.Engine.Options.C2.MapGuard)
+        if (distanceMm != 0 && Robot.Engine.Options.C2.MapGuard)
         {
             (float Distance, string? Blocked, string? Note) guard;
-            using (Robot.Engine.EnterSynchronousOwner()) guard = MapGuard(distanceMm);
+            using (Robot.Engine.EnterSynchronousOwner()) guard = MapGuard(Math.Abs(distanceMm), backwards: distanceMm < 0);
             if (guard.Blocked is { } blocked) return Task.FromResult(Refused(blocked));
-            distanceMm = guard.Distance; note = guard.Note;
+            distanceMm = Math.Sign(distanceMm) * guard.Distance; note = guard.Note;
         }
         var run = FromAction(Robot.Motion.QueueAiDriveStraightAsync(distanceMm, speedMmps, animate, token));
         return note is null ? run : run.ContinueWith(t => t.Result with { Detail = $"{t.Result.Detail}; shortened: {note}" },
@@ -64,18 +64,23 @@ public sealed partial class CozmoBridge
     }
 
     /// <summary>Shortens or refuses a straight forward drive by what the map knows ahead. Call under the engine owner.</summary>
-    private (float Distance, string? Blocked, string? Note) MapGuard(float distance)
+    private (float Distance, string? Blocked, string? Note) MapGuard(float distance, bool backwards = false)
     {
+        // Backing up: his back edge is -RobotBackMm (55.9 mm, 0x00514D74) behind the pose point. Cozmo can't see
+        // behind him, so only the map (earlier bumps, cliffs) can stop him backing into something (sim 2026-12-10:
+        // most repeat bumps were reverse drives).
+        float margin = backwards ? -Cozmo.Robot.Manipulation.LatticeEnvironment.RobotBackMm + MapGuardClearanceMm : MapGuardMarginMm;
         if (!Robot.Engine.Options.C2.MapGuard || distance <= 0) return (distance, null, null);
         if (ReadWorldPose() is not { } here || Robot.LocalizationWorld.Maps.Current is not { } map) return (distance, null, null);
         var cells = map.Tree.CaptureCells(here.XMm, here.YMm, distance + 200).Cells;
-        if (MapGuardFirstHit(cells, here.XMm, here.YMm, here.HeadingRad, distance + MapGuardMarginMm) is not { } hit)
+        double heading = here.HeadingRad + (backwards ? Math.PI : 0);
+        if (MapGuardFirstHit(cells, here.XMm, here.YMm, heading, distance + margin) is not { } hit)
             return (distance, null, null);
         string what = hit.Type == MemoryMapContentType.Cliff ? "a drop" : "an obstacle";
-        float allowed = Math.Max(0, hit.AheadMm - MapGuardMarginMm);
-        string note = $"my map has {what} ({hit.Type}) {hit.AheadMm:F0} mm ahead";
+        float allowed = Math.Max(0, hit.AheadMm - margin);
+        string note = $"my map has {what} ({hit.Type}) {hit.AheadMm:F0} mm {(backwards ? "behind" : "ahead")}";
         Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: {note}; drive {distance:F0} -> {Math.Min(distance, allowed):F0} mm");
-        if (allowed < MapGuardMinimumDriveMm) return (0, note + "; not driving into it", note);
+        if (allowed < MapGuardMinimumDriveMm) return (0, note + (backwards ? "; not backing into it" : "; not driving into it"), note);
         return (Math.Min(distance, allowed), null, note);
     }
 }

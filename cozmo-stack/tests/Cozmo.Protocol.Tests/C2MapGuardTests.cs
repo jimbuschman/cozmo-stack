@@ -73,4 +73,19 @@ public sealed class C2MapGuardTests
             Assert.NotNull(f.Robot.ActionList.GetCurrentAction()); // stock drives regardless
         }
     }
+
+    [Fact]
+    public async Task BackingIntoAKnownBumpBehindIsRefused()
+    {
+        using var f = new PickupPyramidNativeExecutionTests.Fixture(sourceNvEmpty: true, engineOptions: new CozmoEngineOptions
+            { ResourcesPath = PickupPyramidNativeExecutionTests.Resources(), BlockPoolPath = "", C2 = CozmoC2Settings.Baseline with { MapGuard = true } });
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        f.Motors();
+        f.M.World.Maps.Current!.InsertObject([new(-110, -40), new(-70, -40), new(-70, 40), new(-110, 40)],
+            new SourceMapData(MemoryMapContentType.ObstacleObservable, 100, 100));
+        var result = await BridgeCommandTests.Invoke(bridge, "drive-straight", """{"distanceMm":-150,"speedMmps":50,"shouldPlayAnimation":false}""")
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains("mm behind; not backing into it", result.GetRawText());
+        Assert.Null(f.Robot.ActionList.GetCurrentAction());
+    }
 }
