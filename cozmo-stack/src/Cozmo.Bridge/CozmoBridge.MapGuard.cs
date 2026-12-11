@@ -11,7 +11,11 @@ namespace Cozmo.Bridge;
 // the engine's map (MemoryMapContentType, M14-007).
 public sealed partial class CozmoBridge
 {
-    internal const float MapGuardHalfWidthMm = 35f, MapGuardMarginMm = 30f, MapGuardMinimumDriveMm = 10f;
+    // The margin is measured from the robot's pose point, whose front edge is RobotFrontMm (22.1 mm, Robot::GetBoundingQuadXY
+    // 0x00514D74) ahead of it: stop with the front 20 mm clear of the cell (sim run 2026-12-10: 30 mm from the pose
+    // point left 8 mm and he still touched mapped spots).
+    internal const float MapGuardHalfWidthMm = 35f, MapGuardClearanceMm = 20f, MapGuardMinimumDriveMm = 10f;
+    internal static float MapGuardMarginMm => Cozmo.Robot.Manipulation.LatticeEnvironment.RobotFrontMm + MapGuardClearanceMm;
 
     internal static bool MapGuardBlocks(MemoryMapContentType t) => t is MemoryMapContentType.ObstacleObservable or
         MemoryMapContentType.ObstacleProx or MemoryMapContentType.ObstacleUnrecognized or MemoryMapContentType.ObstacleCharger or
