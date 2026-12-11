@@ -61,10 +61,10 @@ public sealed partial class CozmoBridge
         return !(accept <= 0 || accept < rng.NextDouble());
     }
 
-    internal const float RoamReachCellMm = 20, RoamReachClearanceMm = 30, RoamReachRadiusMm = RoamMaxSearchMm + 100;
+    internal const float RoamReachCellMm = 20, RoamReachClearanceMm = 10, RoamReachRadiusMm = RoamMaxSearchMm + 100;
 
     // C2:edge-walls, our design: a flood fill from the robot over a 20 mm grid, blocked by map cells that block him
-    // (seen edges, cliffs, obstacles) grown by 30 mm, so a goal past a seen edge (off a desk) is never picked. Cells
+    // (seen edge runs, cliffs, obstacles) grown by 10 mm, so a goal past a seen edge (off a desk) is never picked. Cells
     // under him are not walls, as in the planner.
     internal static Func<Vec2, bool> RoamReachable(Vec2 robot, IReadOnlyList<Vec2[]> blocking)
     {
@@ -197,7 +197,9 @@ public sealed partial class CozmoBridge
             var cells = captured.Select(c => (c.Type, Rect: new[] { new Vec2(c.Bounds.MinX, c.Bounds.MinY), new Vec2(c.Bounds.MaxX, c.Bounds.MinY),
                 new Vec2(c.Bounds.MaxX, c.Bounds.MaxY), new Vec2(c.Bounds.MinX, c.Bounds.MaxY) })).ToArray();
             var cliffList = map.Tree.CaptureCliffs(here.XMm, here.YMm, RoamMaxChargerDistanceMm + 500).Select(c => new RoamCliff(c.Centre, c.Normal)).ToArray();
-            var blocking = cells.Where(c => MemoryMapTypes.BlocksTheRobot(c.Type)).Select(c => c.Rect).ToList();
+            var wallCells = MemoryMap.C2EdgeWallCells(captured);
+            var blocking = cells.Where((c, i) => MemoryMapTypes.BlocksTheRobot(c.Type) && (!MemoryMap.IsEdgeType(c.Type) || wallCells.Contains(i)))
+                .Select(c => c.Rect).ToList();
             return new(robot, charger, cliffList,
                 (quad, types) => cells.Any(c => types(c.Type) && MemoryMap.PolygonsTouch(quad, c.Rect, 0)),
                 engine.Options.C2.EdgeWalls ? RoamReachable(robot, blocking) : null);

@@ -63,11 +63,15 @@ public sealed class C2CliffEdgeTests
         Assert.True(map.C2EdgeWalls);
         map.InsertObject([new(200,-100),new(220,-100),new(220,100),new(200,100)],Edge);  // a seen edge ahead
         map.InsertObject([new(-10,-10),new(10,-10),new(10,10),new(-10,10)],Edge);       // a speck under him
+        map.InsertObject([new(-200,-10),new(-180,-10),new(-180,10),new(-200,10)],Edge);  // an isolated speck behind him
+        map.InsertObject([new(-70,-60),new(70,-60),new(70,-40),new(-70,-40)],Edge);       // a 140 mm run beside him
         string obb=Path.GetDirectoryName(Path.GetDirectoryName(PickupPyramidNativeExecutionTests.Resources()))!;
         var env=new LatticeEnvironment(MotionPrimitiveSet.FromObb(obb)!);
         env.ImportBlockWorldObstacles(f.M.World,uint.MaxValue,false,[]);
         Assert.True(env.IsInCollision(210,0,0));    // the seen edge is a wall
         Assert.False(env.IsInCollision(0,0,0));     // the speck under him is not, so he can drive away
+        Assert.False(env.IsInCollision(-190,0,0));  // an isolated speck is not an edge
+        Assert.True(env.IsInCollision(0,-50,0));    // a run of edge beside him is
         using var stock=new Fixture(engineOptions:new CozmoEngineOptions{ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath=""});
         stock.M.World.Maps.Current!.InsertObject([new(200,-100),new(220,-100),new(220,100),new(200,100)],Edge);
         var stockEnv=new LatticeEnvironment(MotionPrimitiveSet.FromObb(obb)!);

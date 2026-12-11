@@ -1105,10 +1105,13 @@ public sealed class LatticeEnvironment
                 float a=(float)rooted.AngleAroundZ;
                 under=RobotQuad(a,0f).Select(q=>new Vec2(rooted.Translation.X+q.X,rooted.Translation.Y+q.Y)).ToArray();
             }
-            foreach(var cell in map.Tree.CaptureCells(0,0,1e7).Cells)
+            var allCells=map.Tree.CaptureCells(0,0,1e7).Cells;
+            var wallCells=map.C2EdgeWalls?MemoryMap.C2EdgeWallCells(allCells):[];
+            for(int ci=0;ci<allCells.Length;ci++)
             {
+                var cell=allCells[ci];
                 bool cliff=map.C2CliffEdges&&cell.Type==MemoryMapContentType.Cliff;
-                bool edge=map.C2EdgeWalls&&cell.Type is MemoryMapContentType.InterestingEdge or MemoryMapContentType.NotInterestingEdge;
+                bool edge=map.C2EdgeWalls&&wallCells.Contains(ci);
                 if(!cliff&&!edge)continue;
                 var b=cell.Bounds;
                 var pts=new[]{new Vec2(b.MinX,b.MinY),new Vec2(b.MaxX,b.MinY),new Vec2(b.MaxX,b.MaxY),new Vec2(b.MinX,b.MaxY)};

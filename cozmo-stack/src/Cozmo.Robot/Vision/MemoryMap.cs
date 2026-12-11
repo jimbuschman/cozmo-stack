@@ -131,6 +131,35 @@ public sealed partial class MemoryMap
     internal bool C2CliffEdges;
     internal bool C2EdgeWalls;
     internal const float C2CliffEdgeHalfLengthMm = 200, C2CliffEdgeDepthMm = 20;
+    /// <summary>C2:edge-walls, our design: a run of touching edge cells counts as a wall only if it spans at least this.</summary>
+    internal const float C2EdgeWallMinRunMm = 60;
+    internal static bool IsEdgeType(MemoryMapContentType t) => t is MemoryMapContentType.InterestingEdge or MemoryMapContentType.NotInterestingEdge;
+    /// <summary>
+    /// C2:edge-walls: indices of the edge cells that belong to a run of touching edge cells spanning at least
+    /// <see cref="C2EdgeWallMinRunMm"/>. Isolated camera specks (wood grain, texture) are left out (robot run 20261210).
+    /// </summary>
+    internal static HashSet<int> C2EdgeWallCells(IReadOnlyList<MemoryMapCell> cells)
+    {
+        var edges = Enumerable.Range(0, cells.Count).Where(i => IsEdgeType(cells[i].Type)).ToArray();
+        var parent = edges.ToDictionary(i => i, i => i);
+        int Find(int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
+        for (int a = 0; a < edges.Length; a++)
+            for (int b = a + 1; b < edges.Length; b++)
+            {
+                var p = cells[edges[a]].Bounds; var q = cells[edges[b]].Bounds;
+                if (p.MinX > q.MaxX + 1 || q.MinX > p.MaxX + 1 || p.MinY > q.MaxY + 1 || q.MinY > p.MaxY + 1) continue;
+                parent[Find(edges[a])] = Find(edges[b]);
+            }
+        var groups = edges.GroupBy(Find);
+        var walls = new HashSet<int>();
+        foreach (var g in groups)
+        {
+            double minX = g.Min(i => cells[i].Bounds.MinX), maxX = g.Max(i => cells[i].Bounds.MaxX);
+            double minY = g.Min(i => cells[i].Bounds.MinY), maxY = g.Max(i => cells[i].Bounds.MaxY);
+            if (Math.Max(maxX - minX, maxY - minY) >= C2EdgeWallMinRunMm) walls.UnionWith(g);
+        }
+        return walls;
+    }
     internal Action<Vec2[],CliffMapData>? CliffInsertForTest;
     internal void InsertCliff(Vec2[] polygon, CliffMapData data)
     {
