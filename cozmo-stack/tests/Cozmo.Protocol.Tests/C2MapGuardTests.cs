@@ -129,4 +129,15 @@ public sealed class C2MapGuardTests
         var clear = Cell(MemoryMapContentType.ClearOfObstacle, 0, 40, 6);
         Assert.False(CozmoBridge.TurnSweepHits([clear], 0, 0, 0, Math.PI));
     }
+
+    [Fact]
+    public void ATurnThatBumpedHereIsNotMadeTheSameWayAgain()
+    {
+        var bumps = new[] { new CozmoBridge.TurnBump(3, 100, 100, 0.5, +1) };
+        Assert.True(CozmoBridge.TurnBumpedHere(bumps, 3, 110, 95, 0.6, 0.8));
+        Assert.False(CozmoBridge.TurnBumpedHere(bumps, 3, 110, 95, 0.6, -0.8));   // the other way round
+        Assert.False(CozmoBridge.TurnBumpedHere(bumps, 3, 160, 100, 0.5, 0.8));   // he has moved 60 mm
+        Assert.False(CozmoBridge.TurnBumpedHere(bumps, 3, 100, 100, 1.2, 0.8));   // facing elsewhere
+        Assert.False(CozmoBridge.TurnBumpedHere(bumps, 4, 100, 100, 0.5, 0.8));   // another map
+    }
 }

@@ -113,16 +113,32 @@ public sealed partial class CozmoBridge
         return false;
     }
 
+    // A turn that bumps leaves its CollisionObstacle on the side he turned toward (Respond B14 picks the side from the
+    // wheel commands), not where his corner touched, so the map alone lets him make the same turn into the same wall
+    // again. The turn guard remembers where a turn bumped and which way (our own design; sim 2026-12-11, S4: thirteen
+    // repeat turn bumps in one corner).
+    internal readonly record struct TurnBump(uint Origin, double X, double Y, double Heading, int Direction);
+    internal const double TurnBumpNearMm = 40, TurnBumpHeadingRad = 0.35;
+    private readonly List<TurnBump> turnBumps = [];
+
+    internal static bool TurnBumpedHere(IEnumerable<TurnBump> bumps, uint origin, double x, double y, double heading, double delta) =>
+        bumps.Any(b => b.Origin == origin && b.Direction == Math.Sign(delta) && Math.Abs(delta) > 1e-3 &&
+            Math.Sqrt((b.X - x) * (b.X - x) + (b.Y - y) * (b.Y - y)) < TurnBumpNearMm &&
+            Math.Abs(Math.IEEERemainder(b.Heading - heading, 2 * Math.PI)) < TurnBumpHeadingRad);
+
     /// <summary>The way round to turn: the turn asked for, or the long way round, whichever doesn't swing him into his
-    /// map; Delta null when both do. Known false without a pose or map. Call under the engine owner.</summary>
+    /// map or repeat a turn that bumped here; Delta null when both do. Known false without a pose or map. Call under
+    /// the engine owner.</summary>
     private (bool Known, double? Delta, bool Long) TurnWay(float angle, bool absolute)
     {
         if (ReadWorldPose() is not { } here || Robot.LocalizationWorld.Maps.Current is not { } map) return (false, null, false);
         double delta = absolute ? Math.IEEERemainder(angle - here.HeadingRad, 2 * Math.PI) : angle;
         var cells = map.Tree.CaptureCells(here.XMm, here.YMm, 150).Cells;
-        if (Math.Abs(delta) < 1e-3 || !TurnSweepHits(cells, here.XMm, here.YMm, here.HeadingRad, delta)) return (true, delta, false);
+        bool Hits(double d) => TurnSweepHits(cells, here.XMm, here.YMm, here.HeadingRad, d) ||
+            TurnBumpedHere(turnBumps, here.OriginId, here.XMm, here.YMm, here.HeadingRad, d);
+        if (Math.Abs(delta) < 1e-3 || !Hits(delta)) return (true, delta, false);
         double other = delta - Math.CopySign(2 * Math.PI, delta);
-        if (!TurnSweepHits(cells, here.XMm, here.YMm, here.HeadingRad, other)) return (true, other, true);
+        if (!Hits(other)) return (true, other, true);
         return (true, null, false);
     }
 
@@ -149,10 +165,29 @@ public sealed partial class CozmoBridge
                 return Refused(boxed);
             }
         }
-        if (!way.Known || !way.Long) return await AsAsked();
-        Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: the short way round swings into my map; turning {way.Delta:F2} rad the long way");
-        var run = await FromAction(Robot.Motion.QueueAiTurnInPlaceAsync((float)way.Delta!.Value, speed, accel, tolerance, false, token));
-        return run with { Detail = $"{run.Detail}; turned the long way round: the short way would hit something on my map" };
+        WorldPose? start;
+        using (Robot.Engine.EnterSynchronousOwner()) start = ReadWorldPose();
+        bool bumped = false;
+        void Unexpected(UnexpectedMovementReport _) => bumped = true;
+        Robot.Sensors.UnexpectedMovementDetectedInternal += Unexpected;
+        try
+        {
+            if (!way.Known || !way.Long) return await AsAsked();
+            Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: the short way round swings into my map; turning {way.Delta:F2} rad the long way");
+            var run = await FromAction(Robot.Motion.QueueAiTurnInPlaceAsync((float)way.Delta!.Value, speed, accel, tolerance, false, token));
+            return run with { Detail = $"{run.Detail}; turned the long way round: the short way would hit something on my map" };
+        }
+        finally
+        {
+            Robot.Sensors.UnexpectedMovementDetectedInternal -= Unexpected;
+            if (bumped && start is not null && way.Delta is { } turned)
+                using (Robot.Engine.EnterSynchronousOwner())
+                {
+                    turnBumps.RemoveAll(b => b.Origin != start.OriginId);
+                    turnBumps.Add(new(start.OriginId, start.XMm, start.YMm, start.HeadingRad, Math.Sign(turned)));
+                    if (turnBumps.Count > 32) turnBumps.RemoveAt(0);
+                }
+        }
     }
 
     /// <summary>C2:map-guard before any turn in place (turn-in-place, look-around): with a mapped obstacle in his turning
