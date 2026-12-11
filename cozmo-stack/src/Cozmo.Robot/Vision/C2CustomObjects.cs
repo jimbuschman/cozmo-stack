@@ -122,9 +122,9 @@ public sealed partial class ObservableObject
     internal CustomObjectDefinition? CustomDefinition {get;init;}
     internal bool C2Pickable(EngineRobot? owner)=>owner is not null&&owner.Engine.Options.C2 is {CustomObjects:true,CustomPickup:true}&&
         CustomDefinition is {ValidGrip:true};
-    internal bool C2FreshGrip(EngineRobot owner)=>C2Pickable(owner)&&
-        C2GripMarker?.LastObservedTimestamp is uint seen&&owner.StoredState is {} state&&
-        unchecked((int)(state.Timestamp-seen)) is >=0 and <=2000 &&
+    // The cube rule (2026-12-10): pickup admits a remembered sighting, as a cube's does; the approach turns to the grip
+    // marker and docking verifies it. A 2 s freshness gate refused the light in a dark room (cozmo-mind run 20261210-203227).
+    internal bool C2FreshGrip(EngineRobot owner)=>C2Pickable(owner)&&C2GripMarker is not null&&
         owner.C2CustomSightings.Any(s=>s.ObjectId==ObjectId&&s.OriginId==owner.CurrentOriginId&&!s.Missing&&ReferenceEquals(s.Definition,CustomDefinition));
     internal KnownMarker? C2GripMarker=>CustomDefinition is {ValidGrip:true} d?Markers.SingleOrDefault(m=>m.Face==d.GripFace):null;
     internal static ObservableObject FromCustomDefinition(CustomObjectDefinition definition)

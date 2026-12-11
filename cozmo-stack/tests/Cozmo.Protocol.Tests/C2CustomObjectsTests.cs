@@ -411,6 +411,9 @@ public sealed class C2CustomObjectsTests
         for(uint i=0;i<4;i++){f.Motors();Frame(f,d,900+i,130);}
         var obj=Assert.Single(f.M.World.LocatedObjects.Where(o=>o.Type==d.Type));
         Assert.False(obj.IsActive);Assert.True(obj.C2FreshGrip(f.Robot));
+        uint seenAt=f.Robot.StoredState!.Timestamp;
+        while(unchecked(f.Robot.StoredState!.Timestamp-seenAt)<2200)f.Motors();
+        Assert.True(obj.C2FreshGrip(f.Robot)); // the cube rule: a remembered sighting still admits pickup (dark room, 20261210)
         var pre=Assert.Single(CubePreActionPoses.GenerateStored(obj,PreActionType.Docking));
         Assert.Equal(BlockFace.Front,pre.Marker.Face);Assert.Equal(75,pre.DistanceMm);
         Assert.Equal(new Vec3(0,-65,-22),pre.BuiltTranslation);
