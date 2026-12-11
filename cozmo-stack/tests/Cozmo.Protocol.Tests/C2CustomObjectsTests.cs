@@ -160,7 +160,7 @@ public sealed class C2CustomObjectsTests
         Assert.Contains(bridge.GetMap(500,16,true).Metadata.GetProperty("objects").EnumerateArray(),o=>o.GetProperty("label").GetString()=="Desk box");
         int Count(string type)=>bridge.ReadEvents().GetProperty("events").EnumerateArray().Count(e=>e.GetProperty("type").GetString()==type);
         Assert.Equal(1,Count("custom-object-seen"));
-        for(int i=0;i<5;i++){f.Motors();Frame(f,definition,image++,215);}
+        for(int i=0;i<5;i++){f.Motors();Frame(f,definition,image++,300);}
         Assert.Equal(1,Count("custom-object-moved"));
         Assert.Equal(id,Assert.Single(f.Robot.C2CustomSightings).ObjectId);
         // Frames while facing away do not imply a missing object: side-on (robot run 20261210-000900 counted the
