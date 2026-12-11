@@ -108,9 +108,18 @@ public sealed partial class CozmoBridge
     internal static bool TurnSweepHits(IEnumerable<MemoryMapCell> cells, double x, double y, double heading, double delta)
     {
         var near = cells.Where(c => MapGuardBlocks(c.Type) && !FootprintTouches(c, x, y, heading, 0)).ToList();
+        // Something already inside the margin where he stands is checked against his body itself: with the margin it
+        // counted as hit at the first step either way round, so any turn at all was refused as boxed in (sim
+        // 2026-12-11, S4 and S6: stuck against a wall for most of the run, even 0.15 rad turns refused).
+        var inMargin = near.Where(c => FootprintTouches(c, x, y, heading, TurnSweepPadMm)).ToList();
+        var clear = near.Except(inMargin).ToList();
         int n = Math.Max(1, (int)Math.Ceiling(Math.Abs(delta) / (Math.PI / 36)));
         for (int k = 1; k <= n; k++)
-            if (near.Any(c => FootprintTouches(c, x, y, heading + delta * k / n, TurnSweepPadMm))) return true;
+        {
+            double h = heading + delta * k / n;
+            if (clear.Any(c => FootprintTouches(c, x, y, h, TurnSweepPadMm)) || inMargin.Any(c => FootprintTouches(c, x, y, h, 0)))
+                return true;
+        }
         return false;
     }
 

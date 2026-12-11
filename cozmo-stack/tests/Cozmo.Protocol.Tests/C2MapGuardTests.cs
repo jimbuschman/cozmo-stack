@@ -160,4 +160,16 @@ public sealed class C2MapGuardTests
         Assert.Equal(37.1,hit!.Value.AheadMm,0);
         Assert.Null(CozmoBridge.MapGuardFirstHit(cells,0,0,Math.PI,200)); // behind him: not in a forward corridor
     }
+
+    [Fact]
+    public void SomethingJustInsideTheMarginDoesNotStopEveryTurn()
+    {
+        // a small cell 4 mm past his front face, on his centre line: a small turn doesn't swing his body into it,
+        // a half turn swings his back across it
+        var cells=new[]{new MemoryMapCell(MemoryMapContentType.ObstacleUnrecognized,new SourceQuadBounds(
+            (float)(Cozmo.Robot.Manipulation.LatticeEnvironment.RobotFrontMm+5),0,2))};
+        Assert.False(CozmoBridge.TurnSweepHits(cells,0,0,0,0.3));
+        Assert.False(CozmoBridge.TurnSweepHits(cells,0,0,0,-0.3));
+        Assert.True(CozmoBridge.TurnSweepHits(cells,0,0,0,Math.PI));
+    }
 }
