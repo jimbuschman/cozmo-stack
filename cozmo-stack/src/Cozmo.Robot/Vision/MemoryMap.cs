@@ -129,6 +129,7 @@ public sealed partial class MemoryMap
     internal Action<string>? C2HazardDecision;
     // C2:cliff-edge: set per map at construction (CozmoRobot); read by the cliff insert and the planner import.
     internal bool C2CliffEdges;
+    internal bool C2EdgeWalls;
     internal const float C2CliffEdgeHalfLengthMm = 200, C2CliffEdgeDepthMm = 20;
     internal Action<Vec2[],CliffMapData>? CliffInsertForTest;
     internal void InsertCliff(Vec2[] polygon, CliffMapData data)

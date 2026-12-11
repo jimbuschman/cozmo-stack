@@ -51,4 +51,27 @@ public sealed class C2CliffEdgeTests
         stockEnv.ImportBlockWorldObstacles(stock.M.World,uint.MaxValue,false,[]);
         Assert.False(stockEnv.IsInCollision(305,0,0)); // stock: cliffs are not planner obstacles
     }
+
+    private static SourceMapData Edge=>new(MemoryMapContentType.InterestingEdge,100,100);
+
+    [Fact]
+    public void EdgeWallsMakeSeenEdgesHardExceptUnderHim()
+    {
+        // C2:edge-walls (robot run 20261210: explore drove off a camera-seen desk edge). Robot at the origin.
+        using var f=new Fixture(engineOptions:new CozmoEngineOptions{ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",C2=new(){EdgeWalls=true}});
+        var map=f.M.World.Maps.Current!;
+        Assert.True(map.C2EdgeWalls);
+        map.InsertObject([new(200,-100),new(220,-100),new(220,100),new(200,100)],Edge);  // a seen edge ahead
+        map.InsertObject([new(-10,-10),new(10,-10),new(10,10),new(-10,10)],Edge);       // a speck under him
+        string obb=Path.GetDirectoryName(Path.GetDirectoryName(PickupPyramidNativeExecutionTests.Resources()))!;
+        var env=new LatticeEnvironment(MotionPrimitiveSet.FromObb(obb)!);
+        env.ImportBlockWorldObstacles(f.M.World,uint.MaxValue,false,[]);
+        Assert.True(env.IsInCollision(210,0,0));    // the seen edge is a wall
+        Assert.False(env.IsInCollision(0,0,0));     // the speck under him is not, so he can drive away
+        using var stock=new Fixture(engineOptions:new CozmoEngineOptions{ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath=""});
+        stock.M.World.Maps.Current!.InsertObject([new(200,-100),new(220,-100),new(220,100),new(200,100)],Edge);
+        var stockEnv=new LatticeEnvironment(MotionPrimitiveSet.FromObb(obb)!);
+        stockEnv.ImportBlockWorldObstacles(stock.M.World,uint.MaxValue,false,[]);
+        Assert.False(stockEnv.IsInCollision(210,0,0)); // stock: seen edges are not planner obstacles
+    }
 }

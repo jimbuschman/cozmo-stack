@@ -419,6 +419,14 @@ public sealed partial class CozmoRobot : IDisposable
                 maps.ConfigureHazardMemory = (origin, map) => { prior?.Invoke(origin, map); map.C2CliffEdges = true; };
                 foreach (var built in maps.Maps.Values) built.C2CliffEdges = true;
             }
+            if (Engine.Options.C2.EdgeWalls)
+            {
+                // C2:edge-walls on every map this component builds, and on the one already built.
+                var maps = LocalizationWorld.Maps;
+                var prior = maps.ConfigureHazardMemory;
+                maps.ConfigureHazardMemory = (origin, map) => { prior?.Invoke(origin, map); map.C2EdgeWalls = true; };
+                foreach (var built in maps.Maps.Values) built.C2EdgeWalls = true;
+            }
         };
         LocalizationWorld.RobotTimestamp = () => State.Latest?.Timestamp ?? 0;
         LocalizationWorld.CurrentRobotPose = () => Engine.Robot?.MainPose; // borrowed native Robot::GetPose; admission updates it

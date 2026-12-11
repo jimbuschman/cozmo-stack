@@ -682,6 +682,8 @@ public sealed class LatticeEnvironment
     public const float TightRobotPaddingMm = 2.0f;
     /// <summary>1.0f, the obstacle padding for that argument (0x004FD4E4).</summary>
     public const float TightObstaclePaddingMm = 1.0f;
+    /// <summary>C2:edge-walls: seen edge cells this close to his current footprint are not walls (our design).</summary>
+    internal const float EdgeWallFootprintMarginMm = 15f;
     /// <summary>0.1f (0x3DCCCCCD at 0x004FE0CE), the penalty the import gives every obstacle it adds.</summary>
     public static readonly float ObstaclePenalty = EngineF.Bits(0x3DCCCCCD);
     /// <summary>1000.0f (0x447A0000): a penalty at or above it is a hard collision (0x008516D4, 0x00851382).</summary>
@@ -1091,16 +1093,27 @@ public sealed class LatticeEnvironment
         _c2HardLog=map.C2HazardDecision;
         if (map.ReadC2Hazards is null)
         {
-            if(!map.C2CliffEdges)return ImportObstaclePolygons(polygons,tightPadding,carrying);
+            if(!map.C2CliffEdges&&!map.C2EdgeWalls)return ImportObstaclePolygons(polygons,tightPadding,carrying);
             // C2:cliff-edge: remembered cliff cells are hard obstacles (Cozmo's stock import takes type 3 only).
+            // C2:edge-walls: so are camera-seen edge cells, except those under his current footprint.
             float pad=tightPadding?TightObstaclePaddingMm:ObstaclePaddingMm;
             var cliffHard=new List<C2HardSource>();
+            Vec2[]? under=null;
+            if(map.C2EdgeWalls&&world.CurrentRobotPose?.Invoke() is {} robotPose)
+            {
+                using var rooted=robotPose.GetWithRespectToRoot();
+                float a=(float)rooted.AngleAroundZ;
+                under=RobotQuad(a,0f).Select(q=>new Vec2(rooted.Translation.X+q.X,rooted.Translation.Y+q.Y)).ToArray();
+            }
             foreach(var cell in map.Tree.CaptureCells(0,0,1e7).Cells)
             {
-                if(cell.Type!=MemoryMapContentType.Cliff)continue;
+                bool cliff=map.C2CliffEdges&&cell.Type==MemoryMapContentType.Cliff;
+                bool edge=map.C2EdgeWalls&&cell.Type is MemoryMapContentType.InterestingEdge or MemoryMapContentType.NotInterestingEdge;
+                if(!cliff&&!edge)continue;
                 var b=cell.Bounds;
                 var pts=new[]{new Vec2(b.MinX,b.MinY),new Vec2(b.MaxX,b.MinY),new Vec2(b.MaxX,b.MaxY),new Vec2(b.MinX,b.MaxY)};
-                cliffHard.Add(new("cliff-edge",pts,PolygonF.RadialExpand(PolygonF.ConvexPolygon(pts.Select(p=>new P2f((float)p.X,(float)p.Y)).ToArray()),pad)));
+                if(edge&&under is not null&&MemoryMap.PolygonsTouch(under,pts,EdgeWallFootprintMarginMm))continue;
+                cliffHard.Add(new(cliff?"cliff-edge":"edge-wall",pts,PolygonF.RadialExpand(PolygonF.ConvexPolygon(pts.Select(p=>new P2f((float)p.X,(float)p.Y)).ToArray()),pad)));
             }
             var softOnly=polygons.Select(p=>PolygonF.RadialExpand(PolygonF.ConvexPolygon(p),pad)).ToList();
             return BuildObstacleBuckets(softOnly,tightPadding,carrying,ObstaclePenalty,append:false,hard:cliffHard);
