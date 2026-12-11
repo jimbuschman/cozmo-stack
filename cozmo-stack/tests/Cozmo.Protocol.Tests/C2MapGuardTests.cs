@@ -106,4 +106,27 @@ public sealed class C2MapGuardTests
         var other = Cell(MemoryMapContentType.ObstacleObservable, 60, 0);
         Assert.Equal(50, CozmoBridge.MapGuardFirstHit([cube, other], 0, 0, 0, 200, target: (150, 0))!.Value.AheadMm, 1);
     }
+
+    [Fact]
+    public void ABumpBehindHisRightCornerIsMissedByTurningTheLongWay()
+    {
+        // 64 mm out at -137 degrees: a quarter turn left swings his right back corner into it; the long way round doesn't
+        double a = -137 * Math.PI / 180;
+        var bump = Cell(MemoryMapContentType.ObstacleUnrecognized, (float)(64 * Math.Cos(a)), (float)(64 * Math.Sin(a)), 6);
+        Assert.False(CozmoBridge.FootprintTouches(bump, 0, 0, 0, 0));
+        Assert.True(CozmoBridge.TurnSweepHits([bump], 0, 0, 0, 1.5));
+        Assert.False(CozmoBridge.TurnSweepHits([bump], 0, 0, 0, 1.5 - 2 * Math.PI));
+    }
+
+    [Fact]
+    public void ACellHeIsAlreadyTouchingDoesNotStopATurnButOneNearbyDoes()
+    {
+        var under = Cell(MemoryMapContentType.ObstacleObservable, 20, 0, 10);
+        Assert.True(CozmoBridge.FootprintTouches(under, 0, 0, 0, 0));
+        Assert.False(CozmoBridge.TurnSweepHits([under], 0, 0, 0, Math.PI));
+        var side = Cell(MemoryMapContentType.ObstacleUnrecognized, 0, 40, 6);
+        Assert.True(CozmoBridge.TurnSweepHits([side], 0, 0, 0, Math.PI / 2) || CozmoBridge.TurnSweepHits([side], 0, 0, 0, -Math.PI / 2));
+        var clear = Cell(MemoryMapContentType.ClearOfObstacle, 0, 40, 6);
+        Assert.False(CozmoBridge.TurnSweepHits([clear], 0, 0, 0, Math.PI));
+    }
 }

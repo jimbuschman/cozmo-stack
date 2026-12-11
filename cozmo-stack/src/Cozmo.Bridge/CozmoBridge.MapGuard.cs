@@ -76,11 +76,83 @@ public sealed partial class CozmoBridge
     internal static bool SweepBlocked(IEnumerable<MemoryMapCell> cells, double x, double y) => cells.Any(c => MapGuardBlocks(c.Type) &&
         Math.Pow(Math.Clamp(x, c.Bounds.MinX, c.Bounds.MaxX) - x, 2) + Math.Pow(Math.Clamp(y, c.Bounds.MinY, c.Bounds.MaxY) - y, 2) < TurnSweepMm * TurnSweepMm);
 
-    /// <summary>A turn in place with C2:map-guard: clear a mapped obstacle out of his turning sweep first.</summary>
-    private async Task<CommandResult> GuardedTurn<T>(Func<Task<T>> turn, CancellationToken token)
+    /// <summary>Whether a cell touches his footprint (Robot::GetBoundingQuadXY 0x00514D74: RobotFrontMm ahead,
+    /// RobotBackMm behind, RobotHalfWidthMm each side), grown by padMm, at heading h.</summary>
+    internal static bool FootprintTouches(MemoryMapCell c, double x, double y, double h, double padMm)
     {
-        if (await EaseOutOfTurnSweep(token) is { EngineResult: not 0 } eased) return eased;
-        return await FromAction(turn());
+        double front = Cozmo.Robot.Manipulation.LatticeEnvironment.RobotFrontMm + padMm;
+        double back = Cozmo.Robot.Manipulation.LatticeEnvironment.RobotBackMm - padMm;
+        double half = Cozmo.Robot.Manipulation.LatticeEnvironment.RobotHalfWidthMm + padMm;
+        var (sin, cos) = Math.SinCos(h);
+        var b = c.Bounds;
+        double mx = (b.MinX + b.MaxX) / 2, my = (b.MinY + b.MaxY) / 2;
+        foreach (var (px, py) in new[] { (b.MinX, b.MinY), (b.MaxX, b.MinY), (b.MaxX, b.MaxY), (b.MinX, b.MaxY),
+                     (mx, b.MinY), (mx, b.MaxY), (b.MinX, my), (b.MaxX, my), (mx, my) })
+        {
+            double dx = px - x, dy = py - y, a = dx * cos + dy * sin, l = -dx * sin + dy * cos;
+            if (a >= back && a <= front && Math.Abs(l) <= half) return true;
+        }
+        foreach (var (a, l) in new[] { (front, half), (front, -half), (back, half), (back, -half) })
+        {
+            double px = x + a * cos - l * sin, py = y + a * sin + l * cos;
+            if (px >= b.MinX && px <= b.MaxX && py >= b.MinY && py <= b.MaxY) return true;
+        }
+        return false;
+    }
+
+    internal const double TurnSweepPadMm = 8;
+
+    /// <summary>Would turning by delta (signed, radians; either way round) swing his body into a mapped obstacle he
+    /// isn't already touching?</summary>
+    internal static bool TurnSweepHits(IEnumerable<MemoryMapCell> cells, double x, double y, double heading, double delta)
+    {
+        var near = cells.Where(c => MapGuardBlocks(c.Type) && !FootprintTouches(c, x, y, heading, 0)).ToList();
+        int n = Math.Max(1, (int)Math.Ceiling(Math.Abs(delta) / (Math.PI / 36)));
+        for (int k = 1; k <= n; k++)
+            if (near.Any(c => FootprintTouches(c, x, y, heading + delta * k / n, TurnSweepPadMm))) return true;
+        return false;
+    }
+
+    /// <summary>The way round to turn: the turn asked for, or the long way round, whichever doesn't swing him into his
+    /// map; Delta null when both do. Known false without a pose or map. Call under the engine owner.</summary>
+    private (bool Known, double? Delta, bool Long) TurnWay(float angle, bool absolute)
+    {
+        if (ReadWorldPose() is not { } here || Robot.LocalizationWorld.Maps.Current is not { } map) return (false, null, false);
+        double delta = absolute ? Math.IEEERemainder(angle - here.HeadingRad, 2 * Math.PI) : angle;
+        var cells = map.Tree.CaptureCells(here.XMm, here.YMm, 150).Cells;
+        if (Math.Abs(delta) < 1e-3 || !TurnSweepHits(cells, here.XMm, here.YMm, here.HeadingRad, delta)) return (true, delta, false);
+        double other = delta - Math.CopySign(2 * Math.PI, delta);
+        if (!TurnSweepHits(cells, here.XMm, here.YMm, here.HeadingRad, other)) return (true, other, true);
+        return (true, null, false);
+    }
+
+    /// <summary>turn-in-place with C2:map-guard: turn the way round that is clear on his map (a relative turn past half a
+    /// circle goes the long way: TurnInPlaceAction Init 0x00545FA0 sends the half-revolution count); with neither clear,
+    /// ease forward or back first; still boxed in, refuse (sim 2026-12-11: turns that ease and then swing anyway were
+    /// most of his repeat bumps).</summary>
+    private async Task<CommandResult> GuardedTurnInPlace(float angle, float speed, float accel, float tolerance, bool absolute,
+        CancellationToken token)
+    {
+        Task<CommandResult> AsAsked() => FromAction(Robot.Motion.QueueAiTurnInPlaceAsync(angle, speed, accel, tolerance, absolute, token));
+        if (!Robot.Engine.Options.C2.MapGuard) return await AsAsked();
+        (bool Known, double? Delta, bool Long) way;
+        using (Robot.Engine.EnterSynchronousOwner()) way = TurnWay(angle, absolute);
+        if (way.Known && way.Delta is null)
+        {
+            if (await EaseOutOfTurnSweep(token) is { EngineResult: not 0 } eased) return eased;
+            using (Robot.Engine.EnterSynchronousOwner()) way = TurnWay(angle, absolute);
+            if (way.Known && way.Delta is null)
+            {
+                const string boxed = "boxed in: turning either way would swing me into something on my map, and I can't " +
+                                     "ease forward or back; drive out the way I came, or ask for help";
+                Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: {boxed}");
+                return Refused(boxed);
+            }
+        }
+        if (!way.Known || !way.Long) return await AsAsked();
+        Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: the short way round swings into my map; turning {way.Delta:F2} rad the long way");
+        var run = await FromAction(Robot.Motion.QueueAiTurnInPlaceAsync((float)way.Delta!.Value, speed, accel, tolerance, false, token));
+        return run with { Detail = $"{run.Detail}; turned the long way round: the short way would hit something on my map" };
     }
 
     /// <summary>C2:map-guard before any turn in place (turn-in-place, look-around): with a mapped obstacle in his turning
