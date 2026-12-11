@@ -192,7 +192,8 @@ public sealed partial class CozmoBridge
                 }
                 if(turn.EngineResult==0 && blocked is null)
                 {
-                    var guard=MapGuard(distance);
+                    // the thing he is driving to (a cube, the light) is itself an obstacle on the map: leave out the target spot
+                    var guard=MapGuard(distance,target:ground is not null?(ground.Projection.Point.X,ground.Projection.Point.Y):null);
                     distance=guard.Distance;blocked=guard.Blocked;
                 }
                 driving = turn.EngineResult == 0 && blocked is null

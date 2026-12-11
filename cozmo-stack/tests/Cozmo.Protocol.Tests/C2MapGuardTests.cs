@@ -96,4 +96,14 @@ public sealed class C2MapGuardTests
         Assert.False(CozmoBridge.SweepBlocked([Cell(MemoryMapContentType.ObstacleObservable, -100, 0)], 0, 0));
         Assert.False(CozmoBridge.SweepBlocked([Cell(MemoryMapContentType.ClearOfObstacle, -20, 0)], 0, 0));
     }
+
+    [Fact]
+    public void TheThingHeDrivesToIsNotInHisWay()
+    {
+        var cube = Cell(MemoryMapContentType.ObstacleObservable, 150, 0);
+        Assert.NotNull(CozmoBridge.MapGuardFirstHit([cube], 0, 0, 0, 200));
+        Assert.Null(CozmoBridge.MapGuardFirstHit([cube], 0, 0, 0, 200, target: (150, 0)));
+        var other = Cell(MemoryMapContentType.ObstacleObservable, 60, 0);
+        Assert.Equal(50, CozmoBridge.MapGuardFirstHit([cube, other], 0, 0, 0, 200, target: (150, 0))!.Value.AheadMm, 1);
+    }
 }

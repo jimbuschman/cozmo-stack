@@ -22,14 +22,19 @@ public sealed partial class CozmoBridge
         MemoryMapContentType.Cliff;
 
     /// <summary>The nearest blocking cell in the straight corridor ahead, as (distance ahead in mm, type), or null.</summary>
+    internal const float MapGuardTargetMm = 80f;
+
     internal static (float AheadMm, MemoryMapContentType Type)? MapGuardFirstHit(IEnumerable<MemoryMapCell> cells,
-        double x, double y, double heading, float lengthMm)
+        double x, double y, double heading, float lengthMm, (double X, double Y)? target = null)
     {
         var (sin, cos) = Math.SinCos(heading);
         (float, MemoryMapContentType)? best = null;
         foreach (var c in cells)
         {
             if (!MapGuardBlocks(c.Type)) continue;
+            // cubes and custom objects are ObstacleObservable on the map (MemoryMap.cs:33); the one he drives to is not in the way
+            if (target is { } t && Math.Pow(Math.Clamp(t.X, c.Bounds.MinX, c.Bounds.MaxX) - t.X, 2) +
+                Math.Pow(Math.Clamp(t.Y, c.Bounds.MinY, c.Bounds.MaxY) - t.Y, 2) < MapGuardTargetMm * MapGuardTargetMm) continue;
             // the cell's corners in the robot frame (x ahead, y left)
             double minA = double.MaxValue, maxA = double.MinValue, minL = double.MaxValue, maxL = double.MinValue;
             foreach (var (cx, cy) in new[] { (c.Bounds.MinX, c.Bounds.MinY), (c.Bounds.MaxX, c.Bounds.MinY),
@@ -96,7 +101,7 @@ public sealed partial class CozmoBridge
     }
 
     /// <summary>Shortens or refuses a straight forward drive by what the map knows ahead. Call under the engine owner.</summary>
-    private (float Distance, string? Blocked, string? Note) MapGuard(float distance, bool backwards = false)
+    private (float Distance, string? Blocked, string? Note) MapGuard(float distance, bool backwards = false, (double X, double Y)? target = null)
     {
         // Backing up: his back edge is -RobotBackMm (55.9 mm, 0x00514D74) behind the pose point. Cozmo can't see
         // behind him, so only the map (earlier bumps, cliffs) can stop him backing into something (sim 2026-12-10:
@@ -106,7 +111,7 @@ public sealed partial class CozmoBridge
         if (ReadWorldPose() is not { } here || Robot.LocalizationWorld.Maps.Current is not { } map) return (distance, null, null);
         var cells = map.Tree.CaptureCells(here.XMm, here.YMm, distance + 200).Cells;
         double heading = here.HeadingRad + (backwards ? Math.PI : 0);
-        if (MapGuardFirstHit(cells, here.XMm, here.YMm, heading, distance + margin) is not { } hit)
+        if (MapGuardFirstHit(cells, here.XMm, here.YMm, heading, distance + margin, target) is not { } hit)
             return (distance, null, null);
         string what = hit.Type == MemoryMapContentType.Cliff ? "a drop" : "an obstacle";
         float allowed = Math.Max(0, hit.AheadMm - margin);
