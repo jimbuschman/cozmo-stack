@@ -60,3 +60,11 @@ Bundles: 20261210-000341, -000900, -001428 (all `-LLM-SESSION`). Bridge from `Co
   with no engine cooldown; C2:visit-edge-backoff is off since the stock reset. And Pounce outscores edge visits when it sees motion
   (hiking.json 3.1 vs 1.25), so a short run may be mostly looking.
 - **Robot check:** floor first, 60 s, covers ground with no fall; then the desk with the operator there.
+
+## Evening: explore on the desk, edges as walls
+
+- **Roam (C2:explore-roam)** replaced Hiking as `explore` (operator: Hiking "spin in circles"; no human driver to pick floor or desk).
+- **Two falls off the desk** with roam. Both: the cliff sensor stopped him, then he tipped onto his face during the stock cliff reaction. The first was a path that swung back over an edge he had just hit: Cozmo's planner avoids only cubes.
+- **Built:** C2:cliff-edge (one hit marks 200 mm of edge each side; planner treats it as a wall); C2:edge-walls (camera-seen edge runs of 60 mm or more are planner walls for every drive; specks and cells under him are not); roam picks only spots reachable without crossing a wall, and its stop reason counts why spots were rejected; the straight-line goal check was dropped.
+- **Seen on the robot, not yet fixed:** "unexpected movement" fires when he hits something beside or behind him mid-turn (rotation stops dead, wheels keep driving), which cancels the drive and adds an obstacle in front.
+- **Operator direction:** the goal is a body for the AI, not desk roaming or a Cozmo recreation. Next: run cozmo-mind with him and fix what it actually hits.
