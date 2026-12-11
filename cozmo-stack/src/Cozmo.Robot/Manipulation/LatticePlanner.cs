@@ -683,7 +683,7 @@ public sealed class LatticeEnvironment
     /// <summary>1.0f, the obstacle padding for that argument (0x004FD4E4).</summary>
     public const float TightObstaclePaddingMm = 1.0f;
     /// <summary>C2:edge-walls: seen edge cells this close to his current footprint are not walls (our design).</summary>
-    internal const float EdgeWallFootprintMarginMm = 15f;
+    internal const float EdgeWallFootprintMarginMm = 30f;
     /// <summary>0.1f (0x3DCCCCCD at 0x004FE0CE), the penalty the import gives every obstacle it adds.</summary>
     public static readonly float ObstaclePenalty = EngineF.Bits(0x3DCCCCCD);
     /// <summary>1000.0f (0x447A0000): a penalty at or above it is a hard collision (0x008516D4, 0x00851382).</summary>
@@ -1363,7 +1363,7 @@ public class LatticePlanner
                 return false;
             }
             uint sampled = map.LastObservedTime;
-            if (tightPadding && map.ReadC2Hazards is null && map.ReadC2SurfaceBoundary is null && _lastImportedMapTimestamp >= sampled) return false; // unsigned, including backward clocks
+            if (tightPadding && map.ReadC2Hazards is null && map.ReadC2SurfaceBoundary is null && !map.C2EdgeWalls && _lastImportedMapTimestamp >= sampled) return false; // unsigned, including backward clocks
             _lastImportedMapTimestamp = sampled; // 0x004FD5CE: before any obstacle rebuild
             return Env.ImportBlockWorldObstaclesWithCarrying(world, carrying, tightPadding, ignore);
         }
