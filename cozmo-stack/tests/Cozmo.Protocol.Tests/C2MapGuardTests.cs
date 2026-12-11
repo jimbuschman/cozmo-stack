@@ -140,4 +140,24 @@ public sealed class C2MapGuardTests
         Assert.False(CozmoBridge.TurnBumpedHere(bumps, 3, 100, 100, 1.2, 0.8));   // facing elsewhere
         Assert.False(CozmoBridge.TurnBumpedHere(bumps, 4, 100, 100, 0.5, 0.8));   // another map
     }
+
+    [Fact]
+    public void AMarkedObstacleStandsJustBeyondTheFloorPointFacingHim()
+    {
+        var (x, y, heading) = CozmoBridge.MarkedObstaclePose(0, 0, 0, 300);
+        Assert.Equal(0, x, 3);
+        Assert.Equal(310, y, 3);
+        Assert.Equal(Math.PI / 2, heading, 6);
+    }
+
+    [Fact]
+    public void ABumpsCollisionBoxBlocksTheCorridorAtItsNearFace()
+    {
+        // a front bump's box (ObstacleInRobotFrame: 47.1 mm ahead, 20 deep, 54.2 wide) from a robot at the origin
+        var cells=CozmoBridge.CollisionObstacleCells(47.1,0,0).ToList();
+        var hit=CozmoBridge.MapGuardFirstHit(cells,0,0,0,200);
+        Assert.NotNull(hit);
+        Assert.Equal(37.1,hit!.Value.AheadMm,0);
+        Assert.Null(CozmoBridge.MapGuardFirstHit(cells,0,0,Math.PI,200)); // behind him: not in a forward corridor
+    }
 }

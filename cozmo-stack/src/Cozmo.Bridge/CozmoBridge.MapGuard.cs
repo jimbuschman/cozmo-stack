@@ -1,5 +1,6 @@
 using Cozmo.Robot;
 using Cozmo.Robot.Vision;
+using ObjectType = Cozmo.Protocol.ObjectType;
 
 namespace Cozmo.Bridge;
 
@@ -133,7 +134,7 @@ public sealed partial class CozmoBridge
     {
         if (ReadWorldPose() is not { } here || Robot.LocalizationWorld.Maps.Current is not { } map) return (false, null, false);
         double delta = absolute ? Math.IEEERemainder(angle - here.HeadingRad, 2 * Math.PI) : angle;
-        var cells = map.Tree.CaptureCells(here.XMm, here.YMm, 150).Cells;
+        var cells = GuardCells(map, here, 150);
         bool Hits(double d) => TurnSweepHits(cells, here.XMm, here.YMm, here.HeadingRad, d) ||
             TurnBumpedHere(turnBumps, here.OriginId, here.XMm, here.YMm, here.HeadingRad, d);
         if (Math.Abs(delta) < 1e-3 || !Hits(delta)) return (true, delta, false);
@@ -199,12 +200,54 @@ public sealed partial class CozmoBridge
         using (Robot.Engine.EnterSynchronousOwner())
         {
             if (ReadWorldPose() is not { } here || Robot.LocalizationWorld.Maps.Current is not { } map ||
-                !SweepBlocked(map.Tree.CaptureCells(here.XMm, here.YMm, 150).Cells, here.XMm, here.YMm)) return null;
+                !SweepBlocked(GuardCells(map, here, 150), here.XMm, here.YMm)) return null;
             if (MapGuard(TurnClearMm).Distance >= TurnClearMm - 1) nudge = TurnClearMm;
             else if (MapGuard(TurnClearMm, backwards: true).Distance >= TurnClearMm - 1) nudge = -TurnClearMm;
             Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: obstacle in my turning sweep; easing {nudge:F0} mm first");
         }
         return nudge == 0 ? null : await FromAction(Robot.Motion.QueueAiDriveStraightAsync(nudge, 40, false, token));
+    }
+
+    // The engine keeps a bump's CollisionObstacle in the world model only: ObjectFamilyToMemoryMapContentType
+    // 0x0067F4EC refuses markerless objects ("ContentType MarkerlessObject addition is not supported"), so the memory
+    // map never holds a bump, and stock planning imports only the map's ObstacleObservable polygons (0x004FDF18). The
+    // guard reads the located CollisionObstacles in the current origin as well, as boxes of GetSizeByType's
+    // 20 x 54.2 mm (0x005026EC) at their poses, sampled into small cells. Without this the guard never saw a bump
+    // on the robot; the mind simulator assumed it did.
+    internal const float CollisionCellMm = 6f;
+
+    internal static IEnumerable<MemoryMapCell> CollisionObstacleCells(double x, double y, double heading)
+    {
+        var size = MarkerlessObject.SizeByType(ObjectType.CollisionObstacle)!.Value;
+        double halfDepth = size.X / 2, halfWidth = size.Y / 2;
+        var (sin, cos) = Math.SinCos(heading);
+        // squares inside the box, evenly spaced, the outer ones' edges on its faces
+        static IEnumerable<double> Across(double half)
+        {
+            double first = -half + CollisionCellMm / 2, span = 2 * half - CollisionCellMm;
+            int n = Math.Max(1, (int)Math.Ceiling(span / CollisionCellMm));
+            for (int i = 0; i <= n; i++) yield return first + span * i / n;
+        }
+        foreach (double u in Across(halfDepth))
+            foreach (double v in Across(halfWidth))
+                yield return new MemoryMapCell(MemoryMapContentType.ObstacleUnrecognized,
+                    new SourceQuadBounds((float)(x + u * cos - v * sin), (float)(y + u * sin + v * cos), CollisionCellMm));
+    }
+
+    /// <summary>The memory map's cells near him plus his bumps from the world model. Call under the engine owner.</summary>
+    private List<MemoryMapCell> GuardCells(MemoryMap map, WorldPose here, double radius)
+    {
+        var cells = map.Tree.CaptureCells(here.XMm, here.YMm, radius).Cells.ToList();
+        using var poses = Robot.LocalizationWorld.EnterPoseMutation();
+        foreach (var o in Robot.LocalizationWorld.LocatedObjects)
+        {
+            if (o.Type != ObjectType.CollisionObstacle || o.OriginId != here.OriginId) continue;
+            using var root = o.Pose.GetWithRespectToRoot();
+            double ox = root.Translation.X, oy = root.Translation.Y;
+            if (Math.Sqrt((ox - here.XMm) * (ox - here.XMm) + (oy - here.YMm) * (oy - here.YMm)) > radius + 60) continue;
+            cells.AddRange(CollisionObstacleCells(ox, oy, root.AngleAroundZ));
+        }
+        return cells;
     }
 
     /// <summary>Shortens or refuses a straight forward drive by what the map knows ahead. Call under the engine owner.</summary>
@@ -216,7 +259,7 @@ public sealed partial class CozmoBridge
         float margin = backwards ? -Cozmo.Robot.Manipulation.LatticeEnvironment.RobotBackMm + MapGuardClearanceMm : MapGuardMarginMm;
         if (!Robot.Engine.Options.C2.MapGuard || distance <= 0) return (distance, null, null);
         if (ReadWorldPose() is not { } here || Robot.LocalizationWorld.Maps.Current is not { } map) return (distance, null, null);
-        var cells = map.Tree.CaptureCells(here.XMm, here.YMm, distance + 200).Cells;
+        var cells = GuardCells(map, here, distance + 200);
         double heading = here.HeadingRad + (backwards ? Math.PI : 0);
         if (MapGuardFirstHit(cells, here.XMm, here.YMm, heading, distance + margin, target) is not { } hit)
             return (distance, null, null);
