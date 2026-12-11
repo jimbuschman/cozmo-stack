@@ -133,6 +133,8 @@ public sealed partial class CozmoBridge
                     if(Block() is not null || result.EngineResult!=0 || result.OwnerRetired)
                         return Finish(Block()??result.Detail??"head move failed");
             }
+            if(await EaseOutOfTurnSweep(stop.Token).ConfigureAwait(false) is { EngineResult: not 0 } eased)
+                return Finish(eased.Detail??"easing out of a mapped obstacle before turning failed");
             for(int i=0;i<headings;i++)
             {
                 double relative=Math.Tau*i/headings;

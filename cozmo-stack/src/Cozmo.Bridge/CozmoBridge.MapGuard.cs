@@ -74,26 +74,25 @@ public sealed partial class CozmoBridge
     /// <summary>A turn in place with C2:map-guard: clear a mapped obstacle out of his turning sweep first.</summary>
     private async Task<CommandResult> GuardedTurn<T>(Func<Task<T>> turn, CancellationToken token)
     {
-        float nudge = 0;
-        if (Robot.Engine.Options.C2.MapGuard)
-        {
-            using (Robot.Engine.EnterSynchronousOwner())
-            {
-                if (ReadWorldPose() is { } here && Robot.LocalizationWorld.Maps.Current is { } map &&
-                    SweepBlocked(map.Tree.CaptureCells(here.XMm, here.YMm, 150).Cells, here.XMm, here.YMm))
-                {
-                    if (MapGuard(TurnClearMm).Distance >= TurnClearMm - 1) nudge = TurnClearMm;
-                    else if (MapGuard(TurnClearMm, backwards: true).Distance >= TurnClearMm - 1) nudge = -TurnClearMm;
-                    Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: obstacle in my turning sweep; easing {nudge:F0} mm first");
-                }
-            }
-        }
-        if (nudge != 0)
-        {
-            var eased = await FromAction(Robot.Motion.QueueAiDriveStraightAsync(nudge, 40, false, token));
-            if (eased.EngineResult != 0) return eased;
-        }
+        if (await EaseOutOfTurnSweep(token) is { EngineResult: not 0 } eased) return eased;
         return await FromAction(turn());
+    }
+
+    /// <summary>C2:map-guard before any turn in place (turn-in-place, look-around): with a mapped obstacle in his turning
+    /// sweep, drive 60 mm forward, or back, where the map is clear. Null when nothing was needed.</summary>
+    private async Task<CommandResult?> EaseOutOfTurnSweep(CancellationToken token)
+    {
+        float nudge = 0;
+        if (!Robot.Engine.Options.C2.MapGuard) return null;
+        using (Robot.Engine.EnterSynchronousOwner())
+        {
+            if (ReadWorldPose() is not { } here || Robot.LocalizationWorld.Maps.Current is not { } map ||
+                !SweepBlocked(map.Tree.CaptureCells(here.XMm, here.YMm, 150).Cells, here.XMm, here.YMm)) return null;
+            if (MapGuard(TurnClearMm).Distance >= TurnClearMm - 1) nudge = TurnClearMm;
+            else if (MapGuard(TurnClearMm, backwards: true).Distance >= TurnClearMm - 1) nudge = -TurnClearMm;
+            Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: obstacle in my turning sweep; easing {nudge:F0} mm first");
+        }
+        return nudge == 0 ? null : await FromAction(Robot.Motion.QueueAiDriveStraightAsync(nudge, 40, false, token));
     }
 
     /// <summary>Shortens or refuses a straight forward drive by what the map knows ahead. Call under the engine owner.</summary>
