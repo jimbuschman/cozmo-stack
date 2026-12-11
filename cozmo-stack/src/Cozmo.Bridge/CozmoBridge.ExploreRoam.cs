@@ -62,8 +62,9 @@ public sealed partial class CozmoBridge
     }
 
     // Vector SampleVisitLocations / SampleVisitLocationsOpenSpace, plus Cozmo's forward-drive ray.
-    internal static List<RoamGoal> SampleRoamGoals(RoamWorld w, Random rng, out int tried)
+    internal static List<RoamGoal> SampleRoamGoals(RoamWorld w, Random rng, out int tried, Dictionary<string, int>? rejected = null)
     {
+        void Reject(string why) { if (rejected is not null) rejected[why] = rejected.GetValueOrDefault(why) + 1; }
         var goals = new List<RoamGoal>();
         var charger = w.Charger ?? new Pose2(w.Robot.X, w.Robot.Y, 0);
         var chargerPos = new Vec2(charger.X, charger.Y);
@@ -77,19 +78,19 @@ public sealed partial class CozmoBridge
             double theta = rng.NextDouble() * 2 * Math.PI;
             double r = Math.Sqrt(r1 * r1 + (r2 * r2 - r1 * r1) * rng.NextDouble());
             var p = centre + new Vec2(r * Math.Cos(theta), r * Math.Sin(theta));
-            if ((p - chargerPos).Length > RoamMaxChargerDistanceMm) continue;
-            if (!RoamCliffAccepts(w.Robot, p, w.Cliffs, rng)) continue;
+            if ((p - chargerPos).Length > RoamMaxChargerDistanceMm) { Reject("chargerRange"); continue; }
+            if (!RoamCliffAccepts(w.Robot, p, w.Cliffs, rng)) { Reject("crossesCliff"); continue; }
             if (w.Charger is { } c)
             {
                 double dx = p.X - c.X, dy = p.Y - c.Y;
                 double xInCharger = dx * Math.Cos(c.Heading) + dy * Math.Sin(c.Heading);
-                if (xInCharger >= 0) continue;
+                if (xInCharger >= 0) { Reject("chargerOutOfView"); continue; }
             }
-            if (w.RayBlocked(w.Robot, p)) continue;
+            if (w.RayBlocked(w.Robot, p)) { Reject("rayBlocked"); continue; }
             float angle = (float)(rng.NextDouble() * 2 * Math.PI);
             var quad = LatticeEnvironment.RobotQuad(angle, 0f).Select(q => new Vec2(p.X + q.X, p.Y + q.Y)).ToArray();
-            if (w.Touches(quad, MemoryMapTypes.BlocksTheRobot)) continue;
-            if (w.Touches(quad, t => t != MemoryMapContentType.Unknown) && rng.NextDouble() > RoamAcceptKnown) continue;
+            if (w.Touches(quad, MemoryMapTypes.BlocksTheRobot)) { Reject("footprintBlocked"); continue; }
+            if (w.Touches(quad, t => t != MemoryMapContentType.Unknown) && rng.NextDouble() > RoamAcceptKnown) { Reject("knownGround"); continue; }
             accepted++;
             goals.Add(new((float)p.X, (float)p.Y, angle));
             for (int i = 0; i < RoamExtraAngles; i++) goals.Add(new((float)p.X, (float)p.Y, (float)(rng.NextDouble() * 2 * Math.PI)));
@@ -197,8 +198,13 @@ public sealed partial class CozmoBridge
                 if (Robot.Sensors.OnChargerPlatform) { stopReason = "on charger"; break; }
                 if (!await WaitForReaction().ConfigureAwait(false)) break;
                 if (World() is not { } world) { stopReason = "robot pose or map unavailable"; break; }
-                var goals = SampleRoamGoals(world, rng, out int tried);
-                if (goals.Count == 0) { stopReason = $"no reachable sample poses ({tried} tried)"; break; }
+                var rejected = new Dictionary<string, int>();
+                var goals = SampleRoamGoals(world, rng, out int tried, rejected);
+                if (goals.Count == 0)
+                {
+                    stopReason = $"no reachable sample poses ({tried} tried: {string.Join(", ", rejected.Select(r => $"{r.Key} {r.Value}"))})";
+                    break;
+                }
                 attempts++; legs++;
                 var g = goals[0];
                 Note("leg", new { goals = goals.Count / (RoamExtraAngles + 1), firstXMm = Math.Round(g.X), firstYMm = Math.Round(g.Y),
