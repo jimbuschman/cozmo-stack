@@ -20,10 +20,10 @@ namespace Cozmo.Bridge;
 //   50 samples, 2 accepted positions with 1+5 random headings each; one DriveToPose over all of them at 120 mm/s;
 //   on arrival a look-around animation before or after a 45..140 degree turn at pi/2 rad/s;
 //   up to 5 drive attempts, a +/-90 degree turn after a planning or traversal failure; ends when nothing samples.
-// Cozmo's own, added where Vector's planner differs: Cozmo's stock planner avoids only cubes (type-3 polygons,
-// 0x004FDF18), not cliffs or edges, so each sampled goal must also pass the engine's forward-drive ray
-// (MemoryMap.HasCollisionRayWithTypes with the BlocksTheRobot mask, as BehaviorInteractWithFaces::
-// CanDriveIdealDistanceForward uses it), which blocks on remembered cliffs and seen edges.
+// No straight-line check to the goal, as in Vector (operator, 2026-12-10: a forward-drive ray over the BlocksTheRobot
+// mask rejected 39 of 50 desk samples on scattered camera edge cells). Cozmo's stock planner avoids only cubes
+// (type-3 polygons, 0x004FDF18); remembered cliff strips are planner walls under C2:cliff-edge, and an edge not yet
+// hit is caught by the cliff sensor.
 // Left out: Vector's prox-sensor ExamineObstacle (Cozmo has no prox sensor), face referencing and searches, and
 // charger re-referencing. The animation is Cozmo's shipped HikingLookAround (Vector's ExploringLookAround has no
 // Cozmo counterpart). Cliff and pickup reactions stay on; on the robot the firmware cliff stop is the last guard.
@@ -37,7 +37,7 @@ public sealed partial class CozmoBridge
     internal readonly record struct RoamCliff(Vec2 Centre, Vec2 Normal);
     internal readonly record struct RoamGoal(float X, float Y, float Angle);
     internal sealed record RoamWorld(Vec2 Robot, Pose2? Charger, RoamCliff[] Cliffs,
-        Func<Vec2[], Func<MemoryMapContentType, bool>, bool> Touches, Func<Vec2, Vec2, bool> RayBlocked);
+        Func<Vec2[], Func<MemoryMapContentType, bool>, bool> Touches);
     internal readonly record struct Pose2(double X, double Y, double Heading);
 
     // Vector RejectIfWouldCrossCliff::operator() on the straight robot-to-sample line.
@@ -61,7 +61,7 @@ public sealed partial class CozmoBridge
         return !(accept <= 0 || accept < rng.NextDouble());
     }
 
-    // Vector SampleVisitLocations / SampleVisitLocationsOpenSpace, plus Cozmo's forward-drive ray.
+    // Vector SampleVisitLocations / SampleVisitLocationsOpenSpace.
     internal static List<RoamGoal> SampleRoamGoals(RoamWorld w, Random rng, out int tried, Dictionary<string, int>? rejected = null)
     {
         void Reject(string why) { if (rejected is not null) rejected[why] = rejected.GetValueOrDefault(why) + 1; }
@@ -86,7 +86,6 @@ public sealed partial class CozmoBridge
                 double xInCharger = dx * Math.Cos(c.Heading) + dy * Math.Sin(c.Heading);
                 if (xInCharger >= 0) { Reject("chargerOutOfView"); continue; }
             }
-            if (w.RayBlocked(w.Robot, p)) { Reject("rayBlocked"); continue; }
             float angle = (float)(rng.NextDouble() * 2 * Math.PI);
             var quad = LatticeEnvironment.RobotQuad(angle, 0f).Select(q => new Vec2(p.X + q.X, p.Y + q.Y)).ToArray();
             if (w.Touches(quad, MemoryMapTypes.BlocksTheRobot)) { Reject("footprintBlocked"); continue; }
@@ -158,8 +157,7 @@ public sealed partial class CozmoBridge
                 new Vec2(c.Bounds.MaxX, c.Bounds.MaxY), new Vec2(c.Bounds.MinX, c.Bounds.MaxY) })).ToArray();
             var cliffList = map.Tree.CaptureCliffs(here.XMm, here.YMm, RoamMaxChargerDistanceMm + 500).Select(c => new RoamCliff(c.Centre, c.Normal)).ToArray();
             return new(robot, charger, cliffList,
-                (quad, types) => cells.Any(c => types(c.Type) && MemoryMap.PolygonsTouch(quad, c.Rect, 0)),
-                (a, b) => map.HasCollisionRayWithTypes(a, b));
+                (quad, types) => cells.Any(c => types(c.Type) && MemoryMap.PolygonsTouch(quad, c.Rect, 0)));
         }
         async Task<bool> WaitForReaction()
         {

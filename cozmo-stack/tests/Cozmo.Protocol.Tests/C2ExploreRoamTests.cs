@@ -9,13 +9,13 @@ using Fixture=Cozmo.Protocol.Tests.PickupPyramidNativeExecutionTests.Fixture;
 namespace Cozmo.Protocol.Tests;
 
 // C2:explore-roam: Vector's BehaviorExploring sampling (behaviorExploring.cpp, robotPointSamplerHelper.cpp,
-// exploring.json) with Cozmo's forward-drive ray. Expected values are Vector's constants, not read from the code.
+// exploring.json); like Vector, no straight-line check to the goal. Expected values are Vector's constants, not read from the code.
 [Collection("SteppedBehavior missing-report statics")]
 public sealed class C2ExploreRoamTests
 {
     private static CozmoBridge.RoamWorld OpenWorld(Vec2 robot, CozmoBridge.Pose2? charger=null, CozmoBridge.RoamCliff[]? cliffs=null,
-        Func<Vec2,Vec2,bool>? ray=null, Func<Vec2[],Func<MemoryMapContentType,bool>,bool>? touches=null) =>
-        new(robot, charger, cliffs ?? [], touches ?? ((_, _) => false), ray ?? ((_, _) => false));
+        Func<Vec2[],Func<MemoryMapContentType,bool>,bool>? touches=null) =>
+        new(robot, charger, cliffs ?? [], touches ?? ((_, _) => false));
 
     [Fact]
     public void CliffRuleRejectsALineCrossingNearTheCliffAndAcceptsOneThatMissesIt()
@@ -56,12 +56,13 @@ public sealed class C2ExploreRoamTests
     }
 
     [Fact]
-    public void TheForwardRayOrABlockingFootprintRejectsEveryGoal()
+    public void AFootprintOnASeenEdgeRejectsEveryGoal()
     {
-        Assert.Empty(CozmoBridge.SampleRoamGoals(OpenWorld(new(0, 0), ray: (_, _) => true), new Random(2), out int tried));
-        Assert.Equal(50, tried);
+        var rejected = new Dictionary<string, int>();
         Assert.Empty(CozmoBridge.SampleRoamGoals(OpenWorld(new(0, 0),
-            touches: (_, types) => types(MemoryMapContentType.InterestingEdge)), new Random(2), out _));
+            touches: (_, types) => types(MemoryMapContentType.InterestingEdge)), new Random(2), out int tried, rejected));
+        Assert.Equal(50, tried);
+        Assert.Equal(50, rejected["footprintBlocked"]);
     }
 
     [Fact]
