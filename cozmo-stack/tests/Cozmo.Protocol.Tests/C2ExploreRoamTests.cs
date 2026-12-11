@@ -66,6 +66,27 @@ public sealed class C2ExploreRoamTests
     }
 
     [Fact]
+    public void ASeenEdgeRingKeepsGoalsInside()
+    {
+        // A square of seen-edge cells 300 mm out on every side: nothing beyond it is reachable.
+        var ring = new List<Vec2[]>();
+        for (int k = -300; k < 300; k += 20)
+        {
+            ring.Add(Rect(k, 300)); ring.Add(Rect(k, -300)); ring.Add(Rect(300, k)); ring.Add(Rect(-300, k));
+        }
+        var reach = CozmoBridge.RoamReachable(new(0, 0), ring);
+        Assert.True(reach(new(150, 100)));
+        Assert.False(reach(new(450, 0)));
+        Assert.True(CozmoBridge.RoamReachable(new(0, 0), [])(new(450, 0)));
+        var rejected = new Dictionary<string, int>();
+        var goals = CozmoBridge.SampleRoamGoals(new(new(0, 0), null, [], (_, _) => false, reach), new Random(4), out _, rejected);
+        Assert.NotEmpty(goals);
+        Assert.All(goals, g => Assert.True(Math.Abs(g.X) < 300 && Math.Abs(g.Y) < 300, $"goal ({g.X},{g.Y}) is past the edge"));
+        Assert.True(rejected.GetValueOrDefault("beyondSeenEdge") > 0);
+        static Vec2[] Rect(double x, double y) => [new(x, y), new(x + 20, y), new(x + 20, y + 20), new(x, y + 20)];
+    }
+
+    [Fact]
     public async Task ExploreDrivesOneMultiGoalPoseAction()
     {
         using var f=new Fixture(preloadAnimations:true,pumpAnimations:true,sourceNvEmpty:true,keepNeedsFull:true,

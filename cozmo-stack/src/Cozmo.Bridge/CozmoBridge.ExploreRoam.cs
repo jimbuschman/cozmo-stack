@@ -37,7 +37,7 @@ public sealed partial class CozmoBridge
     internal readonly record struct RoamCliff(Vec2 Centre, Vec2 Normal);
     internal readonly record struct RoamGoal(float X, float Y, float Angle);
     internal sealed record RoamWorld(Vec2 Robot, Pose2? Charger, RoamCliff[] Cliffs,
-        Func<Vec2[], Func<MemoryMapContentType, bool>, bool> Touches);
+        Func<Vec2[], Func<MemoryMapContentType, bool>, bool> Touches, Func<Vec2, bool>? Reachable = null);
     internal readonly record struct Pose2(double X, double Y, double Heading);
 
     // Vector RejectIfWouldCrossCliff::operator() on the straight robot-to-sample line.
@@ -61,6 +61,46 @@ public sealed partial class CozmoBridge
         return !(accept <= 0 || accept < rng.NextDouble());
     }
 
+    internal const float RoamReachCellMm = 20, RoamReachClearanceMm = 30, RoamReachRadiusMm = RoamMaxSearchMm + 100;
+
+    // C2:edge-walls, our design: a flood fill from the robot over a 20 mm grid, blocked by map cells that block him
+    // (seen edges, cliffs, obstacles) grown by 30 mm, so a goal past a seen edge (off a desk) is never picked. Cells
+    // under him are not walls, as in the planner.
+    internal static Func<Vec2, bool> RoamReachable(Vec2 robot, IReadOnlyList<Vec2[]> blocking)
+    {
+        int n = (int)MathF.Ceiling(RoamReachRadiusMm / RoamReachCellMm);
+        int size = 2 * n + 1;
+        var blocked = new bool[size, size];
+        int Ix(double v, double o) => (int)Math.Floor((v - o) / RoamReachCellMm + 0.5) + n;
+        foreach (var rect in blocking)
+        {
+            double minX = rect.Min(q => q.X) - RoamReachClearanceMm, maxX = rect.Max(q => q.X) + RoamReachClearanceMm;
+            double minY = rect.Min(q => q.Y) - RoamReachClearanceMm, maxY = rect.Max(q => q.Y) + RoamReachClearanceMm;
+            if (robot.X >= minX && robot.X <= maxX && robot.Y >= minY && robot.Y <= maxY) continue; // under him
+            for (int i = Math.Max(0, Ix(minX, robot.X)); i <= Math.Min(size - 1, Ix(maxX, robot.X)); i++)
+                for (int j = Math.Max(0, Ix(minY, robot.Y)); j <= Math.Min(size - 1, Ix(maxY, robot.Y)); j++)
+                    blocked[i, j] = true;
+        }
+        var seen = new bool[size, size];
+        var queue = new Queue<(int, int)>();
+        seen[n, n] = true; queue.Enqueue((n, n));
+        while (queue.Count > 0)
+        {
+            var (i, j) = queue.Dequeue();
+            foreach (var (di, dj) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+            {
+                int a = i + di, b = j + dj;
+                if (a < 0 || b < 0 || a >= size || b >= size || seen[a, b] || blocked[a, b]) continue;
+                seen[a, b] = true; queue.Enqueue((a, b));
+            }
+        }
+        return p =>
+        {
+            int i = Ix(p.X, robot.X), j = Ix(p.Y, robot.Y);
+            return i >= 0 && j >= 0 && i < size && j < size && seen[i, j];
+        };
+    }
+
     // Vector SampleVisitLocations / SampleVisitLocationsOpenSpace.
     internal static List<RoamGoal> SampleRoamGoals(RoamWorld w, Random rng, out int tried, Dictionary<string, int>? rejected = null)
     {
@@ -79,6 +119,7 @@ public sealed partial class CozmoBridge
             double r = Math.Sqrt(r1 * r1 + (r2 * r2 - r1 * r1) * rng.NextDouble());
             var p = centre + new Vec2(r * Math.Cos(theta), r * Math.Sin(theta));
             if ((p - chargerPos).Length > RoamMaxChargerDistanceMm) { Reject("chargerRange"); continue; }
+            if (w.Reachable is { } reach && !reach(p)) { Reject("beyondSeenEdge"); continue; }
             if (!RoamCliffAccepts(w.Robot, p, w.Cliffs, rng)) { Reject("crossesCliff"); continue; }
             if (w.Charger is { } c)
             {
@@ -156,8 +197,10 @@ public sealed partial class CozmoBridge
             var cells = captured.Select(c => (c.Type, Rect: new[] { new Vec2(c.Bounds.MinX, c.Bounds.MinY), new Vec2(c.Bounds.MaxX, c.Bounds.MinY),
                 new Vec2(c.Bounds.MaxX, c.Bounds.MaxY), new Vec2(c.Bounds.MinX, c.Bounds.MaxY) })).ToArray();
             var cliffList = map.Tree.CaptureCliffs(here.XMm, here.YMm, RoamMaxChargerDistanceMm + 500).Select(c => new RoamCliff(c.Centre, c.Normal)).ToArray();
+            var blocking = cells.Where(c => MemoryMapTypes.BlocksTheRobot(c.Type)).Select(c => c.Rect).ToList();
             return new(robot, charger, cliffList,
-                (quad, types) => cells.Any(c => types(c.Type) && MemoryMap.PolygonsTouch(quad, c.Rect, 0)));
+                (quad, types) => cells.Any(c => types(c.Type) && MemoryMap.PolygonsTouch(quad, c.Rect, 0)),
+                engine.Options.C2.EdgeWalls ? RoamReachable(robot, blocking) : null);
         }
         async Task<bool> WaitForReaction()
         {
