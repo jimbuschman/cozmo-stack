@@ -74,6 +74,33 @@ public sealed class C2MapGuardTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GoToPoseWontTurnTowardItsGoalIntoHisMap(bool guarded)
+    {
+        using var f = new PickupPyramidNativeExecutionTests.Fixture(sourceNvEmpty: true, engineOptions: new CozmoEngineOptions
+            { ResourcesPath = PickupPyramidNativeExecutionTests.Resources(), BlockPoolPath = "", C2 = CozmoC2Settings.Baseline with { MapGuard = guarded } });
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        f.Motors();
+        // things just beside him on both sides: a quarter turn either way round swings his back into one
+        var map = f.M.World.Maps.Current!;
+        map.InsertObject([new(-5, 45), new(5, 45), new(5, 55), new(-5, 55)], new SourceMapData(MemoryMapContentType.ObstacleObservable, 100, 100));
+        map.InsertObject([new(-5, -55), new(5, -55), new(5, -45), new(-5, -45)], new SourceMapData(MemoryMapContentType.ObstacleObservable, 100, 100));
+        var pending = BridgeCommandTests.Invoke(bridge, "go-to-pose", """{"xMm":0,"yMm":300,"angleRadians":1.57}""");
+        if (guarded)
+        {
+            var result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Contains("I can't turn toward that spot", result.GetProperty("detail").GetString()!);
+            Assert.Null(f.Robot.ActionList.GetCurrentAction());
+        }
+        else
+        {
+            f.Rig.Tick();
+            Assert.NotNull(f.Robot.ActionList.GetCurrentAction()); // stock goes regardless
+        }
+    }
+
     [Fact]
     public async Task BackingIntoAKnownBumpBehindIsRefused()
     {

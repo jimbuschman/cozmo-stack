@@ -120,7 +120,7 @@ public sealed partial class CozmoBridge : IDisposable
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiPopAWheelieAsync(a.UInt("objectId"), ct))),
         new("go-to-pose", "Drive to x/y millimetres and a heading in radians in the current world origin. Success: native engineResult=0. Failure: nonzero engineResult, not-admitted or owner-retired; inspect why and during. Supply an established world-origin target.",
             [Number("xMm", "World x in millimetres."), Number("yMm", "World y in millimetres."), Angle],
-            (b, a, ct) => FromAction(b.Robot.Motion.QueueAiGotoPoseAsync(a.Number("xMm"), a.Number("yMm"), a.Number("angleRadians"), ct))),
+            (b, a, ct) => b.GuardedGoToPose(a.Number("xMm"), a.Number("yMm"), a.Number("angleRadians"), ct)),
         new("define-custom-object","Define or replace a printed SDK marker box, cube or wall by label. Requires C2:custom-objects. Success: confirmed persisted definition and change (defined/redefined); failure: disabled, marker conflict, invalid shape or dimensions, unavailable classifier or config write. Failure: inspect detail.",
             [Text("label","Case-insensitive definition label (replaces an existing label).",64),Text("kind","Shape.",choices:["box","cube","wall"]),
              new Argument("markers","marker-array","Use one SDK marker for cube/wall, or six in front, back, left, right, top, bottom order for a box.",Choices:CustomMarkerNames),

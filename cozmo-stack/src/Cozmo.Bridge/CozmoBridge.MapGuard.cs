@@ -232,6 +232,31 @@ public sealed partial class CozmoBridge
         }
     }
 
+    internal const float FaceGoalMinMm = 40;
+
+    /// <summary>go-to-pose. With C2:map-guard it first faces the goal with the map-checked turn (the clear way round,
+    /// refused when both ways would hit), so the path's own first turn, which the engine makes without his map, is
+    /// small; as explore's legs do. Mind simulator 2026-12-12 (round 10, S1): a go-to-pose path turn hit a spot he had
+    /// bumped before. Our own design; without the guard, the engine's go-to-pose as asked.</summary>
+    private async Task<CommandResult> GuardedGoToPose(float x, float y, float angle, CancellationToken token)
+    {
+        if (Robot.Engine.Options.C2.MapGuard)
+        {
+            Task<CommandResult>? face = null;
+            using (Robot.Engine.EnterSynchronousOwner())
+                if (ReadWorldPose() is { } here && Math.Sqrt((x - here.XMm) * (x - here.XMm) + (y - here.YMm) * (y - here.YMm)) >= FaceGoalMinMm)
+                    face = MapCheckedTurnAction((float)Math.Atan2(y - here.YMm, x - here.XMm), true, token);
+            if (face is not null)
+            {
+                var faced = await face.ConfigureAwait(false);
+                if (faced.Status == "not-admitted")
+                    return Refused("I can't turn toward that spot: " + faced.Detail);
+                if (faced.EngineResult is not (null or 0)) return faced;
+            }
+        }
+        return await FromAction(Robot.Motion.QueueAiGotoPoseAsync(x, y, angle, token)).ConfigureAwait(false);
+    }
+
     /// <summary>Remember that a turn from here bumped, and which way. Call under the engine owner.</summary>
     private void RecordTurnBump(WorldPose start, double turned)
     {
