@@ -202,6 +202,20 @@ public sealed partial class CozmoBridge
 
     /// <summary>C2:map-guard before any turn in place (turn-in-place, look-around): with a mapped obstacle in his turning
     /// sweep, drive 60 mm forward, or back, where the map is clear. Null when nothing was needed.</summary>
+    /// <summary>The shortest ease that still helps (our own design): something he set down just in front of him and a
+    /// bump just behind left 26 mm clear ahead, and an all-or-nothing 60 mm ease never moved him, so every turn stayed
+    /// refused for the rest of the run (sim 2026-12-11, S4). A full 60 mm either way first, else as far as the map
+    /// allows, whichever way is roomier, if that is at least MinEaseMm.</summary>
+    internal const float MinEaseMm = 12f;
+
+    internal static float EaseNudge(float ahead, float behind)
+    {
+        if (ahead >= TurnClearMm - 1) return TurnClearMm;
+        if (behind >= TurnClearMm - 1) return -TurnClearMm;
+        if (Math.Max(ahead, behind) < MinEaseMm) return 0;
+        return ahead >= behind ? ahead : -behind;
+    }
+
     private async Task<CommandResult?> EaseOutOfTurnSweep(CancellationToken token)
     {
         float nudge = 0;
@@ -210,8 +224,8 @@ public sealed partial class CozmoBridge
         {
             if (ReadWorldPose() is not { } here || Robot.LocalizationWorld.Maps.Current is not { } map ||
                 !SweepBlocked(GuardCells(map, here, 150), here.XMm, here.YMm)) return null;
-            if (MapGuard(TurnClearMm).Distance >= TurnClearMm - 1) nudge = TurnClearMm;
-            else if (MapGuard(TurnClearMm, backwards: true).Distance >= TurnClearMm - 1) nudge = -TurnClearMm;
+            float ahead = MapGuard(TurnClearMm).Distance, behind = MapGuard(TurnClearMm, backwards: true).Distance;
+            nudge = EaseNudge(ahead, behind);
             Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: obstacle in my turning sweep; easing {nudge:F0} mm first");
         }
         return nudge == 0 ? null : await FromAction(Robot.Motion.QueueAiDriveStraightAsync(nudge, 40, false, token));

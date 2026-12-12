@@ -172,4 +172,14 @@ public sealed class C2MapGuardTests
         Assert.False(CozmoBridge.TurnSweepHits(cells,0,0,0,-0.3));
         Assert.True(CozmoBridge.TurnSweepHits(cells,0,0,0,Math.PI));
     }
+
+    [Fact]
+    public void HeEasesAsFarAsHisMapAllowsWhenSixtyMillimetresIsNotFree()
+    {
+        Assert.Equal(CozmoBridge.TurnClearMm,CozmoBridge.EaseNudge(80,0));
+        Assert.Equal(-CozmoBridge.TurnClearMm,CozmoBridge.EaseNudge(5,70));
+        Assert.Equal(26f,CozmoBridge.EaseNudge(26,3));
+        Assert.Equal(-20f,CozmoBridge.EaseNudge(14,20));
+        Assert.Equal(0f,CozmoBridge.EaseNudge(8,5));
+    }
 }
