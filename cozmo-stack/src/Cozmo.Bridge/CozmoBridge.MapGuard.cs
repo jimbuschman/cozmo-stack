@@ -136,6 +136,42 @@ public sealed partial class CozmoBridge
             Math.Sqrt((b.X - x) * (b.X - x) + (b.Y - y) * (b.Y - y)) < TurnBumpNearMm &&
             Math.Abs(Math.IEEERemainder(b.Heading - heading, 2 * Math.PI)) < TurnBumpHeadingRad);
 
+    /// <summary>turn-to-object and turn-to-cube with C2:map-guard: the engine's turn toward the object goes the short way, unchecked
+    /// against his map. If that way swings into his map or repeats a turn that bumped here, turn the long way round
+    /// first (GuardedTurnInPlace); the engine's action then turns the little that is left. Both ways blocked: refused.
+    /// Our own design (sim 2026-12-11, round 4: repeated turn-to-object bumps in one corner).</summary>
+    private async Task<CommandResult> GuardedTurnToObject(uint id, Func<Task<CommandResult>> engineTurn, CancellationToken token)
+    {
+        if (Robot.Engine.Options.C2.MapGuard)
+        {
+            float? bearing = null;
+            using (Robot.Engine.EnterSynchronousOwner())
+            using (Robot.LocalizationWorld.EnterPoseMutation())
+                if (ReadWorldPose() is { } here && Robot.LocalizationWorld.GetLocatedObjectByIdHelper(id) is { IsLocated: true } obj &&
+                    obj.OriginId == here.OriginId)
+                {
+                    using var root = obj.Pose.GetWithRespectToRoot();
+                    bearing = (float)Math.Atan2(root.Translation.Y - here.YMm, root.Translation.X - here.XMm);
+                    var way = TurnWay(bearing.Value, true);
+                    if (!way.Known || !way.Long && way.Delta is not null) bearing = null;   // no map, or the short way is clear
+                }
+            if (bearing is { } face)
+            {
+                var turned = await GuardedTurnInPlace(face, TurnInPlaceAction.DefaultMaxSpeed, TurnInPlaceAction.DefaultAccel, 0, true, token);
+                if (turned.EngineResult is not 0) return turned;
+            }
+        }
+        return await engineTurn();
+    }
+
+    /// <summary>Remember that a turn from here bumped, and which way. Call under the engine owner.</summary>
+    private void RecordTurnBump(WorldPose start, double turned)
+    {
+        turnBumps.RemoveAll(b => b.Origin != start.OriginId);
+        turnBumps.Add(new(start.OriginId, start.XMm, start.YMm, start.HeadingRad, Math.Sign(turned)));
+        if (turnBumps.Count > 32) turnBumps.RemoveAt(0);
+    }
+
     /// <summary>The way round to turn: the turn asked for, or the long way round, whichever doesn't swing him into his
     /// map or repeat a turn that bumped here; Delta null when both do. Known false without a pose or map. Call under
     /// the engine owner.</summary>
@@ -191,17 +227,10 @@ public sealed partial class CozmoBridge
         {
             Robot.Sensors.UnexpectedMovementDetectedInternal -= Unexpected;
             if (bumped && start is not null && way.Delta is { } turned)
-                using (Robot.Engine.EnterSynchronousOwner())
-                {
-                    turnBumps.RemoveAll(b => b.Origin != start.OriginId);
-                    turnBumps.Add(new(start.OriginId, start.XMm, start.YMm, start.HeadingRad, Math.Sign(turned)));
-                    if (turnBumps.Count > 32) turnBumps.RemoveAt(0);
-                }
+                using (Robot.Engine.EnterSynchronousOwner()) RecordTurnBump(start, turned);
         }
     }
 
-    /// <summary>C2:map-guard before any turn in place (turn-in-place, look-around): with a mapped obstacle in his turning
-    /// sweep, drive 60 mm forward, or back, where the map is clear. Null when nothing was needed.</summary>
     /// <summary>The shortest ease that still helps (our own design): something he set down just in front of him and a
     /// bump just behind left 26 mm clear ahead, and an all-or-nothing 60 mm ease never moved him, so every turn stayed
     /// refused for the rest of the run (sim 2026-12-11, S4). A full 60 mm either way first, else as far as the map
@@ -216,6 +245,8 @@ public sealed partial class CozmoBridge
         return ahead >= behind ? ahead : -behind;
     }
 
+    /// <summary>C2:map-guard before any turn in place (turn-in-place, look-around): with a mapped obstacle in his turning
+    /// sweep, ease forward or back where the map is clear (EaseNudge). Null when nothing was needed.</summary>
     private async Task<CommandResult?> EaseOutOfTurnSweep(CancellationToken token)
     {
         float nudge = 0;
