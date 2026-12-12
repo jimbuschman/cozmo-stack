@@ -196,7 +196,7 @@ public sealed partial class CozmoBridge
                 if(way.Known&&way.Delta is null)
                 {
                     engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: look-around stops: turning further either way would swing me into something on my map");
-                    return "turning further either way would swing me into something on my map";
+                    return "turning further either way would swing me into something on my map"+TurnLimitsText();
                 }
                 if(engine.Options.C2.MapGuard){from=ReadWorldPose();turning=way.Delta;}
                 motion=way.Known&&way.Long

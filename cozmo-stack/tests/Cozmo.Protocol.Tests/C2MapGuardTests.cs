@@ -182,4 +182,12 @@ public sealed class C2MapGuardTests
         Assert.Equal(-20f,CozmoBridge.EaseNudge(14,20));
         Assert.Equal(0f,CozmoBridge.EaseNudge(8,5));
     }
+
+    [Fact]
+    public void TheTurnLimitsSayHowFarEachWayIsClear()
+    {
+        // blocked from 40 degrees left onward; clear the whole half turn right
+        Assert.Equal((35,180),CozmoBridge.TurnLimits(d=>d>=40*Math.PI/180-1e-9));
+        Assert.Equal((0,0),CozmoBridge.TurnLimits(_=>true));
+    }
 }

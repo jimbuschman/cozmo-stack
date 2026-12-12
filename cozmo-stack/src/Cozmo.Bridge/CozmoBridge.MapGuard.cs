@@ -211,8 +211,9 @@ public sealed partial class CozmoBridge
         if (!way.Known) return FromAction(Queue(angle, absolute));
         if (way.Delta is not { } turned)
         {
-            Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: refusing a turn: {BoxedForTurn}");
-            return Task.FromResult(Refused(BoxedForTurn));
+            string refused = BoxedForTurn + TurnLimitsText();
+            Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: refusing a turn: {refused}");
+            return Task.FromResult(Refused(refused));
         }
         if (way.Long) Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: the short way round swings into my map; turning {turned:F2} rad the long way");
         return Watched(way.Long ? Queue((float)turned, false) : Queue(angle, absolute), ReadWorldPose(), turned);
@@ -242,6 +243,36 @@ public sealed partial class CozmoBridge
     /// <summary>The way round to turn: the turn asked for, or the long way round, whichever doesn't swing him into his
     /// map or repeat a turn that bumped here; Delta null when both do. Known false without a pose or map. Call under
     /// the engine owner.</summary>
+    /// <summary>How far he can turn each way from here before his body would swing into his map or repeat a turn that
+    /// bumped here, in 5-degree steps up to a half turn, for a refusal the mind can act on (sim 2026-12-11, round 5, S4:
+    /// in a real corner he kept asking for the blocked way; a quarter turn the other way was open). Call under the
+    /// engine owner.</summary>
+    internal static (int Left, int Right) TurnLimits(Func<double, bool> hits)
+    {
+        int Limit(int sign)
+        {
+            int clear = 0;
+            for (int d = 5; d <= 180; d += 5)
+            {
+                if (hits(sign * d * Math.PI / 180)) break;
+                clear = d;
+            }
+            return clear;
+        }
+        return (Limit(1), Limit(-1));
+    }
+
+    private string TurnLimitsText()
+    {
+        if (ReadWorldPose() is not { } here || Robot.LocalizationWorld.Maps.Current is not { } map) return "";
+        var cells = GuardCells(map, here, 150);
+        var (left, right) = TurnLimits(d => TurnSweepHits(cells, here.XMm, here.YMm, here.HeadingRad, d) ||
+            TurnBumpedHere(turnBumps, here.OriginId, here.XMm, here.YMm, here.HeadingRad, d));
+        return left == 0 && right == 0
+            ? "; no turn at all is clear on my map from here: drive out the way I came, or ask for help"
+            : $"; clear on my map from here: up to {left} degrees left (positive) and {right} degrees right (negative)";
+    }
+
     private (bool Known, double? Delta, bool Long) TurnWay(float angle, bool absolute)
     {
         if (ReadWorldPose() is not { } here || Robot.LocalizationWorld.Maps.Current is not { } map) return (false, null, false);
@@ -272,8 +303,10 @@ public sealed partial class CozmoBridge
             using (Robot.Engine.EnterSynchronousOwner()) way = TurnWay(angle, absolute);
             if (way.Known && way.Delta is null)
             {
-                const string boxed = "boxed in: turning either way would swing me into something on my map, and I can't " +
-                                     "ease forward or back; drive out the way I came, or ask for help";
+                string limits;
+                using (Robot.Engine.EnterSynchronousOwner()) limits = TurnLimitsText();
+                string boxed = "boxed in for that turn: either way round would swing me into something on my map, and I can't " +
+                               "ease forward or back" + limits;
                 Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: {boxed}");
                 return Refused(boxed);
             }
