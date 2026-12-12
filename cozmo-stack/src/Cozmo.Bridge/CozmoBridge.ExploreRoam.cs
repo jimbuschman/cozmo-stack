@@ -193,7 +193,12 @@ public sealed partial class CozmoBridge
                     break;
                 }
             var robot = new Vec2(here.XMm, here.YMm);
-            var captured = map.Tree.CaptureCells(here.XMm, here.YMm, RoamMaxChargerDistanceMm + 500).Cells;
+            // C2:map-guard: his bumps join the footprint check, as Vector's collision obstacles are in the map its
+            // sampler checks (kTypesToBlockSampling); Cozmo's memory map never holds them (0x0067F4EC). In the mind
+            // simulator (2026-12-11, round 7) explore legs ended on spots he had bumped 29 times in one run.
+            IReadOnlyList<MemoryMapCell> captured = engine.Options.C2.MapGuard
+                ? GuardCells(map, here, RoamMaxChargerDistanceMm + 500)
+                : map.Tree.CaptureCells(here.XMm, here.YMm, RoamMaxChargerDistanceMm + 500).Cells;
             var cells = captured.Select(c => (c.Type, Rect: new[] { new Vec2(c.Bounds.MinX, c.Bounds.MinY), new Vec2(c.Bounds.MaxX, c.Bounds.MinY),
                 new Vec2(c.Bounds.MaxX, c.Bounds.MaxY), new Vec2(c.Bounds.MinX, c.Bounds.MaxY) })).ToArray();
             var cliffList = map.Tree.CaptureCliffs(here.XMm, here.YMm, RoamMaxChargerDistanceMm + 500).Select(c => new RoamCliff(c.Centre, c.Normal)).ToArray();
