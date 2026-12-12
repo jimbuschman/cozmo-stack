@@ -268,7 +268,7 @@ public sealed partial class CozmoBridge
                     float turn = (float)(RoamMinScanRad + rng.NextDouble() * (RoamMaxScanRad - RoamMinScanRad));
                     if (animFirst) await Robot.Motion.QueueAiAnimationAsync(AnimationTrigger.HikingLookAround, 1, true, false, false, false, linked.Token).ConfigureAwait(false);
                     if (!linked.IsCancellationRequested)
-                        await Robot.Motion.QueueAiTurnInPlaceAsync(turn, MathF.PI / 2, TurnInPlaceAction.DefaultAccel, 0, false, linked.Token).ConfigureAwait(false);
+                        await MapCheckedTurn(turn, MathF.PI / 2, linked.Token).ConfigureAwait(false);
                     if (!animFirst && !linked.IsCancellationRequested)
                         await Robot.Motion.QueueAiAnimationAsync(AnimationTrigger.HikingLookAround, 1, true, false, false, false, linked.Token).ConfigureAwait(false);
                     Track();
@@ -282,7 +282,7 @@ public sealed partial class CozmoBridge
                 {
                     noPathTurns++;
                     float angle = rng.NextDouble() > 0.5 ? MathF.PI / 2 : -MathF.PI / 2;
-                    await Robot.Motion.QueueAiTurnInPlaceAsync(angle, TurnInPlaceAction.DefaultMaxSpeed, TurnInPlaceAction.DefaultAccel, 0, false, linked.Token).ConfigureAwait(false);
+                    await MapCheckedTurn(angle, TurnInPlaceAction.DefaultMaxSpeed, linked.Token).ConfigureAwait(false);
                     Track();
                 }
             }

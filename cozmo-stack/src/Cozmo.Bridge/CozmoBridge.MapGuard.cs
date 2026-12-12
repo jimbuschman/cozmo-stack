@@ -164,6 +164,37 @@ public sealed partial class CozmoBridge
         return await engineTurn();
     }
 
+    /// <summary>A relative turn inside a skill (explore's scan and no-path turns): with C2:map-guard it goes the way
+    /// round that keeps clear of his map and of a turn that bumped here, is skipped when both ways would hit, and a bump
+    /// during it is remembered. Our own design (sim 2026-12-11, round 5: an explore turn hit a wall it had hit before).
+    /// Returns whether it turned.</summary>
+    private async Task<bool> MapCheckedTurn(float delta, float speed, CancellationToken token)
+    {
+        double turn = delta; WorldPose? from = null;
+        if (Robot.Engine.Options.C2.MapGuard)
+            using (Robot.Engine.EnterSynchronousOwner())
+            {
+                var way = TurnWay(delta, false);
+                if (way.Known && way.Delta is null)
+                {
+                    Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: skipping a {delta:F2} rad turn: either way would swing me into something on my map");
+                    return false;
+                }
+                if (way.Known && way.Delta is { } d) turn = d;
+                from = ReadWorldPose();
+            }
+        bool bumped = false;
+        void Unexpected(UnexpectedMovementReport _) => bumped = true;
+        Robot.Sensors.UnexpectedMovementDetectedInternal += Unexpected;
+        try { await Robot.Motion.QueueAiTurnInPlaceAsync((float)turn, speed, TurnInPlaceAction.DefaultAccel, 0, false, token).ConfigureAwait(false); }
+        finally
+        {
+            Robot.Sensors.UnexpectedMovementDetectedInternal -= Unexpected;
+            if (bumped && from is not null) using (Robot.Engine.EnterSynchronousOwner()) RecordTurnBump(from, turn);
+        }
+        return true;
+    }
+
     /// <summary>Remember that a turn from here bumped, and which way. Call under the engine owner.</summary>
     private void RecordTurnBump(WorldPose start, double turned)
     {
