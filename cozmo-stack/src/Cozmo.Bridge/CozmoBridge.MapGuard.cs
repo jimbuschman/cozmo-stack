@@ -262,6 +262,58 @@ public sealed partial class CozmoBridge
         return (Limit(1), Limit(-1));
     }
 
+    /// <summary>C2:map-guard: his bumps near him for get_map, each with world centre and robot-relative bounds like the
+    /// map's regions. The memory map never holds them (0x0067F4EC), so without this the map he reads never showed
+    /// where he had bumped. Call under the engine owner.</summary>
+    private object[] BumpList(WorldPose here, double radius)
+    {
+        var size = MarkerlessObject.SizeByType(ObjectType.CollisionObstacle)!.Value;
+        var list = new List<(double D, object Item)>();
+        using var poses = Robot.LocalizationWorld.EnterPoseMutation();
+        var (hs, hc) = Math.SinCos(here.HeadingRad);
+        foreach (var o in Robot.LocalizationWorld.LocatedObjects)
+        {
+            if (o.Type != ObjectType.CollisionObstacle || o.OriginId != here.OriginId) continue;
+            using var root = o.Pose.GetWithRespectToRoot();
+            double ox = root.Translation.X, oy = root.Translation.Y;
+            double d = Math.Sqrt((ox - here.XMm) * (ox - here.XMm) + (oy - here.YMm) * (oy - here.YMm));
+            if (d > radius) continue;
+            var (bs, bc) = Math.SinCos(root.AngleAroundZ);
+            double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+            foreach (var (u, v) in new[] { (1, 1), (1, -1), (-1, 1), (-1, -1) })
+            {
+                double wx = ox + u * size.X / 2 * bc - v * size.Y / 2 * bs - here.XMm;
+                double wy = oy + u * size.X / 2 * bs + v * size.Y / 2 * bc - here.YMm;
+                double rx = wx * hc + wy * hs, ry = -wx * hs + wy * hc;
+                minX = Math.Min(minX, rx); maxX = Math.Max(maxX, rx); minY = Math.Min(minY, ry); maxY = Math.Max(maxY, ry);
+            }
+            list.Add((d, new { objectId = o.ObjectId, xMm = Math.Round(ox), yMm = Math.Round(oy),
+                robotBoundsMm = new[] { Math.Round(minX), Math.Round(minY), Math.Round(maxX), Math.Round(maxY) } }));
+        }
+        return list.OrderBy(b => b.D).Take(32).Select(b => b.Item).ToArray();
+    }
+
+    internal const float ClearanceReachMm = 300;
+
+    /// <summary>C2:map-guard: how far he can turn each way and drive each way from here before his map or a turn that
+    /// bumped here, the same checks the guards make; in get_map so the mind sees its way out before a refusal (mind
+    /// simulator 2026-12-12: nose in a corner, the camera showing only wall, it asked for the map's clear angle for
+    /// half an hour). Our own design. Call under the engine owner.</summary>
+    private object? Clearance()
+    {
+        if (ReadWorldPose() is not { } here || Robot.LocalizationWorld.Maps.Current is not { } map) return null;
+        var cells = GuardCells(map, here, 150);
+        var (left, right) = TurnLimits(d => TurnSweepHits(cells, here.XMm, here.YMm, here.HeadingRad, d) ||
+            TurnBumpedHere(turnBumps, here.OriginId, here.XMm, here.YMm, here.HeadingRad, d));
+        return new
+        {
+            turnLeftDeg = left, turnRightDeg = right,
+            driveAheadMm = Math.Round(MapGuard(ClearanceReachMm, quiet: true).Distance),
+            driveBehindMm = Math.Round(MapGuard(ClearanceReachMm, backwards: true, quiet: true).Distance),
+            upToMm = ClearanceReachMm,
+        };
+    }
+
     private string TurnLimitsText()
     {
         if (ReadWorldPose() is not { } here || Robot.LocalizationWorld.Maps.Current is not { } map) return "";
@@ -413,7 +465,7 @@ public sealed partial class CozmoBridge
     }
 
     /// <summary>Shortens or refuses a straight forward drive by what the map knows ahead. Call under the engine owner.</summary>
-    private (float Distance, string? Blocked, string? Note) MapGuard(float distance, bool backwards = false, (double X, double Y)? target = null)
+    private (float Distance, string? Blocked, string? Note) MapGuard(float distance, bool backwards = false, (double X, double Y)? target = null, bool quiet = false)
     {
         // Backing up: his back edge is -RobotBackMm (55.9 mm, 0x00514D74) behind the pose point. Cozmo can't see
         // behind him, so only the map (earlier bumps, cliffs) can stop him backing into something (sim 2026-12-10:
@@ -428,7 +480,7 @@ public sealed partial class CozmoBridge
         string what = hit.Type == MemoryMapContentType.Cliff ? "a drop" : "an obstacle";
         float allowed = Math.Max(0, hit.AheadMm - margin);
         string note = $"my map has {what} ({hit.Type}) {hit.AheadMm:F0} mm {(backwards ? "behind" : "ahead")}";
-        Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: {note}; drive {distance:F0} -> {Math.Min(distance, allowed):F0} mm");
+        if (!quiet) Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: {note}; drive {distance:F0} -> {Math.Min(distance, allowed):F0} mm");
         if (allowed < MapGuardMinimumDriveMm) return (0, note + (backwards ? "; not backing into it" : "; not driving into it"), note);
         return (Math.Min(distance, allowed), null, note);
     }
