@@ -142,7 +142,6 @@ public sealed partial class CozmoBridge
         DriftObservation? drift=null;
         LookedLayer[] looked=[];
         FreshMapView? freshMap;
-        object? clearance = null, bumps = null;
         using (Robot.Engine.EnterSynchronousOwner())
         {
             var world = Robot.LocalizationWorld;
@@ -160,7 +159,6 @@ public sealed partial class CozmoBridge
                 return new(BoundedMapMetadata(pose,radiusMm,limit,default,[],rememberedHazards,roomMaps,chargerMemory,objects,null,false,Robot.Engine.Options.C2.MapImage&&pose is not null?Coverage(pose,radiusMm,looked):null,freshMap),null);
 
             (root, cells) = map.Tree.CaptureCells(pose.XMm, pose.YMm, radiusMm);
-            if (Robot.Engine.Options.C2.MapGuard) { clearance = Clearance(); bumps = BumpList(pose, radiusMm); }
             if (Robot.Engine.Robot!.TryGetNativeOriginOwner(pose.OriginId, out var origin) && origin is not null)
             {
                 using var relative = new Pose3d();
@@ -237,13 +235,6 @@ public sealed partial class CozmoBridge
         if (c2Image) (png, image) = RenderC2Map(pose, radiusMm, cells, objects, faces, rememberedHazards, roomMaps, chargerMemory,places,drift,looked);
         else if (render) png = RenderMap(pose, radiusMm, cells, objects);
         var metadata=BoundedMapMetadata(pose,radiusMm,limit,root,cells,rememberedHazards,roomMaps,chargerMemory,objects,image,true,Robot.Engine.Options.C2.MapImage?Coverage(pose,radiusMm,looked):null,freshMap);
-        if (clearance is not null)
-        {
-            var node = System.Text.Json.Nodes.JsonNode.Parse(metadata.GetRawText())!.AsObject();
-            node["clearance"] = JsonSerializer.SerializeToNode(clearance, Json);
-            node["bumps"] = JsonSerializer.SerializeToNode(bumps, Json);
-            metadata = JsonSerializer.SerializeToElement(node, Json);
-        }
         if(looked.Length>0)ScheduleFrontierOffer();
         return new(metadata, png);
     }

@@ -87,21 +87,6 @@ public sealed class C2ExploreRoamTests
     }
 
     [Fact]
-    public void NoGoalLiesStraightThroughABumpBox()
-    {
-        // a bump box 100 mm ahead (+x) at 0 heading, sampled into cells as the map guard reads it
-        var bumps = CozmoBridge.CollisionObstacleCells(100, 0, 0).ToList();
-        bool BumpInTheWay(Vec2 p) => CozmoBridge.MapGuardFirstHit(bumps, 0, 0, Math.Atan2(p.Y, p.X), (float)p.Length) is not null;
-        Assert.True(BumpInTheWay(new(300, 0)));
-        Assert.False(BumpInTheWay(new(-300, 0)));
-        Assert.False(BumpInTheWay(new(60, 0))); // short of it
-        var rejected = new Dictionary<string, int>();
-        var goals = CozmoBridge.SampleRoamGoals(new(new(0, 0), null, [], (_, _) => false, null, BumpInTheWay), new Random(4), out _, rejected);
-        Assert.NotEmpty(goals);
-        Assert.All(goals, g => Assert.False(BumpInTheWay(new(g.X, g.Y)), $"goal ({g.X},{g.Y}) is behind the bump"));
-    }
-
-    [Fact]
     public async Task ExploreDrivesOneMultiGoalPoseAction()
     {
         using var f=new Fixture(preloadAnimations:true,pumpAnimations:true,sourceNvEmpty:true,keepNeedsFull:true,

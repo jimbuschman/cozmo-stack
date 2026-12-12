@@ -250,7 +250,8 @@ public sealed partial class CozmoBridge
                         if(Check() is {} failure)return failure;
                         if(window.IsCancellationRequested)return null;
                         // Native turn G2E 0x0052AE74..0x0052AEBA, default speed/accel.
-                        turn=MapCheckedTurnAction(MathF.PI/4,false,scanStop.Token);
+                        turn=FromAction(Robot.Motion.QueueAiTurnInPlaceAsync(MathF.PI/4,TurnInPlaceAction.DefaultMaxSpeed,
+                            TurnInPlaceAction.DefaultAccel,absolute:false,cancellationToken:scanStop.Token));
                     }
                     var ended=await turn.ConfigureAwait(false);
                     uint? stamp;CameraFrame? previous;

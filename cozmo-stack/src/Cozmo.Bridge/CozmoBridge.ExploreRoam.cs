@@ -37,8 +37,7 @@ public sealed partial class CozmoBridge
     internal readonly record struct RoamCliff(Vec2 Centre, Vec2 Normal);
     internal readonly record struct RoamGoal(float X, float Y, float Angle);
     internal sealed record RoamWorld(Vec2 Robot, Pose2? Charger, RoamCliff[] Cliffs,
-        Func<Vec2[], Func<MemoryMapContentType, bool>, bool> Touches, Func<Vec2, bool>? Reachable = null,
-        Func<Vec2, bool>? BumpInTheWay = null);
+        Func<Vec2[], Func<MemoryMapContentType, bool>, bool> Touches, Func<Vec2, bool>? Reachable = null);
     internal readonly record struct Pose2(double X, double Y, double Heading);
 
     // Vector RejectIfWouldCrossCliff::operator() on the straight robot-to-sample line.
@@ -121,7 +120,6 @@ public sealed partial class CozmoBridge
             var p = centre + new Vec2(r * Math.Cos(theta), r * Math.Sin(theta));
             if ((p - chargerPos).Length > RoamMaxChargerDistanceMm) { Reject("chargerRange"); continue; }
             if (w.Reachable is { } reach && !reach(p)) { Reject("beyondSeenEdge"); continue; }
-            if (w.BumpInTheWay is { } bumpInTheWay && bumpInTheWay(p)) { Reject("bumpInTheWay"); continue; }
             if (!RoamCliffAccepts(w.Robot, p, w.Cliffs, rng)) { Reject("crossesCliff"); continue; }
             if (w.Charger is { } c)
             {
@@ -180,8 +178,6 @@ public sealed partial class CozmoBridge
             else if (o.Family == (uint)ObjectFamily.CustomObject) customs.TryAdd(o.ObjectId, 0);
         }
         void FaceSeen(RobotObservedFaceReport f) => faces.TryAdd(f.FaceId, 0);
-        int bumpedLeg = 0;
-        void Bumped(UnexpectedMovementReport _) => Volatile.Write(ref bumpedLeg, 1);
         WorldPose? Pose() { using (Robot.LocalizationWorld.EnterPoseMutation()) return ReadWorldPose(); }
         RoamWorld? World()
         {
@@ -197,34 +193,16 @@ public sealed partial class CozmoBridge
                     break;
                 }
             var robot = new Vec2(here.XMm, here.YMm);
-            // C2:map-guard: his bumps join the footprint check, as Vector's collision obstacles are in the map its
-            // sampler checks (kTypesToBlockSampling); Cozmo's memory map never holds them (0x0067F4EC). In the mind
-            // simulator (2026-12-11, round 7) explore legs ended on spots he had bumped 29 times in one run.
-            IReadOnlyList<MemoryMapCell> captured = engine.Options.C2.MapGuard
-                ? GuardCells(map, here, RoamMaxChargerDistanceMm + 500)
-                : map.Tree.CaptureCells(here.XMm, here.YMm, RoamMaxChargerDistanceMm + 500).Cells;
+            var captured = map.Tree.CaptureCells(here.XMm, here.YMm, RoamMaxChargerDistanceMm + 500).Cells;
             var cells = captured.Select(c => (c.Type, Rect: new[] { new Vec2(c.Bounds.MinX, c.Bounds.MinY), new Vec2(c.Bounds.MaxX, c.Bounds.MinY),
                 new Vec2(c.Bounds.MaxX, c.Bounds.MaxY), new Vec2(c.Bounds.MinX, c.Bounds.MaxY) })).ToArray();
             var cliffList = map.Tree.CaptureCliffs(here.XMm, here.YMm, RoamMaxChargerDistanceMm + 500).Select(c => new RoamCliff(c.Centre, c.Normal)).ToArray();
             var wallCells = MemoryMap.C2EdgeWallCells(captured);
             var blocking = cells.Where((c, i) => MemoryMapTypes.BlocksTheRobot(c.Type) && (!MemoryMap.IsEdgeType(c.Type) || wallCells.Contains(i)))
                 .Select(c => c.Rect).ToList();
-            // C2:map-guard: no goal straight through a spot he has bumped. The engine's planner never sees a bump
-            // (0x004FDF18 imports only ObstacleObservable) and its path to a goal behind one runs straight back into
-            // it (mind simulator 2026-12-11: 47 of 49 bumps in one explore were at a spot he had hit before). Only
-            // bumps, not camera cells (operator 2026-12-10: a ray over all blocking cells rejected 39 of 50 desk
-            // samples). Our own design.
-            Func<Vec2, bool>? bumpInTheWay = null;
-            if (engine.Options.C2.MapGuard)
-            {
-                var bumps = BumpCells(here, RoamMaxSearchMm + 100);
-                if (bumps.Count > 0)
-                    bumpInTheWay = p => MapGuardFirstHit(bumps, robot.X, robot.Y, Math.Atan2(p.Y - robot.Y, p.X - robot.X),
-                        (float)(p - robot).Length) is not null;
-            }
             return new(robot, charger, cliffList,
                 (quad, types) => cells.Any(c => types(c.Type) && MemoryMap.PolygonsTouch(quad, c.Rect, 0)),
-                engine.Options.C2.EdgeWalls ? RoamReachable(robot, blocking) : null, bumpInTheWay);
+                engine.Options.C2.EdgeWalls ? RoamReachable(robot, blocking) : null);
         }
         async Task<bool> WaitForReaction()
         {
@@ -237,7 +215,6 @@ public sealed partial class CozmoBridge
         }
         Robot.Sensors.CliffDetectedInternal += Cliff;
         Robot.Sensors.OffTreadsStateChangedInternal += Treads;
-        Robot.Sensors.UnexpectedMovementDetectedInternal += Bumped;
         engine.RobotObservedObject += ObjectSeen;
         engine.RobotObservedFace += FaceSeen;
         double pathMm = 0;
@@ -275,26 +252,6 @@ public sealed partial class CozmoBridge
                 var g = goals[0];
                 Note("leg", new { goals = goals.Count / (RoamExtraAngles + 1), firstXMm = Math.Round(g.X), firstYMm = Math.Round(g.Y),
                     fromXMm = Math.Round(world.Robot.X), fromYMm = Math.Round(world.Robot.Y), charger = world.Charger is not null, cliffs = world.Cliffs.Length });
-                if (engine.Options.C2.MapGuard)
-                {
-                    // C2:map-guard: face the goal first with the map-checked turn (the clear way round, refused when
-                    // both ways would hit), so the path's own first turn, which the engine makes without his map, is
-                    // small. Mind simulator 2026-12-12: the remaining repeat bumps in explore were that first turn,
-                    // in a corner. Our own design.
-                    Task<CommandResult> face;
-                    using (engine.EnterSynchronousOwner())
-                        face = MapCheckedTurnAction((float)Math.Atan2(g.Y - world.Robot.Y, g.X - world.Robot.X), true, linked.Token);
-                    var faced = await face.ConfigureAwait(false);
-                    Track();
-                    if (linked.IsCancellationRequested || Volatile.Read(ref stopReason) is not null) break;
-                    if (faced.Status == "not-admitted")
-                    {
-                        Note("goal-turn-refused", new { firstXMm = Math.Round(g.X), firstYMm = Math.Round(g.Y) });
-                        if (attempts > RoamMaxDriveAttempts) { stopReason = $"could not turn toward a goal after {attempts} attempts"; break; }
-                        continue;
-                    }
-                }
-                Volatile.Write(ref bumpedLeg, 0);
                 var drive = await Robot.Motion.QueueAiGotoPosesAsync(goals.Select(x => (x.X, x.Y, x.Angle)).ToArray(), profile, linked.Token).ConfigureAwait(false);
                 Track();
                 if (linked.IsCancellationRequested || Volatile.Read(ref stopReason) is not null) break;
@@ -311,7 +268,7 @@ public sealed partial class CozmoBridge
                     float turn = (float)(RoamMinScanRad + rng.NextDouble() * (RoamMaxScanRad - RoamMinScanRad));
                     if (animFirst) await Robot.Motion.QueueAiAnimationAsync(AnimationTrigger.HikingLookAround, 1, true, false, false, false, linked.Token).ConfigureAwait(false);
                     if (!linked.IsCancellationRequested)
-                        await MapCheckedTurn(turn, MathF.PI / 2, linked.Token).ConfigureAwait(false);
+                        await Robot.Motion.QueueAiTurnInPlaceAsync(turn, MathF.PI / 2, TurnInPlaceAction.DefaultAccel, 0, false, linked.Token).ConfigureAwait(false);
                     if (!animFirst && !linked.IsCancellationRequested)
                         await Robot.Motion.QueueAiAnimationAsync(AnimationTrigger.HikingLookAround, 1, true, false, false, false, linked.Token).ConfigureAwait(false);
                     Track();
@@ -319,26 +276,13 @@ public sealed partial class CozmoBridge
                 }
                 failures++;
                 Note("drive-failed", drive.EngineResult is uint r ? $"0x{r:X8}" : drive.Detail ?? "unknown");
-                if (Volatile.Read(ref bumpedLeg) == 1 && engine.Options.C2.MapGuard)
-                {
-                    // C2:map-guard: the engine's reaction to a bump only animates (0x00609AC0), leaving him against it;
-                    // back off as far as his map allows (EaseNudge) before the next leg. Our own design.
-                    if (!await WaitForReaction().ConfigureAwait(false)) break;
-                    float nudge;
-                    using (engine.EnterSynchronousOwner())
-                        nudge = EaseNudge(MapGuard(TurnClearMm).Distance, MapGuard(TurnClearMm, backwards: true).Distance);
-                    Note("bump-back-off", new { mm = Math.Round(nudge) });
-                    if (nudge != 0)
-                        await Robot.Motion.QueueAiDriveStraightAsync(nudge, ReactToCliffBehavior.BackUpSpeedMmps, false, linked.Token).ConfigureAwait(false);
-                    Track();
-                }
                 if (drive.EngineResult == (uint)ActionResult.CancelledWhileRunning) continue; // a reaction interrupted it
                 if (attempts > RoamMaxDriveAttempts) { stopReason = $"could not plan after {attempts} attempts"; break; }
                 if (drive.EngineResult is (uint)ActionResult.PathPlanningFailedAbort or (uint)ActionResult.FailedTraversingPath)
                 {
                     noPathTurns++;
                     float angle = rng.NextDouble() > 0.5 ? MathF.PI / 2 : -MathF.PI / 2;
-                    await MapCheckedTurn(angle, TurnInPlaceAction.DefaultMaxSpeed, linked.Token).ConfigureAwait(false);
+                    await Robot.Motion.QueueAiTurnInPlaceAsync(angle, TurnInPlaceAction.DefaultMaxSpeed, TurnInPlaceAction.DefaultAccel, 0, false, linked.Token).ConfigureAwait(false);
                     Track();
                 }
             }
@@ -349,7 +293,6 @@ public sealed partial class CozmoBridge
         {
             Robot.Sensors.CliffDetectedInternal -= Cliff;
             Robot.Sensors.OffTreadsStateChangedInternal -= Treads;
-            Robot.Sensors.UnexpectedMovementDetectedInternal -= Bumped;
             engine.RobotObservedObject -= ObjectSeen;
             engine.RobotObservedFace -= FaceSeen;
             Volatile.Write(ref exploring, 0);

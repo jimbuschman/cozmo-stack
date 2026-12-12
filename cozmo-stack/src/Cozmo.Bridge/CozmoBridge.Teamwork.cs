@@ -43,7 +43,8 @@ public sealed partial class CozmoBridge
             var angles = TurnTowardsImagePoint.Angles(scaled,x,y??scaled.CenterY,image.Body,image.Head);
             body = (float)angles.BodyRad;
             head = y is null ? null : (float)angles.HeadRad;
-            turn = MapCheckedTurnAction(body, true, token);
+            turn = FromAction(Robot.Motion.QueueAiTurnInPlaceAsync(body, TurnInPlaceAction.DefaultMaxSpeed,
+                TurnInPlaceAction.DefaultAccel, absolute: true, cancellationToken: token));
         }
         var result = await turn.ConfigureAwait(false);
         if (result.EngineResult == 0 && head is { } tilt)
@@ -165,7 +166,8 @@ public sealed partial class CozmoBridge
                 // the robot may have moved since exposure. Aim the body at
                 // its actual world bearing, not the old image's optical angle.
                 turning = blocked is not null ? null : ground is null ? TurnToPixel(id,x,y,stop.Token) :
-                    MapCheckedTurnAction((float)ground.WorldHeadingRad,true,stop.Token);
+                    FromAction(Robot.Motion.QueueAiTurnInPlaceAsync((float)ground.WorldHeadingRad,
+                        TurnInPlaceAction.DefaultMaxSpeed,TurnInPlaceAction.DefaultAccel,absolute:true,cancellationToken:stop.Token));
             }
             if (turning is null) return Refused(blocked!) with { Report = Report(blocked, null) };
             turn = await turning.ConfigureAwait(false);
@@ -187,12 +189,6 @@ public sealed partial class CozmoBridge
                         if(distance==0){withinMargin=true;return CommandResult.Confirmed(Report(null,null));}
                         if(Math.Abs(bearing)>TurnInPlaceAction.MinToleranceRad)blocked="floor target bearing changed during turn";
                     }
-                }
-                if(turn.EngineResult==0 && blocked is null)
-                {
-                    // the thing he is driving to (a cube, the light) is itself an obstacle on the map: leave out the target spot
-                    var guard=MapGuard(distance,target:ground is not null?(ground.Projection.Point.X,ground.Projection.Point.Y):null);
-                    distance=guard.Distance;blocked=guard.Blocked;
                 }
                 driving = turn.EngineResult == 0 && blocked is null
                     ? FromAction(Robot.Motion.QueueAiDriveStraightAsync(distance, ApproachSpeedMmps, false, stop.Token))

@@ -133,8 +133,6 @@ public sealed partial class CozmoBridge
                     if(Block() is not null || result.EngineResult!=0 || result.OwnerRetired)
                         return Finish(Block()??result.Detail??"head move failed");
             }
-            if(await EaseOutOfTurnSweep(stop.Token).ConfigureAwait(false) is { EngineResult: not 0 } eased)
-                return Finish(eased.Detail??"easing out of a mapped obstacle before turning failed");
             for(int i=0;i<headings;i++)
             {
                 double relative=Math.Tau*i/headings;
@@ -185,32 +183,14 @@ public sealed partial class CozmoBridge
         async Task<string?> Turn(double target)
         {
             Task<AiTurnActionResult> motion;
-            WorldPose? from=null;double? turning=null;
             using(engine.EnterSynchronousOwner())
             {
                 if(Block() is { } reason)return reason;
-                // C2:map-guard: each step turns the way round that keeps clear of his map and of a turn that bumped
-                // here, as turn-in-place does; with neither clear the scan stops and returns what it has (sim
-                // 2026-12-11, round 4: unguarded look-around and face-scan turns hit the same wall a dozen times).
-                (bool Known,double? Delta,bool Long) way=engine.Options.C2.MapGuard?TurnWay(Radians.Rescale((float)target),true):(false,null,false);
-                if(way.Known&&way.Delta is null)
-                {
-                    engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: look-around stops: turning further either way would swing me into something on my map");
-                    return "turning further either way would swing me into something on my map"+TurnLimitsText();
-                }
-                if(engine.Options.C2.MapGuard){from=ReadWorldPose();turning=way.Delta;}
-                motion=way.Known&&way.Long
-                    ?Robot.Motion.QueueAiTurnInPlaceAsync((float)way.Delta!.Value,TurnInPlaceAction.DefaultMaxSpeed,
-                        TurnInPlaceAction.DefaultAccel,absolute:false,cancellationToken:stop.Token)
-                    :Robot.Motion.QueueAiTurnInPlaceAsync(Radians.Rescale((float)target),TurnInPlaceAction.DefaultMaxSpeed,
-                        TurnInPlaceAction.DefaultAccel,absolute:true,cancellationToken:stop.Token);
+                motion=Robot.Motion.QueueAiTurnInPlaceAsync(Radians.Rescale((float)target),TurnInPlaceAction.DefaultMaxSpeed,
+                    TurnInPlaceAction.DefaultAccel,absolute:true,cancellationToken:stop.Token);
             }
             var result=await motion.ConfigureAwait(false);lastResult=result.EngineResult;admitted|=result.Admitted;
-            using(engine.EnterSynchronousOwner())
-            {
-                if(Volatile.Read(ref interruption)=="unexpected movement"&&from is not null&&turning is { } turned)RecordTurnBump(from,turned);
-                return Block()??(result.EngineResult==0&&!result.OwnerRetired?null:result.Detail??"turn failed");
-            }
+            using(engine.EnterSynchronousOwner())return Block()??(result.EngineResult==0&&!result.OwnerRetired?null:result.Detail??"turn failed");
         }
 
         async Task<ScanImage?> CaptureSettled(uint stamp,CameraFrame? previous,double relative)
