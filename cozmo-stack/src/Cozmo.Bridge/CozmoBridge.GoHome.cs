@@ -167,8 +167,7 @@ public sealed partial class CozmoBridge
                     if(Robot.Sensors.CliffDetectedByEvent || Robot.Sensors.CliffDetectedNow ||
                         Robot.Sensors.OffTreadsState!=OffTreadsState.OnTreads)return "charger search interrupted by physical state";
                     Stage($"charger search turn {step+1}/8");
-                    turn=FromAction(Robot.Motion.QueueAiTurnInPlaceAsync(MathF.PI/4,TurnInPlaceAction.DefaultMaxSpeed,
-                        TurnInPlaceAction.DefaultAccel,absolute:false,cancellationToken:token));
+                    turn=MapCheckedTurnAction(MathF.PI/4,false,token);
                 }
                 var result=await turn.ConfigureAwait(false);
                 if(result.EngineResult!=0 || result.OwnerRetired==true)return "charger search turn failed: "+result.Detail;

@@ -195,6 +195,42 @@ public sealed partial class CozmoBridge
         return true;
     }
 
+    internal const string BoxedForTurn = "turning either way would swing me into something on my map";
+
+    /// <summary>An engine turn in place queued inside a skill (turn-toward-image-point, approach-image-point, the
+    /// charger and explore searches). Call under the engine owner. With C2:map-guard it turns the way round that keeps
+    /// clear of his map and of a turn that bumped here, is refused when both would hit, and a bump during it is
+    /// remembered; without it, the engine turn as asked. Our own design (sim 2026-12-11, round 5, S4: go-home search
+    /// and image-point turns hit the same spot again).</summary>
+    private Task<CommandResult> MapCheckedTurnAction(float angle, bool absolute, CancellationToken token)
+    {
+        Task<AiTurnActionResult> Queue(float a, bool abs) => Robot.Motion.QueueAiTurnInPlaceAsync(a, TurnInPlaceAction.DefaultMaxSpeed,
+            TurnInPlaceAction.DefaultAccel, absolute: abs, cancellationToken: token);
+        if (!Robot.Engine.Options.C2.MapGuard) return FromAction(Queue(angle, absolute));
+        var way = TurnWay(angle, absolute);
+        if (!way.Known) return FromAction(Queue(angle, absolute));
+        if (way.Delta is not { } turned)
+        {
+            Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: refusing a turn: {BoxedForTurn}");
+            return Task.FromResult(Refused(BoxedForTurn));
+        }
+        if (way.Long) Robot.Engine.EmitStackLog($"{CozmoC2Settings.MapGuardName}: the short way round swings into my map; turning {turned:F2} rad the long way");
+        return Watched(way.Long ? Queue((float)turned, false) : Queue(angle, absolute), ReadWorldPose(), turned);
+
+        async Task<CommandResult> Watched(Task<AiTurnActionResult> action, WorldPose? from, double turnedBy)
+        {
+            bool bumped = false;
+            void Unexpected(UnexpectedMovementReport _) => bumped = true;
+            Robot.Sensors.UnexpectedMovementDetectedInternal += Unexpected;
+            try { return await FromAction(action).ConfigureAwait(false); }
+            finally
+            {
+                Robot.Sensors.UnexpectedMovementDetectedInternal -= Unexpected;
+                if (bumped && from is not null) using (Robot.Engine.EnterSynchronousOwner()) RecordTurnBump(from, turnedBy);
+            }
+        }
+    }
+
     /// <summary>Remember that a turn from here bumped, and which way. Call under the engine owner.</summary>
     private void RecordTurnBump(WorldPose start, double turned)
     {

@@ -43,8 +43,7 @@ public sealed partial class CozmoBridge
             var angles = TurnTowardsImagePoint.Angles(scaled,x,y??scaled.CenterY,image.Body,image.Head);
             body = (float)angles.BodyRad;
             head = y is null ? null : (float)angles.HeadRad;
-            turn = FromAction(Robot.Motion.QueueAiTurnInPlaceAsync(body, TurnInPlaceAction.DefaultMaxSpeed,
-                TurnInPlaceAction.DefaultAccel, absolute: true, cancellationToken: token));
+            turn = MapCheckedTurnAction(body, true, token);
         }
         var result = await turn.ConfigureAwait(false);
         if (result.EngineResult == 0 && head is { } tilt)
@@ -166,8 +165,7 @@ public sealed partial class CozmoBridge
                 // the robot may have moved since exposure. Aim the body at
                 // its actual world bearing, not the old image's optical angle.
                 turning = blocked is not null ? null : ground is null ? TurnToPixel(id,x,y,stop.Token) :
-                    FromAction(Robot.Motion.QueueAiTurnInPlaceAsync((float)ground.WorldHeadingRad,
-                        TurnInPlaceAction.DefaultMaxSpeed,TurnInPlaceAction.DefaultAccel,absolute:true,cancellationToken:stop.Token));
+                    MapCheckedTurnAction((float)ground.WorldHeadingRad,true,stop.Token);
             }
             if (turning is null) return Refused(blocked!) with { Report = Report(blocked, null) };
             turn = await turning.ConfigureAwait(false);
