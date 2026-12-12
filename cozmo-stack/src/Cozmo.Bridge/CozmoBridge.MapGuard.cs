@@ -392,6 +392,14 @@ public sealed partial class CozmoBridge
     private List<MemoryMapCell> GuardCells(MemoryMap map, WorldPose here, double radius)
     {
         var cells = map.Tree.CaptureCells(here.XMm, here.YMm, radius).Cells.ToList();
+        cells.AddRange(BumpCells(here, radius));
+        return cells;
+    }
+
+    /// <summary>His bumps alone (located CollisionObstacles in the current origin), as cells. Call under the engine owner.</summary>
+    private List<MemoryMapCell> BumpCells(WorldPose here, double radius)
+    {
+        var cells = new List<MemoryMapCell>();
         using var poses = Robot.LocalizationWorld.EnterPoseMutation();
         foreach (var o in Robot.LocalizationWorld.LocatedObjects)
         {
