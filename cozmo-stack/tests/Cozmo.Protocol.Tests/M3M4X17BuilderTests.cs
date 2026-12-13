@@ -7,7 +7,7 @@ namespace Cozmo.Protocol.Tests;
 public sealed class M3M4X17BuilderTests
 {
     private static string Repo()
-    { for(var d=new DirectoryInfo(AppContext.BaseDirectory);d!=null;d=d.Parent) if(File.Exists(Path.Combine(d.FullName,"PROJECT_STATE.md")))return d.FullName;throw new Exception(); }
+    { for(var d=new DirectoryInfo(AppContext.BaseDirectory);d!=null;d=d.Parent) if(File.Exists(Path.Combine(d.FullName,"re-analysis","fidelity_manifest.json")))return d.FullName;throw new Exception(); }
     private static string Pattern(string name, uint duration, byte red=11, bool over=true) => $$"""
         {"pattern":{"onColors":[[{{red}},2,3,255],[{{red}},2,3,255],[{{red}},2,3,255],[{{red}},2,3,255]],
         "offColors":[[1,1,1,255],[1,1,1,255],[1,1,1,255],[1,1,1,255]],

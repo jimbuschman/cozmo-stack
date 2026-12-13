@@ -198,5 +198,5 @@ public sealed class M3M4X14BuilderTests : IDisposable
         finally { Directory.Delete(root,true); }
     }
     private static string FindRepo()
-    {for(var d=new DirectoryInfo(AppContext.BaseDirectory);d!=null;d=d.Parent)if(File.Exists(Path.Combine(d.FullName,"PROJECT_STATE.md")))return d.FullName;throw new Exception("repo missing");}
+    {for(var d=new DirectoryInfo(AppContext.BaseDirectory);d!=null;d=d.Parent)if(File.Exists(Path.Combine(d.FullName,"re-analysis","fidelity_manifest.json")))return d.FullName;throw new Exception("repo missing");}
 }

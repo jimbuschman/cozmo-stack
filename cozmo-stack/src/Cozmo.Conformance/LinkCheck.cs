@@ -106,7 +106,7 @@ public static class LinkCheck
             var dir = new DirectoryInfo(start);
             while (dir is not null)
             {
-                if (File.Exists(Path.Combine(dir.FullName, "AGENTS.md")) &&
+                if (Directory.Exists(Path.Combine(dir.FullName, "cozmo-stack")) &&
                     File.Exists(Path.Combine(dir.FullName, "re-analysis", "fidelity_manifest.json")))
                     return dir.FullName;
                 dir = dir.Parent;
