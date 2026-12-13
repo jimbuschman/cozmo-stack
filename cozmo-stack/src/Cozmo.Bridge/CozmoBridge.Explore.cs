@@ -96,9 +96,11 @@ public sealed partial class CozmoBridge
     {
         var engine = Robot.Engine;
         if (!engine.Options.C2.MapExplore)
-            return engine.Options.C2.ExploreHiking
+            return engine.Options.C2.ExploreRoam
+                ? await ExploreRoamRun(maxSeconds, limit, token).ConfigureAwait(false)
+                : engine.Options.C2.ExploreHiking
                 ? await ExploreHikingRun(maxSeconds, limit, token).ConfigureAwait(false)
-                : new("not-admitted", false, null, null, "C2:explore-hiking and C2:map-explore are disabled");
+                : new("not-admitted", false, null, null, "C2:explore-roam, C2:explore-hiking and C2:map-explore are disabled");
         void Log(string detail) => engine.EmitStackLog($"{CozmoC2Settings.MapExploreName}: {detail}");
         CommandResult Refuse(string reason)
         {

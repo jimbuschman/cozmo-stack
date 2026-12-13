@@ -16,10 +16,10 @@ public sealed class C2CustomObjectsTests
         {"label":"Desk box","kind":"box","markers":["Sdk2Circles","Sdk3Circles","Sdk4Circles","Sdk5Circles","Sdk2Diamonds","Sdk3Diamonds"],
          "sizes":{"depthMm":60,"widthMm":80,"heightMm":60,"markerWidthMm":32,"markerHeightMm":32},"unique":true}
         """;
-    private static CozmoEngineOptions Options(string path,bool enabled=true,bool mapPlaces=false,bool pickup=false,bool markGone=false,bool outcomeConfirm=false,bool worldFacts=false)=>new()
+    private static CozmoEngineOptions Options(string path,bool enabled=true,bool mapPlaces=false,bool pickup=false,bool markGone=false,bool outcomeConfirm=false,bool worldFacts=false,bool localize=false)=>new()
     {
         ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",FilesPath=path,
-        C2=CozmoC2Settings.Baseline with {CustomObjects=enabled,MapImage=enabled,MapPlaces=mapPlaces,CustomPickup=pickup,CarryGuard=pickup,MarkGone=markGone,OutcomeConfirm=outcomeConfirm,WorldFacts=worldFacts}
+        C2=CozmoC2Settings.Baseline with {CustomObjects=enabled,MapImage=enabled,MapPlaces=mapPlaces,CustomPickup=pickup,CarryGuard=pickup,MarkGone=markGone,OutcomeConfirm=outcomeConfirm,WorldFacts=worldFacts,CustomLocalize=localize}
     };
     private sealed class TempFolder:IDisposable
     {
@@ -142,6 +142,37 @@ public sealed class C2CustomObjectsTests
         for(uint i=710;i<715;i++){f.Motors();Frame(f,definition,i,170);}
         Assert.Contains(f.M.World.LocatedObjects,o=>o.Type==definition.Type&&o.IsLocated);
     }
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SeeingTheLightAfterAPickUpBringsTheOldMapBack(bool localize)
+    {
+        // Operator 2026-12-10: "why would we clear the map every single time?" C2:custom-localize makes a unique
+        // custom object a landmark like a cube: after a delocalize, re-seeing it rejoins the old origin.
+        using var dir=new TempFolder();
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(dir.Path,localize:localize));
+        Prepare(f);using var bridge=new CozmoBridge(f.Rig.Robot);
+        var definition=await Define(f,bridge);
+        uint image=700;
+        for(int i=0;i<6;i++){f.Motors();Frame(f,definition,image++,150);}
+        uint first=f.Robot.CurrentOriginId;
+        Assert.Single(f.M.World.LocatedObjects.Where(o=>o.Type==definition.Type&&o.OriginId==first));
+        using(f.Rig.Engine.EnterSynchronousOwner())f.Robot.Delocalize(false);
+        uint second=f.Robot.CurrentOriginId;
+        Assert.NotEqual(first,second);
+        Assert.Equal(localize,f.M.World.LocatedObjects.Any(o=>o.Type==definition.Type&&o.OriginId==first)); // stock drops an origin with no cube
+        for(int i=0;i<8;i++){for(int j=0;j<3;j++)f.Motors();Frame(f,definition,image++,150);}
+        var lights=f.M.World.LocatedObjects.Where(o=>o.Type==definition.Type).ToArray();
+        if(localize)
+        {
+            var light=Assert.Single(lights);
+            Assert.Equal(f.Robot.CurrentOriginId,light.OriginId);
+            Assert.Equal(light.ObjectId,f.M.World.LocalizedToObjectId);
+            Assert.Contains(CozmoC2Settings.CustomLocalizeName,f.Rig.Engine.Options.C2.ActiveExtensions);
+        }
+        else Assert.DoesNotContain(lights,o=>o.OriginId==first);
+    }
+
     [Fact]
     public async Task RenderedBoxIsSeenWithNativeIdMovesAndMissingRequiresVisibleWindow()
     {
@@ -160,7 +191,7 @@ public sealed class C2CustomObjectsTests
         Assert.Contains(bridge.GetMap(500,16,true).Metadata.GetProperty("objects").EnumerateArray(),o=>o.GetProperty("label").GetString()=="Desk box");
         int Count(string type)=>bridge.ReadEvents().GetProperty("events").EnumerateArray().Count(e=>e.GetProperty("type").GetString()==type);
         Assert.Equal(1,Count("custom-object-seen"));
-        for(int i=0;i<5;i++){f.Motors();Frame(f,definition,image++,215);}
+        for(int i=0;i<5;i++){f.Motors();Frame(f,definition,image++,300);}
         Assert.Equal(1,Count("custom-object-moved"));
         Assert.Equal(id,Assert.Single(f.Robot.C2CustomSightings).ObjectId);
         // Frames while facing away do not imply a missing object: side-on (robot run 20261210-000900 counted the
@@ -411,6 +442,9 @@ public sealed class C2CustomObjectsTests
         for(uint i=0;i<4;i++){f.Motors();Frame(f,d,900+i,130);}
         var obj=Assert.Single(f.M.World.LocatedObjects.Where(o=>o.Type==d.Type));
         Assert.False(obj.IsActive);Assert.True(obj.C2FreshGrip(f.Robot));
+        uint seenAt=f.Robot.StoredState!.Timestamp;
+        while(unchecked(f.Robot.StoredState!.Timestamp-seenAt)<2200)f.Motors();
+        Assert.True(obj.C2FreshGrip(f.Robot)); // the cube rule: a remembered sighting still admits pickup (dark room, 20261210)
         var pre=Assert.Single(CubePreActionPoses.GenerateStored(obj,PreActionType.Docking));
         Assert.Equal(BlockFace.Front,pre.Marker.Face);Assert.Equal(75,pre.DistanceMm);
         Assert.Equal(new Vec3(0,-65,-22),pre.BuiltTranslation);

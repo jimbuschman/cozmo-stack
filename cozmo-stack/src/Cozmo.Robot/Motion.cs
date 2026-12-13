@@ -269,12 +269,7 @@ public sealed partial class CozmoMotion
         };
 
     /// <summary>Queues a turn toward an observed object; cancellation targets this action.</summary>
-    public Task<AiTurnToObjectActionResult> QueueAiTurnToObjectAsync(uint objectId, float maximumTurnRadians, CancellationToken cancellationToken = default)
-        => QueueAiTurnToObjectAsync(objectId,maximumTurnRadians,false,cancellationToken);
-
-    // Native DriveToObjectAction's arrival turn enables verification (0x00559392);
-    // the public TurnTowardsObject request still uses verify=false.
-    internal async Task<AiTurnToObjectActionResult> QueueAiTurnToObjectAsync(uint objectId, float maximumTurnRadians, bool verify, CancellationToken cancellationToken = default)
+    public async Task<AiTurnToObjectActionResult> QueueAiTurnToObjectAsync(uint objectId, float maximumTurnRadians, CancellationToken cancellationToken = default)
     {
         if (objectId > int.MaxValue) return new(false, null, "Object ID must be a nonnegative signed world ID");
         if (!float.IsFinite(maximumTurnRadians)) return new(false, null, "Maximum turn angle must be finite");
@@ -293,7 +288,7 @@ public sealed partial class CozmoMotion
             uint tag = AllocateAiTag();
             if (tag == 0) return new(false, null, "No external action tag is available");
             bool Current() => AiOwnerReady(engine, owner) && !runtime.IsRetired && ReferenceEquals(owner.NativeBehaviorRuntime, runtime);
-            action = new Vision.NativeTurnTowardsObjectRunner(manipulation, objectId, Vision.NativeTurnTowardsObjectRunner.AnyCode, maximumTurnRadians, verify, false);
+            action = new Vision.NativeTurnTowardsObjectRunner(manipulation, objectId, Vision.NativeTurnTowardsObjectRunner.AnyCode, maximumTurnRadians, false, false);
             action.ConfigurePublicRequest(owner, Current);
             task = AdmitAiAction(action, owner, tag, cancellationToken, "Native object turn ended", true, Current);
         }
@@ -369,7 +364,7 @@ public sealed partial class CozmoMotion
             if(tag==0)return new(false,null,"No external action tag is available");
             bool Current()=>!owner.Lifetime.Destroying && ReferenceEquals(engine.Robot,owner) && !runtime.IsRetired && ReferenceEquals(owner.NativeBehaviorRuntime,runtime);
             if(manipulation.World.GetLocatedObjectByIdHelper(objectId) is {CustomDefinition:not null} custom&&!custom.C2FreshGrip(owner))
-                return new(false,null,"Custom object requires enabled pickable grip and fresh grip-marker observation");
+                return new(false,null,"Custom object needs an enabled pickable grip and a current-origin sighting that is not marked missing");
             action=driveToObject
                 ? new Manipulation.NativeDriveToPickupBeaconRunner(manipulation,objectId,Current,owner)
                 : new Manipulation.NativePickupObjectRunner(manipulation,owner,objectId,false,true);
@@ -642,35 +637,34 @@ public sealed partial class CozmoMotion
 
     public Task<AiDriveActionResult> QueueAiGotoPoseAsync(float xMm, float yMm, float angleRad,
         Manipulation.PathMotionProfile? motionProfile, CancellationToken cancellationToken) =>
-        QueueAiPoseCoreAsync(xMm, yMm, angleRad, motionProfile, false, cancellationToken);
+        QueueAiGotoPosesAsync(new[] { (xMm, yMm, angleRad) }, motionProfile, cancellationToken);
 
-    internal Task<AiDriveActionResult> QueueAiStockRoamAsync(float xMm, float yMm, float angleRad,
-        CancellationToken cancellationToken) => QueueAiPoseCoreAsync(xMm, yMm, angleRad, null, true, cancellationToken);
-
-    private async Task<AiDriveActionResult> QueueAiPoseCoreAsync(float xMm, float yMm, float angleRad,
-        Manipulation.PathMotionProfile? motionProfile, bool stockRoam, CancellationToken cancellationToken)
+    /// <summary>
+    /// One native DriveToPoseAction with several goal poses; the planner picks among them, as the engine's
+    /// DriveToPoseAction does with its goal list (SetNativeGoals). Used by C2:explore-roam for Vector's sampled poses.
+    /// </summary>
+    public async Task<AiDriveActionResult> QueueAiGotoPosesAsync(IReadOnlyList<(float XMm, float YMm, float AngleRad)> poses,
+        Manipulation.PathMotionProfile? motionProfile, CancellationToken cancellationToken)
     {
-        if (!float.IsFinite(xMm) || !float.IsFinite(yMm) || !float.IsFinite(angleRad))
+        if (poses.Count == 0) return new(false, null, "At least one goal pose is required");
+        if (poses.Any(p => !float.IsFinite(p.XMm) || !float.IsFinite(p.YMm) || !float.IsFinite(p.AngleRad)))
             return new(false, null, "Pose coordinates and angle must be finite");
         if (cancellationToken.IsCancellationRequested) return new(false, null, "Request cancelled before admission");
         var engine = _robot.Engine;
         var owner = engine.Robot;
         Manipulation.DriveToPoseAction action;
-        Manipulation.NativeStockRoamingRunner? roaming = null;
         Task<AiHeadActionResult> task;
         using (engine.EnterSynchronousOwner())
         {
             if (cancellationToken.IsCancellationRequested) return new(false, null, "Request cancelled before admission");
             if (owner is null || !AiOwnerReady(engine, owner)) return new(false, null, "Robot is not ready for an action");
-            if (stockRoam && !owner.C2ExploreFloorConfirmed) return new(false, null, "Operator floor confirmation is absent or revoked");
             var runtime = owner.NativeBehaviorRuntime;
             if (runtime is null || runtime.IsRetired || runtime.Manipulation is not { } manipulation || !owner.HasExternalInterface)
                 return new(false, null, "MISSING: original pose-drive owner unavailable");
             uint tag = AllocateAiTag();
             if (tag == 0) return new(false, null, "No external action tag is available");
             bool Current() => !owner.Lifetime.Destroying && ReferenceEquals(engine.Robot, owner) &&
-                !runtime.IsRetired && ReferenceEquals(owner.NativeBehaviorRuntime, runtime) &&
-                (!stockRoam || owner.C2ExploreFloorConfirmed);
+                !runtime.IsRetired && ReferenceEquals(owner.NativeBehaviorRuntime, runtime);
             using (manipulation.World.EnterPoseMutation())
             {
                 if (!owner.TryGetNativeOriginOwner(owner.CurrentOriginId, out var origin) || origin?.Node is null)
@@ -679,32 +673,25 @@ public sealed partial class CozmoMotion
                     return new(false, null, "MISSING: original world origin unavailable");
                 }
                 if(engine.Options.C2.SurfaceBoundary && engine.SurfaceBoundary.Current(owner,manipulation.World) is {} surface &&
-                    !surface.Allows(new(xMm,yMm)))
+                    poses.Any(p=>!surface.Allows(new(p.XMm,p.YMm))))
                     return new(false,null,"Goal outside the charger-anchored surface boundary or footprint clearance");
                 // 0x0052A128..0x0052A196: Radians about Z, (x,y,0), GetWorldOrigin, then name.
-                var rotation = Vision.Rotation3d.FromAngleAxis(new Radians(angleRad).Value, new Vision.Vec3(0, 0, 1));
-                using var goal = new Vision.Pose3d(rotation, new Vision.Vec3(xMm, yMm, 0), "GotoPoseTarget", origin);
-                action = new Manipulation.DriveToPoseAction(manipulation, false, false, owner, Current);
-                action.SetNativeGoals(new[] { goal });
+                var goals = poses.Select(p => new Vision.Pose3d(
+                    Vision.Rotation3d.FromAngleAxis(new Radians(p.AngleRad).Value, new Vision.Vec3(0, 0, 1)),
+                    new Vision.Vec3(p.XMm, p.YMm, 0), "GotoPoseTarget", origin)).ToArray();
+                try
+                {
+                    action = new Manipulation.DriveToPoseAction(manipulation, false, false, owner, Current);
+                    action.SetNativeGoals(goals);
+                }
+                finally { foreach (var goal in goals) goal.Dispose(); }
             }
-            ActionRunner parent = action;
-            if (stockRoam)
-            {
-                // BehaviorLookAround 0x005C4A5E..0x005C4AF2: parallel head/lift,
-                // then the single-goal DriveToPose (0x005C4A4A). Head -5 degrees,
-                // tolerance 0x3D0EFA35, variability zero; lift 32mm, 5mm, zero.
-                var head = CreateNativeHeadChild(-5f * MathF.PI / 180, GameHeadToleranceRad,
-                    ActionDefaultHeadSpeedRadPerSec, ActionDefaultHeadAccelRadPerSec2, owner, Current);
-                var lift = CreateNativeLiftChild(32, 5, owner, Current);
-                var pose = new CompoundActionParallel(() => engine.Timer.SecondsF, head, lift);
-                parent = roaming = new Manipulation.NativeStockRoamingRunner(owner, Current, pose, action);
-            }
-            task = AdmitAiAction(parent, owner, tag, cancellationToken, "Native pose drive ended", true,
+            task = AdmitAiAction(action, owner, tag, cancellationToken, "Native pose drive ended", true,
                 () => Current() && AiOwnerReady(engine, owner), motionProfile);
         }
         var result = await task.ConfigureAwait(false);
         return new(result.Admitted, result.EngineResult,
-            (roaming?.HostUnavailable ?? action.HostUnavailable) is { } gap ? "MISSING: " + gap : result.Detail, result.OwnerRetired);
+            action.HostUnavailable is null ? result.Detail : "MISSING: " + action.HostUnavailable, result.OwnerRetired);
     }
 
     /// <summary>
@@ -878,7 +865,6 @@ public sealed partial class CozmoMotion
         else if(action is Manipulation.NativeDriveToMountChargerRunner mount){mount.AiNativeEnded=completion;mount.AiOwner=owner;}
         else if(action is Manipulation.AiCubeTrickCompound trick)trick.AiNativeEnded=completion;
         else if(action is Manipulation.NativeDriveToPlaceOnBeaconRunner placeOn){placeOn.AiNativeEnded=completion;placeOn.AiOwner=owner;}
-        else if (action is Manipulation.NativeStockRoamingRunner stockRoam) stockRoam.AiNativeEnded = completion;
         else if (action is Manipulation.DriveToPoseAction pose) pose.AiNativeEnded = completion;
         else ((Manipulation.DriveStraightAction)action).AiNativeEnded=completion;
         bool tagSet = action.SetTag(tag);

@@ -121,7 +121,11 @@ public sealed partial class EngineRobot
                 // means every visibility test passed: our check needs nothing behind.
                 if(related&&range<=500)
                 {
-                    instance.IsVisibleFrom(camera,BlockWorld.VisibilityNormalAngleRad,minMarkerPx,0,0,out reason,out _,ownedMarkerPoses:true);
+                    // The engine's image-border pads (BlockWorld.ObservationPads, as CheckForUnobservedObjects 0x006220E2 uses): with
+                    // no pads, a light at the picture's edge counted as readable and was marked missing while the
+                    // engine's own check said OutsideFieldOfView (LLM session 20261210-203827).
+                    var (xPad,yPad)=BlockWorld.ObservationPads(relative.Translation,camera.Calibration,instance.Markers[0]);
+                    instance.IsVisibleFrom(camera,BlockWorld.VisibilityNormalAngleRad,minMarkerPx,xPad,yPad,out reason,out _,ownedMarkerPoses:true);
                     if(reason==NotVisibleReason.NothingBehind)reason=NotVisibleReason.IsVisible;
                 }
                 visible=related&&range<=500&&reason==NotVisibleReason.IsVisible;

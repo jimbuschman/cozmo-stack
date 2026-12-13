@@ -110,6 +110,9 @@ public sealed record CozmoC2Settings
     public bool MarkGone { get; init; }
     public const string CustomObjectsName = "C2:custom-objects";
     public bool CustomObjects { get; init; }
+    /// <summary>A unique marker custom object (the light) localizes him and rejoins an old map, as a cube does (2026-12-10).</summary>
+    public const string CustomLocalizeName = "C2:custom-localize";
+    public bool CustomLocalize { get; init; }
     public const string CustomPickupName = "C2:custom-pickup";
     public bool CustomPickup { get; init; }
     public const string MapSaveName = "C2:map-save";
@@ -128,6 +131,31 @@ public sealed record CozmoC2Settings
     /// </summary>
     public const string ExploreHikingName = "C2:explore-hiking";
     public bool ExploreHiking { get; init; }
+    /// <summary>
+    /// The explore tool roams the way Vector's BehaviorExploring does (goals sampled within 0.5 m, preferring
+    /// unknown ground, 120 mm/s, remembered cliffs and seen edges rejected, within 2 m of the charger), with
+    /// Cozmo's forward-drive ray on each goal. Operator 2026-12-10: stock Hiking only circled nearby edges.
+    /// Takes precedence over C2:explore-hiking when both are on.
+    /// </summary>
+    public const string ExploreRoamName = "C2:explore-roam";
+    public bool ExploreRoam { get; init; }
+    /// <summary>
+    /// Learn a desk edge from one cliff hit and keep paths off it (operator 2026-12-10: "shouldn't he learn where the
+    /// edge is, and then avoid it?"). Each stock cliff insert also marks Vector's edge strip, 200 mm each side along
+    /// the edge and 20 mm deep (victor mapComponent.cpp kEdgeLineLengthToInsert_mm, kVisionCliffPadding_mm; the edge
+    /// direction here is the stop heading, without Vector's camera refinement), and the planner treats remembered cliff
+    /// cells as hard obstacles. Cozmo's stock planner avoids only cubes (0x004FDF18).
+    /// </summary>
+    public const string CliffEdgeName = "C2:cliff-edge";
+    public bool CliffEdge { get; init; }
+    /// <summary>
+    /// Edges his camera has seen are walls for every planned path (operator 2026-12-10: "shouldn't he know or see the
+    /// edge there?"; explore drove off a seen desk edge twice that day). Our design: InterestingEdge and
+    /// NotInterestingEdge map cells become hard planner obstacles, except cells under his current footprint so he can
+    /// always drive away. Cozmo's stock planner avoids only cubes (0x004FDF18).
+    /// </summary>
+    public const string EdgeWallsName = "C2:edge-walls";
+    public bool EdgeWalls { get; init; }
     // C2 host policy, millimetres. Not native engine parameters.
     public float ExploreMinimumLegMm {get;init;}=150;
     public float ExplorePreferredFrontierMm {get;init;}=600;
@@ -150,7 +178,7 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { ExploreHiking = true, TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, MarkerPlainRetry = true, DockGapBridge = true, DockIgnorePitch = true, ChargerConsensus = true, DockTurnScale = true, DockAxisCheck = true, DockNearTurn = true, EnergyBattery = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { EdgeWalls = true, CliffEdge = true, ExploreRoam = true, ExploreHiking = true, TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomLocalize = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, MarkerPlainRetry = true, DockGapBridge = true, DockIgnorePitch = true, ChargerConsensus = true, DockTurnScale = true, DockAxisCheck = true, DockNearTurn = true, EnergyBattery = true };
     /// <summary>
     /// A copy with the named extensions switched off (operator, 2026-12-04: test one extension against the engine path
     /// without turning every other extension off). Names are the logged ones, with or without the "C2:" prefix.
@@ -241,12 +269,16 @@ public sealed record CozmoC2Settings
             if (WorldFacts) active.Add(WorldFactsName);
             if (CustomObjects) active.Add(CustomObjectsName);
             if (CustomObjects && CustomPickup) active.Add(CustomPickupName);
+            if (CustomObjects && CustomLocalize) active.Add(CustomLocalizeName);
             if (CrossObstacle) active.Add(CrossObstacleName);
             if (GoHome) active.Add(GoHomeName);
             if (LinkReconnect) active.Add(LinkReconnectName);
             if (FaceRequests) active.Add(FaceRequestsName);
             if (MapExplore) active.Add(MapExploreName);
             if (ExploreHiking) active.Add(ExploreHikingName);
+            if (ExploreRoam) active.Add(ExploreRoamName);
+            if (CliffEdge) active.Add(CliffEdgeName);
+            if (EdgeWalls) active.Add(EdgeWallsName);
             if (MapImage) active.Add(MapImageName);
             if (SpeechExpression) active.Add(SpeechExpressionName);
             if (PetVerification) active.Add(PetVerificationName);

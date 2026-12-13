@@ -70,10 +70,15 @@ public sealed partial class CozmoBridge
         {
             using (Robot.LocalizationWorld.EnterPoseMutation()) return ReadWorldPose();
         }
-        string? Unsafe()
+        // At the start, cliff and pickup protection must be on. During the run a
+        // native reaction (for example ReactToMotorCalibration on Freeplay start)
+        // may hold the cliff trigger for its own duration; that is the engine's
+        // choice inside stock Freeplay, so only a pickup or a robot change ends it.
+        string? Unsafe(bool starting = false)
         {
             if (!ReferenceEquals(engine.Robot, owner) || owner.Lifetime.Destroying || runtime.IsRetired) return "robot changed";
             if (Robot.Sensors.OffTreadsState != OffTreadsState.OnTreads) return "picked up or off treads";
+            if (!starting) return null;
             if (!Robot.Sensors.CliffSensorEnabled || owner.BehaviorManagerOwner?.IsReactionTriggerEnabled(ReactionTrigger.CliffDetected) != true)
                 return "cliff protection is disabled";
             if (owner.BehaviorManagerOwner?.IsReactionTriggerEnabled(ReactionTrigger.RobotPickedUp) != true) return "pickup protection is disabled";
@@ -85,7 +90,7 @@ public sealed partial class CozmoBridge
         engine.RobotObservedFace += FaceSeen;
         try
         {
-            if (Unsafe() is { } refusal) { stopReason = refusal; return Refuse(refusal); }
+            if (Unsafe(starting: true) is { } refusal) { stopReason = refusal; return Refuse(refusal); }
             freeplayBefore = Robot.GetFreeplayObservation()?.Enabled;
             if (freeplayBefore != true)
             {

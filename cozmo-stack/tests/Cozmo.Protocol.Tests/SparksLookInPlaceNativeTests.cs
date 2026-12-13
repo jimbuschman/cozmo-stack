@@ -22,7 +22,7 @@ public sealed class SparksLookInPlaceNativeTests
     {
         using var f = new Fixture(sourceNvEmpty:true, engineOptions:new CozmoEngineOptions {
             ResourcesPath=PickupPyramidNativeExecutionTests.Resources(), BlockPoolPath="",
-            C2=CozmoC2Settings.McpDefaults with { MapExplore=enabled, ExploreHiking=false } });
+            C2=CozmoC2Settings.McpDefaults with { MapExplore=enabled, ExploreHiking=false, ExploreRoam=false } });
         using var bridge = new CozmoBridge(f.Rig.Robot);
         var pending=BridgeCommandTests.Invoke(bridge,"explore","""{"maxSeconds":1}""");
         for(int i=0;i<400&&!pending.IsCompleted;i++){f.Motors();await Task.Delay(5);}
