@@ -28,6 +28,9 @@ internal static class IsolatedFaultGuard
     [ModuleInitializer]
     internal static void Install()
     {
+        // Emulated robots must never write into the operator's real saved data (room, maps, needs).
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("COZMO_STACK_FILES")))
+            Environment.SetEnvironmentVariable("COZMO_STACK_FILES", Path.Combine(Path.GetTempPath(), "cozmo-stack-tests-" + Environment.ProcessId));
         IsolatedFaultProbe.Capture = () =>
         {
             var scope = Ambient.Value?.Current ?? Orphan;

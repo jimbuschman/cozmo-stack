@@ -20,8 +20,8 @@ public sealed partial class CozmoBridge
         var raw=owner?.StoredState;
         NarrationAction? action;
         lock(eventGate)action=LatestNarrationAction();
-        return AttachWorldFacts(AttachFreshMap(CompactState(snapshot,raw?.Timestamp,raw?.HeadAngle,raw?.LiftHeightMm,action,
-            owner is null?0:Robot.Engine.RoomMap.KeepOutZones(owner).Length),ReadFreshMap(owner)));
+        return AttachRoom(AttachWorldFacts(AttachFreshMap(CompactState(snapshot,raw?.Timestamp,raw?.HeadAngle,raw?.LiftHeightMm,action,
+            owner is null?0:Robot.Engine.RoomMap.KeepOutZones(owner).Length),ReadFreshMap(owner))));
     }
 
     // Existing native F0 (M2-012), Robot::GetRobotState 0x005180E2..0x00518160

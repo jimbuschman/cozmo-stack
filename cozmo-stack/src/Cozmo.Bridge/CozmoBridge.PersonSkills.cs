@@ -198,7 +198,10 @@ public sealed partial class CozmoBridge
                     return Finish("interrupted",scan.Metadata.GetProperty("stopReason").GetString()??"scan interrupted",false,true);
                 selected=Candidate(scope.Owner);
             }
-            if(selected is null)
+            // Robot session 2026-12-15 (operator): carrying his light box he can see straight ahead past it, but with the
+            // head raised the load fills the camera; the raised scan was spent looking at the box.
+            bool carrying=Robot.State.Latest?.Has(RobotStatusFlag.IsCarryingBlock)==true;
+            if(selected is null && !carrying)
             {
                 raisedScan=await LookAround(headings,PersonRaisedScanRadians,true,scope.Token,waitForStill:true,
                     stopAfterHeading:owner=>Candidate(owner) is not null,markLooked:false,requiredProcessedMode:(uint)VisionMode.DetectingFaces,deferDelivery:true).ConfigureAwait(false);
@@ -222,7 +225,9 @@ public sealed partial class CozmoBridge
                     pending=Robot.Motion.QueueAiTurnToFaceAsync(selected.Id,MathF.PI,scope.Token);
                 }
             }
-            if(pending is null)return Finish("not-found","no fresh matching native face detected during neutral and raised scans",false,false);
+            if(pending is null)return Finish("not-found",carrying
+                ?"no fresh matching native face detected at head level; the raised scan was skipped because the load he is carrying covers the camera when he looks up (set it down to look higher)"
+                :"no fresh matching native face detected during neutral and raised scans",false,false);
             turn=await pending.ConfigureAwait(false);
             using(engine.EnterSynchronousOwner())
             {

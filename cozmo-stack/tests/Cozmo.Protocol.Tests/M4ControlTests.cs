@@ -544,7 +544,10 @@ public class M4ControlTests
                    Action<CozmoEngine>? engineCreated = null, bool keepNeedsFull = false)
         {
             // The test factory owns an isolated default animation cache until Robot.Dispose; explicit fixture paths are retained.
-            var settings=engineOptions ?? new CozmoEngineOptions { BlockPoolPath = "", ResourcesPath = resources };
+            // A rig with no files folder of its own writes to a temporary one, never the operator's real folder
+            // (2026-12-14: the emulated robot's room files kept appearing beside the real robot's).
+            var settings=engineOptions ?? new CozmoEngineOptions { BlockPoolPath = "", ResourcesPath = resources,
+                FilesPath = Path.Combine(Path.GetTempPath(), "cozmo-rig-" + Guid.NewGuid().ToString("N")) };
             settings.OmitVisionForTest=!attachWorld; // Explicit world-less unit composition; production always builds it.
             Robot = CozmoRobot.CreateForTest(Port, () => NowNs, settings, engineCreated);
             // Source-behavior fixtures use native needs; host-policy replays explicitly opt into full mode.

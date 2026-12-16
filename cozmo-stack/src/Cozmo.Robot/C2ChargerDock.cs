@@ -16,6 +16,57 @@ public sealed partial class CozmoMotion
     // C2 extension based on the later Vector approach; native +0x14C remains 7.5deg.
     internal const double C2DockDriveAngleToleranceRad = Math.PI/12;
     internal const int C2DockStageRetries = 2;
+    internal const string SquareUpName = CozmoC2Settings.DockSquareUpName;
+    internal const float C2LipSlipSpeedUp = 2, C2LipSlipMaxSpeedMmps = 120;
+    internal const int C2SquareUpSteps = 6;
+    internal const float C2SquareUpSpeedMmps = 40;
+    // Where the visual line-up leaves him when it works (hardware 2026-12-14/15, charger frame: x -27.9..-29.6 mm,
+    // |y| <= 6.9 mm, |heading| <= 2.3 deg), and how close is close enough for the turn-and-back-on.
+    internal const double C2SquareX = -29, C2SquareXTol = 15, C2SquareYTol = 9, C2SquareYawTol = 4 * Math.PI / 180;
+    // Far enough out that a sideways error can be taken out on the way back in.
+    internal const double C2SquareOutX = -130;
+    internal const double C2SquareCloseFixMm = 40, C2SquareBackMm = 90;
+    internal const double C2SquareRunwayMm = 60, C2SquareMaxSlant = 35 * Math.PI / 180;
+    /// <summary>In front of the charger and near enough that the square-up's still looks can do the approach.</summary>
+    internal static bool C2SquareUpReaches(double x, double y) => x is <= -15 and >= -450 && Math.Abs(y) <= 250;
+    internal readonly record struct C2SquareMove(double? TurnTo, double DriveMm)
+    {
+        public override string ToString() => TurnTo is { } t
+            ? FormattableString.Invariant($"turn to {t * 180 / Math.PI:F0} deg{(Math.Abs(DriveMm) >= 1 ? $" and drive {DriveMm:F0} mm" : "")}")
+            : FormattableString.Invariant($"drive {DriveMm:F0} mm");
+    }
+    /// <summary>The next moves to line up in front of the ramp, from where he is in the charger's frame (x toward the charger,
+    /// heading 0 = facing it). Empty when he is lined up.</summary>
+    internal static IReadOnlyList<C2SquareMove> C2SquareUpMoves(double x, double y, double h)
+    {
+        h = Math.IEEERemainder(h, Math.Tau);
+        bool onAxis = Math.Abs(y) <= C2SquareYTol, facing = Math.Abs(h) <= C2SquareYawTol, atX = Math.Abs(x - C2SquareX) <= C2SquareXTol;
+        if (onAxis && facing && atX) return [];
+        if (onAxis && facing) return [new(null, C2SquareX - x)];
+        if (onAxis && atX) return [new(0, 0)];
+        // Close in front and a little to the side: this close the sighting's sideways reading is accurate (from 13 cm the
+        // charger's yaw is a few degrees out and swings it 10-20 mm: robot session 2026-12-16 bounced between -20 and +12 mm).
+        // Plan the whole correction from here: back straight out without turning, angle in to the spot, face the charger.
+        if (x >= C2SquareX - C2SquareXTol && Math.Abs(y) <= C2SquareCloseFixMm && Math.Abs(h) <= C2SquareMaxSlant)
+        {
+            double bx = x - C2SquareBackMm * Math.Cos(h), by = y - C2SquareBackMm * Math.Sin(h);
+            double jx = C2SquareX - bx, jy = -by;
+            return [new(null, -C2SquareBackMm), new(Math.Atan2(jy, jx), Math.Sqrt(jx * jx + jy * jy)), new(0, 0)];
+        }
+        // Far enough out: drive in to the line-up spot on a shallow diagonal and face the charger. Sideways steps (turn 80
+        // degrees, a few mm, turn back) undo themselves with each turn's error (robot session 2026-12-16: y went
+        // -21, +17, -10, +7 mm over four such steps).
+        double ix = C2SquareX - x, iy = -y, along = Math.Atan2(iy, ix);
+        if (ix >= C2SquareRunwayMm && Math.Abs(along) <= C2SquareMaxSlant)
+            return [new(along, Math.Sqrt(ix * ix + iy * iy)), new(0, 0)];
+        // Too close or too steep: go out to a point on the axis (forward or in reverse, whichever turns less), face the
+        // charger, look again.
+        double dx = C2SquareOutX - x, dy = -y, dist = Math.Sqrt(dx * dx + dy * dy);
+        if (dist < 5) return [new(0, 0)];
+        double fwd = Math.Atan2(dy, dx), rev = Math.IEEERemainder(fwd + Math.PI, Math.Tau);
+        bool reverse = Math.Abs(Math.IEEERemainder(rev - h, Math.Tau)) < Math.Abs(Math.IEEERemainder(fwd - h, Math.Tau));
+        return [new(reverse ? rev : fwd, reverse ? -dist : dist), new(0, 0)];
+    }
     // Vector's GoHome design (goHome.json driveToRetryCount 3; read for the design only): the drive to the charger is
     // retried three times. Turn-to-dock and mount keep two (Vector: 1 and 2).
     internal const int C2DockDriveToRetries = 3;
@@ -83,10 +134,15 @@ public sealed partial class CozmoMotion
                 if(!Current())return Fail("robot owner retired while parking activity",true);
                 var flags=new bool[BehaviorManager.TriggerCount];
                 flags[(int)ReactionTrigger.UnexpectedMovement]=true;
+                // Robot session 2026-12-14: his frustration reaction (mood after a stalled reverse) cancelled the mount
+                // after the first of three seat wiggles and then refused the forward retry. Held for the dock only.
+                flags[(int)ReactionTrigger.Frustration]=true;
                 acquired=true;
                 manager.DisableReactionsWithLock(lockId,flags);
                 if(!Current())return Fail("robot owner retired while locking the dock reaction",true);
-                engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: UnexpectedMovement lock held; cliff detection remains enabled");
+                engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: UnexpectedMovement and Frustration lock held; cliff detection remains enabled");
+                if(ClearBumpsInApproachLane(manipulation,owner,chargerId) is { Length: > 0 } cleared)
+                    engine.EmitStackLog($"{CozmoC2Settings.ChargerDockName}: cleared bump obstacle(s) {cleared} in the charger's approach lane");
             }
 
             // C2 Vector-style flow. Replaces fused/three-sighting viewing
@@ -95,6 +151,11 @@ public sealed partial class CozmoMotion
             // native turn/lift/backup. All budgets count failures across the
             // command; a mount recovery starts anew from drive-to.
             int driveRetries=0,alignRetries=0,mountRetries=0;
+            // C2:dock-lip-slip (robot session 2026-12-16): lined up to 0.3 mm, he reversed the full 120 mm at the engine's
+            // 30 mm/s with his treads slipping at the ramp lip (unexpected-movement "turned but stopped" all the way, pitch
+            // +3.6 deg: nose up, never climbing; the climb that worked on 2026-12-14 reached -15 deg). After a reverse that
+            // never climbed, the next one backs on faster, so he carries enough speed over the lip.
+            float backupSpeed=0;
             RoomPose? recoveryView=null;uint recoveryOrigin=0;
             bool Retry(AiPickupActionResult result,ref int used,int budget=C2DockStageRetries) =>
                 !result.OwnerRetired && !cancel.IsCancellationRequested &&
@@ -142,7 +203,7 @@ public sealed partial class CozmoMotion
                     var geometry=new ObservableObject(chargerId,ObjectType.Charger_Basic,ChargerGeometry.Markers)
                     { OriginId=owner.CurrentOriginId,PoseState=PoseState.Known,LastObservedTimestamp=actual.LastObservedTimestamp,Pose=live };
                     task=QueueAiMountChargerNativeAsync(chargerId,profile,cancel,owner,geometry,c2CloseIn:!drive,
-                        c2DriveOnly:drive,c2AlignOnly:align,c2SkipAlign:mount);
+                        c2DriveOnly:drive,c2AlignOnly:align,c2SkipAlign:mount,c2BackupSpeedMmps:mount?backupSpeed:0);
                 }
                 var result=await task.ConfigureAwait(false);
                 using(engine.EnterSynchronousOwner())
@@ -207,6 +268,72 @@ public sealed partial class CozmoMotion
             // C2 recovery policy: return to the last authored native pre-dock
             // target (0x004E9FE4..0x004EA058) via the existing planned pose
             // action, then require a new current-origin view. No blind reverse.
+            async Task<(bool Done,string? Failure)> SquareUp(uint origin)
+            {
+                for(int step=0;step<C2SquareUpSteps;step++)
+                {
+                    IReadOnlyList<C2SquareMove> moves;double chargerYaw;
+                    using(engine.EnterSynchronousOwner())
+                    {
+                        if(!Current())return (false,"owner retired while squaring up");
+                        if(C2DockUnsafe(owner,manager) is {} unsafeReason)return (false,unsafeReason);
+                        using var mutation=manipulation.World.EnterPoseMutation();
+                        using var live=C2CopyLiveDockPose(owner,manipulation.World.GetLocatedObjectById(chargerId));
+                        using var robot=manipulation.NativeMainSnapshot(owner);
+                        if(live is null||robot is null)
+                        {
+                            engine.EmitStackLog($"{SquareUpName}: no fresh still sighting; using the visual line-up");
+                            return (false,null);
+                        }
+                        using var inv=live.Inverse();
+                        using var rel=inv.Compose(robot.Value);
+                        double x=rel.Translation.X,y=rel.Translation.Y,h=rel.AngleAroundZ;
+                        moves=C2SquareUpMoves(x,y,h);
+                        chargerYaw=live.AngleAroundZ;
+                        engine.EmitStackLog(FormattableString.Invariant($"{SquareUpName}: look {step+1}: robot in charger frame x={x:F1} y={y:F1} mm heading {h*180/Math.PI:F1} deg; {(moves.Count==0?"lined up":string.Join(", ",moves))}"));
+                        if(moves.Count==0)return (true,null);
+                    }
+                    foreach(var move in moves)
+                    {
+                        if(move.TurnTo is {} heading)
+                        {
+                            Task<AiTurnActionResult> turn;
+                            using(engine.EnterSynchronousOwner())
+                            {
+                                if(!Current())return (false,"owner retired while squaring up");
+                                using var robot=manipulation.NativeMainSnapshot(owner);
+                                float current=(float)(robot?.Value.AngleAroundZ??0),target=(float)Math.IEEERemainder(chargerYaw+heading,Math.Tau);
+                                if(engine.Options.C2.DockTurnScale&&owner.C2DockTurnFactor() is var factor&&factor!=1)
+                                    target=EngineRobot.C2ScaledDockTurn(current,target,factor);
+                                turn=QueueAiTurnInPlaceAsync(target,MountChargerAction.TurnMaxSpeedRadPerSec,MountChargerAction.TurnAccelRadPerSec2,0,true,cancel);
+                            }
+                            var turned=await turn.ConfigureAwait(false);
+                            if(!turned.Admitted||turned.EngineResult!=0||turned.OwnerRetired)
+                            { engine.EmitStackLog($"{SquareUpName}: turn ended: {turned.Detail}; using the visual line-up"); return (false,turned.OwnerRetired?"owner retired while squaring up":null); }
+                        }
+                        if(Math.Abs(move.DriveMm)>=1)
+                        {
+                            Task<AiDriveActionResult> drive;
+                            using(engine.EnterSynchronousOwner())
+                            {
+                                if(!Current())return (false,"owner retired while squaring up");
+                                if(C2DockUnsafe(owner,manager) is {} driveUnsafe)return (false,driveUnsafe);
+                                drive=QueueAiDriveStraightAsync((float)move.DriveMm,C2SquareUpSpeedMmps,false,cancel);
+                            }
+                            var moved=await drive.ConfigureAwait(false);
+                            if(!moved.Admitted||moved.EngineResult!=0||moved.OwnerRetired)
+                            { engine.EmitStackLog($"{SquareUpName}: drive ended: {moved.Detail}; using the visual line-up"); return (false,moved.OwnerRetired?"owner retired while squaring up":null); }
+                        }
+                    }
+                    if(await Reobserve(origin).ConfigureAwait(false) is {} lost)
+                    {
+                        engine.EmitStackLog($"{SquareUpName}: {lost}; using the visual line-up");
+                        return (false,null);
+                    }
+                }
+                engine.EmitStackLog($"{SquareUpName}: not lined up after {C2SquareUpSteps} looks; using the visual line-up");
+                return (false,null);
+            }
             async Task<string?> RestoreView(uint origin)
             {
                 if(await NearTurn(true).ConfigureAwait(false)==1)
@@ -254,8 +381,26 @@ public sealed partial class CozmoMotion
                     if(last is not null && _robot.Sensors.OnChargerContacts)
                         return last with { ConfirmedDockContactTimestamp=owner.StoredState?.Timestamp };
                 }
-                await NearTurn(false).ConfigureAwait(false);
-                var drive=await Stage("drive-to",drive:true).ConfigureAwait(false);
+                // C2:dock-square-up: close in front of the charger with a fresh sighting, the square-up's still looks do the
+                // approach; the planned drive to the viewing pose is for further out (robot session 2026-12-16: from 16 cm the
+                // planned drive went to a stale pose, lost sight of the charger and ended the dock).
+                bool close;
+                using(engine.EnterSynchronousOwner())
+                {
+                    using var mutation=manipulation.World.EnterPoseMutation();
+                    using var live=C2CopyLiveDockPose(owner,manipulation.World.GetLocatedObjectById(chargerId));
+                    using var robot=manipulation.NativeMainSnapshot(owner);
+                    close=false;
+                    if(engine.Options.C2.DockSquareUp && live is not null && robot is not null)
+                    {
+                        using var inv=live.Inverse();
+                        using var rel=inv.Compose(robot.Value);
+                        close=C2SquareUpReaches(rel.Translation.X,rel.Translation.Y);
+                        if(close)engine.EmitStackLog(FormattableString.Invariant($"{SquareUpName}: charger in view {-rel.Translation.X:F0} mm ahead; squaring up from here"));
+                    }
+                }
+                if(!close) await NearTurn(false).ConfigureAwait(false);
+                var drive=close ? new AiPickupActionResult(true,0,"square-up from here") : await Stage("drive-to",drive:true).ConfigureAwait(false);
                 if(!drive.Admitted || drive.EngineResult!=0 || drive.OwnerRetired)
                 {
                     last=drive;
@@ -281,7 +426,15 @@ public sealed partial class CozmoMotion
                 }
                 string? denied=await Reobserve(origin).ConfigureAwait(false);
                 if(denied is not null)return Fail(denied,!Current());
-                while(true)
+                // C2:dock-square-up (robot session 2026-12-16): the visual line-up steers on marker frames taken while he
+                // drives; in dim light (67 ms exposure, full gain) every moving frame is blurred, the marker drops out at
+                // ~16 cm, and the engine's blind steering ended him 26-43 mm off the ramp axis, so the turn was refused (no
+                // mount through this path since 2026-12-14). Standing still he reads the marker in that light. So square up
+                // from still sightings: look, make one short move, stop, look again, until he is where the line-up leaves
+                // him (in front of the ramp, on its axis, facing it); then turn and back on. The line-up stays as fallback.
+                var squared=await SquareUp(origin).ConfigureAwait(false);
+                if(squared.Failure is {} squareFailure)return Fail(squareFailure,!Current());
+                while(!squared.Done)
                 {
                     var align=await Stage("turn-to-dock",align:true).ConfigureAwait(false);
                     if(align.Admitted && align.EngineResult==0 && !align.OwnerRetired)break;
@@ -292,6 +445,12 @@ public sealed partial class CozmoMotion
                     if(denied is not null)return Fail(denied,!Current());
                 }
                 last=await Stage("mount",mount:true).ConfigureAwait(false);
+                if(last.DockReverseNoClimb)
+                {
+                    float was=backupSpeed>0?backupSpeed:MountChargerAction.MountSpeedMmps;
+                    backupSpeed=Math.Min(was*C2LipSlipSpeedUp,C2LipSlipMaxSpeedMmps);
+                    engine.EmitStackLog(FormattableString.Invariant($"{CozmoC2Settings.ChargerDockName}: the reverse at {was:F0} mm/s never climbed the ramp (treads slipping at the lip); the next one backs on at {backupSpeed:F0} mm/s"));
+                }
                 if(last.Admitted && !last.OwnerRetired && last.EngineResult is >0 &&
                     !last.Detail.Contains("MISSING:",StringComparison.Ordinal) && !cancel.IsCancellationRequested)
                 {
@@ -311,11 +470,20 @@ public sealed partial class CozmoMotion
                 // forward drive to position for a retry (MountChargerAction.CheckIfDone 0x0054E3D4..0x0054E3E8, 120 mm at
                 // 100 mm/s). Do that, turn back to face the charger and line up again within the mount retry budget,
                 // instead of ending the dock (robot session 2026-12-09 evening: "you keep giving up too quick").
-                if(last.DockSeatAttempts>0)
+                // A reverse that never climbed (treads slipping at the lip, robot session 2026-12-16: the drive timed out
+                // stuck there) gets the same recovery: forward off the lip, turn back, look, line up, and back on faster.
+                if(last.DockSeatAttempts>0 || last.DockReverseNoClimb && !last.OwnerRetired)
                 {
                     if(last.OwnerRetired||cancel.IsCancellationRequested||mountRetries++>=C2DockStageRetries)
                         return Fail("bounded seating ended without contact");
                     engine.EmitStackLog(FormattableString.Invariant($"{CozmoC2Settings.ChargerDockName}: seating ended without contact; engine forward retry {MountChargerAction.RetryDriveMm:F0} mm, turn back, line up again {mountRetries}/{C2DockStageRetries}"));
+                    // A reaction still playing (the lock covers only some triggers) would refuse the retry; wait up to 8 s.
+                    for(int waited=0;waited<80;waited++)
+                    {
+                        using(engine.EnterSynchronousOwner())
+                            if(!Current()||!owner.ActionList.ExternalActionsDisabled)break;
+                        await Task.Delay(100,cancel).ConfigureAwait(false);
+                    }
                     Task<AiDriveActionResult> forward;
                     using(engine.EnterSynchronousOwner())
                     {
@@ -447,6 +615,27 @@ public sealed partial class CozmoMotion
                 return current() && _robot.Sensors.OnChargerContacts;
         }
         finally { _robot.Sensors.OnChargerChanged-=Changed; }
+    }
+
+    // Robot session 2026-12-14: a bump (unexpected movement) near the ramp left a CollisionObstacle in front of the
+    // charger; from then on every DOCKING pre-action pose was "in the swept footprint" of it (NO_PREACTION_POSES, three
+    // mounts in a row from a square 16 cm start). A bump inside the charger's own approach lane is the charger itself.
+    internal const double ApproachLaneBackMm=-300,ApproachLaneFrontMm=60,ApproachLaneHalfWidthMm=90;
+    internal static bool InApproachLane(Pose3d charger,Pose3d obstacle)
+    {
+        using var rel=new Pose3d();
+        if(!Pose3d.GetWithRespectTo(obstacle,charger,rel))return false;
+        var t=rel.Translation;
+        return t.X>=ApproachLaneBackMm&&t.X<=ApproachLaneFrontMm&&Math.Abs(t.Y)<=ApproachLaneHalfWidthMm;
+    }
+    internal static string ClearBumpsInApproachLane(ManipulationSystem manipulation,EngineRobot owner,uint chargerId)
+    {
+        var charger=manipulation.World.GetLocatedObjectById(chargerId);
+        if(charger is null||charger.OriginId!=owner.CurrentOriginId)return "";
+        var filter=new BlockWorldFilter();
+        filter.AllowedTypes.Add(ObjectType.CollisionObstacle);
+        filter.Predicates.Add(o=>InApproachLane(charger.NativePose,o.NativePose));
+        return string.Join(",",manipulation.World.DeleteLocatedObjects(filter).Select(o=>o.ObjectId));
     }
 
     private string? C2DockUnsafe(EngineRobot owner,BehaviorManager manager)

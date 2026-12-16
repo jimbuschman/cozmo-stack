@@ -15,7 +15,8 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
     internal ObservableObject? C2Geometry { get; private set; }
 
     internal NativeDriveToMountChargerRunner(ManipulationSystem m, EngineRobot owner, uint id, Func<bool> current,
-        ObservableObject? c2Geometry = null, bool c2CloseIn = false, bool c2DriveOnly=false, bool c2AlignOnly=false, bool c2SkipAlign=false)
+        ObservableObject? c2Geometry = null, bool c2CloseIn = false, bool c2DriveOnly=false, bool c2AlignOnly=false, bool c2SkipAlign=false,
+        float c2BackupSpeedMmps=0)
         : base(() => m.Robot.Engine.Timer.SecondsF)
     {
         SourceLog = (level, channel, key, text) => m.Robot.Engine.EmitSourceLog(level, channel, key, text);
@@ -35,7 +36,7 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         }
         // 0x0054E856..0x0054E87A: same robot, copied ID, +0x80=false (handler
         // useManualSpeed), +0x81=false (handler literal zero).
-        Mount = new(m, id, flag80: false, flag81: false) { C2Geometry = c2Geometry };
+        Mount = new(m, id, flag80: false, flag81: false) { C2Geometry = c2Geometry, C2BackupSpeedMmps = c2BackupSpeedMmps };
         // 0x0054E848 / 0x0054E88A: append both in order, both bools zero; no proxy.
         C2CloseIn = c2Geometry is not null && c2CloseIn;
         if (!C2CloseIn) AddAction(Drive, false, false);
@@ -109,12 +110,33 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         // Robot session 2026-12-09 evening: after a ramp-lip stall the engine-speed (30 mm/s) seat reverses spun the
         // wheels at the lip, 120 mm by odometry with no contacts, while the faster back-up of his cliff reaction put him
         // on. The earlier small turns (+-0.08 rad) mid-ramp tipped him into the pitch stop, so the wiggle is straight.
+        // 2026-12-14 table: stalled on the lip 7.5 mm short; three 15 mm wiggles (net 9 mm after each 6 mm forward) never
+        // seated him, and the operator saw he only needed to back up more. Each wiggle now backs further (15, 30, 45 mm);
+        // the back-up still ends the moment the contacts hold.
         private const float WiggleBackMm=15,WiggleBackMmps=100,WiggleForwardMm=6,WiggleForwardMmps=120;
+        private float WiggleBackFor(int attempt)=>WiggleBackMm*Math.Max(1,attempt);
         private bool _seatForwardPending;
+        // Hardware 2026-12-15: he reached the ramp a little crooked; each (growing) seat wiggle turned him further until
+        // one tread was up on the ramp and one on the table, 38 mm past the docked spot, and the engine read the tilt as a
+        // pick-up. The wiggles assume he is square: stop seating once he has twisted from where seating began, and let
+        // the forward retry line him up again.
+        internal const double SeatMaxTwistRad=0.15;
+        private double? _seatStartHeading;
+        private bool SeatTwisted()
+        {
+            double heading;
+            using(M.World.EnterPoseMutation())heading=_owner.GetCheckedMainPose().AngleAroundZ;
+            if(_seatStartHeading is not {} start){_seatStartHeading=heading;return false;}
+            double twist=Math.IEEERemainder(heading-start,2*Math.PI);
+            if(Math.Abs(twist)<=SeatMaxTwistRad)return false;
+            _owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: seating twisted {twist*180/Math.PI:F1} deg off the line he started on; stopping the seat wiggles"));
+            return true;
+        }
         private uint StartSeat()
         {
             if(!SeatSafe()||!Live())return (uint)ActionResult.RetryDriveDone;
             if(M.Robot.Sensors.OnChargerContacts)return _mount.BackupCheckIfDone(()=>EngineActionResult.Running,_owner);
+            if(SeatTwisted())return (uint)ActionResult.RetryDriveDone;
             // Operator C2 policy. Native DriveStraight 0x005475F6; contact-first native backup CheckIfDone 0x0054E7A8.
             if(_seatForwardPending)
             {
@@ -126,8 +148,9 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             if(_mount.C2SeatAttempts==MaxSeatAttempts)return (uint)ActionResult.RetryDriveDone;
             ++_mount.C2SeatAttempts;
             _seatForwardPending=true;
-            _owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: seat wiggle {_mount.C2SeatAttempts}/{MaxSeatAttempts}, back {WiggleBackMm:F0} mm at {WiggleBackMmps:F0} mm/s (engine reverse remaining {_mount.C2LipRemainingMm:F1} mm)"));
-            SetStage(Stage.Seat,new BackupRunner(M,_owner,_mount,WiggleBackMm,seat:true,speedMmps:WiggleBackMmps));
+            float back=WiggleBackFor(_mount.C2SeatAttempts);
+            _owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: seat wiggle {_mount.C2SeatAttempts}/{MaxSeatAttempts}, back {back:F0} mm at {WiggleBackMmps:F0} mm/s (engine reverse remaining {_mount.C2LipRemainingMm:F1} mm)"));
+            SetStage(Stage.Seat,new BackupRunner(M,_owner,_mount,back,seat:true,speedMmps:WiggleBackMmps));
             return CheckIfDone();
         }
         private bool Live() => ScopedCurrent && !DestructionObserved;
@@ -165,7 +188,7 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             if(_phase==Stage.Seat)
             {
                 if(M.Robot.Sensors.OnChargerContacts)return _mount.BackupCheckIfDone(()=>EngineActionResult.Running,_owner);
-                if(!SeatSafe())return EngineActionResult.Cancelled;
+                if(!SeatSafe()||SeatTwisted())return EngineActionResult.Cancelled;
             }
             uint result = _stage!.Update();
             if (!Live()) return EngineActionResult.Cancelled;
@@ -212,7 +235,13 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
                     {
                         _c2ReverseFailure=result;
                         _mount.C2ReverseRecoveryStarted=true;
-                        _owner.Engine.EmitStackLog($"C2:charger-dock: stage=ramp-recovery-forward, distanceMm={MountChargerAction.RetryDriveMm}, speedMmps={MountChargerAction.RetrySpeedMmps}, nativeReverseResult={result:X8}");
+                        string where="";
+                        if(M.World.GetLocatedObjectById(_mount.ChargerId) is {} missed && missed.OriginId==_owner.CurrentOriginId)
+                        {
+                            using var endPose=_owner.CopyCheckedMainPose();
+                            if(endPose is not null)where="; at the end of the reverse "+MountChargerAction.C2DockFrame(missed.NativePose,endPose);
+                        }
+                        _owner.Engine.EmitStackLog($"C2:charger-dock: stage=ramp-recovery-forward, distanceMm={MountChargerAction.RetryDriveMm}, speedMmps={MountChargerAction.RetrySpeedMmps}, nativeReverseResult={result:X8}{where}");
                         SetStage(Stage.Retry,new DriveStraightAction(M,_owner,MountChargerAction.RetryDriveMm,MountChargerAction.RetrySpeedMmps,false));
                         return CheckIfDone();
                     }
@@ -256,7 +285,9 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             var turn = new NativeTurnInPlaceRunner(M, _owner, angle,
                 MountChargerAction.TurnMaxSpeedRadPerSec, MountChargerAction.TurnAccelRadPerSec2, 0, true)
                 { ScopedParentCurrent = Live };
-            var backup = _backup = new BackupRunner(M, _owner, _mount);
+            var backup = _backup = _mount.C2BackupSpeedMmps > 0
+                ? new BackupRunner(M, _owner, _mount, Math.Abs(MountChargerAction.MountDriveMm), false, _mount.C2BackupSpeedMmps)
+                : new BackupRunner(M, _owner, _mount);
             if (liftBelow)
                 SetStage(Stage.Mount, turn,
                     M.Robot.Motion.CreateNativeLiftChild(MountChargerAction.LiftHeightForMountMm,
@@ -355,6 +386,7 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         {
             if(_pitchLogged||mount.C2Geometry is null||seat||!_initialized)return;
             _pitchLogged=true;
+            if(!Extended)mount.C2ReverseNoClimb|=!Climbed && !m.Robot.Sensors.OnChargerContacts;
             owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: reverse pitch minDeg={_minimumPitch*180/Math.PI:F2} crossedMinus15At={_pitchCrossedAt?.ToString()??"none"} reverseStart={_stamp}"));
         }
         public override void WatcherEnding(){SamplePitch();LogPitch();base.WatcherEnding();}

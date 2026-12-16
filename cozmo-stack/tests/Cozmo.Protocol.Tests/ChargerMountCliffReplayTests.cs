@@ -1023,7 +1023,8 @@ public sealed class ChargerMountCliffReplayTests
     [InlineData(.99454,-13.94067,.2588865,false)]
     [InlineData(16,0,0,true)]
     [InlineData(16,0,0,true,true)]
-    public async Task C2StagedReplayMountsAfterRecordedArrivalOrDrivesForwardOnRetry(double x,double y,double yaw,bool forwardRetry,bool pitchFailure=false)
+    [InlineData(22.2012,10.04535,.1662381,false,false,true)]
+    public async Task C2StagedReplayMountsAfterRecordedArrivalOrDrivesForwardOnRetry(double x,double y,double yaw,bool forwardRetry,bool pitchFailure=false,bool twistOnSeat=false)
     {
         // Explicit firmware model: complete native marker alignment at a known
         // close pose, feed the detector the session-11 reverse wheel/gyro states
@@ -1171,6 +1172,17 @@ public sealed class ChargerMountCliffReplayTests
             Assert.InRange(Math.Sqrt(Math.Pow(seat.XEndMm-seat.XStartMm,2)+Math.Pow(seat.YEndMm-seat.YStartMm,2)),expected-.05,expected+.05);
             var seatPath=f.Rig.SentSince(mark).OfType<ExecutePath>().Last();
             DeliverPath(f,seatPath.EventId,PathEventType.Started);
+            if(twistOnSeat)
+            {
+                // Hardware 2026-12-15: the wiggle turned him off the ramp, one tread up, until the tilt read as a pick-up.
+                f.Yaw+=.3f;f.Motors();f.Rig.Tick();
+                var twisted=await pending.WaitAsync(TimeSpan.FromSeconds(3));
+                Assert.Contains(f.Rig.Log,l=>l.Contains("seating twisted"));
+                Assert.DoesNotContain(f.Rig.Log,l=>l.Contains("seat wiggle 2/3"));
+                Assert.False(f.Rig.Robot.Sensors.OnChargerContacts);
+                Assert.NotEqual(0u,twisted.EngineResult??0u);
+                return;
+            }
             f.Motors(RobotStatusFlag.IsOnCharger);
             f.Rig.Tick();
             var result=await pending.WaitAsync(TimeSpan.FromSeconds(3));

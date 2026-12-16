@@ -64,6 +64,7 @@ public sealed partial class CozmoBridge
         engine.ActionCompleted += OnActionCompleted;
         AttachSenses();
         AttachCustomObjects();
+        AttachRoom();
         engine.RobotStatePublished += OnPlaceState;
         cameraSessionEnabled = mcpCameraSession;
         if (cameraSessionEnabled)
@@ -204,7 +205,7 @@ public sealed partial class CozmoBridge
             isOnCharger = raw?.Has(RobotStatusFlag.IsOnCharger),
             isCharging = connected && raw is not null ? Robot.State.Charging : (bool?)null,
             knownChargers = connected ? world.LocatedObjects.Where(o => o.OriginId == world.CurrentOriginId && o.Type == ObjectType.Charger_Basic)
-                .Select(o => new { worldObjectId = o.ObjectId, poseState = o.PoseState.ToString(), o.LastObservedTimestamp, relative = Relative(o.NativePose) }).ToArray() : [],
+                .Select(o => new { worldObjectId = o.ObjectId, poseState = o.PoseState.ToString(), o.LastObservedTimestamp, relative = Relative(o.NativePose), dock = DockFrame(o.NativePose) }).ToArray() : [],
             activity = activity?.Activity,
             highLevelActivity = activity?.HighLevelActivity,
             freeplay = Robot.GetFreeplayObservation(),
@@ -224,6 +225,7 @@ public sealed partial class CozmoBridge
             customObjects = CustomObjectViews(connected?Robot.Engine.Robot:null,ReadWorldPose()).Take(16).ToArray(),
         }, Json);
         result=AttachFreshMap(result,ReadFreshMap(connected?Robot.Engine.Robot:null));
+        result=AttachRoom(result);
         if(!Robot.Engine.Options.C2.SurfaceBoundary)return result;
         var withSurface=System.Text.Json.Nodes.JsonNode.Parse(result.GetRawText())!.AsObject();
         withSurface["surfaceBoundary"]=JsonSerializer.SerializeToNode(Robot.Engine.SurfaceBoundary.Status(connected ? Robot.Engine.Robot : null,Robot.LocalizationWorld),Json);
@@ -588,6 +590,7 @@ public sealed partial class CozmoBridge
         if (cameraSessionEnabled) Robot.State.StateUpdated -= RestoreCameraSession;
         Robot.Engine.RobotStatePublished -= OnPlaceState;
         DetachCustomObjects();
+        DetachRoom();
         DetachSenses();
         var engine = Robot.Engine;
         engine.RobotObservedFace -= OnFace;

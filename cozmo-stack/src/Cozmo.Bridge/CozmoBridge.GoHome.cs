@@ -149,6 +149,13 @@ public sealed partial class CozmoBridge
             using var fresh=CozmoMotion.C2CopyLiveDockPose(owner,obj);
             return fresh is not null;
         }
+        // C2:room-frame: cross the room on the room map first, so the charger search and mount start close. Not when the
+        // charger is in sight: robot session 2026-12-16 run 30 drove 33 cm away from the charger he had just seen, to
+        // where his (drifted) room map put it.
+        bool inSight;
+        using (engine.EnterSynchronousOwner()) inSight = Current() && LiveCharger();
+        if (inSight) Stage("charger in sight: going straight to it");
+        else if (await RoomApproachCharger(Stage, token).ConfigureAwait(false) is { } roomStage) Stage(roomStage);
         async Task<string?> Scan(Func<bool> goal)
         {
             Stage("looking around in place with head down");
@@ -177,7 +184,35 @@ public sealed partial class CozmoBridge
             }
             using(engine.EnterSynchronousOwner())return Current() && goal()?null:"charger not observed during low-head sweep";
         }
+        // Robot session 2026-12-16 run 29: the drive to the remembered viewing pose ended early, the trip home stopped at
+        // "approach failed", and he sat facing boxes with the charger somewhere behind him. Not seeing the charger where
+        // it was expected now means searching wider, not giving up: sweep here, back off for a wider view and sweep,
+        // then cross to where his room map puts the charger and sweep there.
+        async Task<string?> SearchWide(Func<bool> goal)
+        {
+            if (await Scan(goal).ConfigureAwait(false) is not { } first) return null;
+            if (!Current()) return first;
+            Stage("not seen here: backing off for a wider view");
+            await RoomStraight(-150, token).ConfigureAwait(false);
+            if (await Scan(goal).ConfigureAwait(false) is not { } second) return null;
+            if (!Current()) return second;
+            if (room.Room is { } rf && room.Current is { } cur)
+            {
+                var view = rf.ChargerRoom.Compose(new Cozmo.Room.Pose2(-170, 0, 0));
+                if (cur.Pose.DistanceTo(view) > 200)
+                {
+                    Stage($"not seen: crossing to where my room map puts the charger ({view.X:F0}, {view.Y:F0})");
+                    var go = await RoomGoTo((view.X, view.Y), view.Theta, true, TimeSpan.FromSeconds(60), token).ConfigureAwait(false);
+                    Stage(go.Arrived ? "room: there" : $"room: stopped ({go.StopReason}) after {go.DistanceMm:F0} mm");
+                    if (await Scan(goal).ConfigureAwait(false) is not { } third) return null;
+                    return third + " (searched three spots)";
+                }
+            }
+            return second + " (searched two spots)";
+        }
         Stage("locating charger");
+        // A reaction (frustration after a miss, a bump) briefly refuses actions; wait it out rather than failing the trip home.
+        if (!await WaitForActions(token).ConfigureAwait(false)) return Fail("a reaction kept hold of him for 8 s");
         if (!engine.Options.C2.ChargerDock || !engine.Options.C2.ChargerMemory) return Fail("charger dock and memory must be enabled");
         if (Robot.Sensors.OnChargerContacts) { Stage("already on charger"); return CommandResult.Confirmed(new { stages }); }
         // The outer lease covers the low-head search and remembered approach;
@@ -185,7 +220,7 @@ public sealed partial class CozmoBridge
         using var exposure=Robot.CameraSettings.BeginC2Exposure(owner,docking:true);
         using var markerGray=Robot.CameraSettings.BeginC2MarkerGray(owner);
         if(!Current())return Fail("robot owner retired before charger search");
-        if (GoHomeGoal(owner) is null && await Scan(() => GoHomeGoal(owner) is not null).ConfigureAwait(false) is { } failure)
+        if (GoHomeGoal(owner) is null && await SearchWide(() => GoHomeGoal(owner) is not null).ConfigureAwait(false) is { } failure)
             return Fail(failure);
         Task<CommandResult>? drive = null;
         uint origin;
@@ -209,14 +244,17 @@ public sealed partial class CozmoBridge
         if (drive is not null)
         {
             var result = await drive.ConfigureAwait(false);
-            if (result.EngineResult != 0 || result.OwnerRetired == true)
+            // A planner refusal (no path) returns with the planner's map context for the mind to read; an approach that
+            // started and ended early searches wider from wherever it stopped.
+            if (result.OwnerRetired == true || (result.EngineResult != 0 && PlannerRefused(result)))
             { Stage("approach failed: " + result.Detail); return result with { Report = new { stages, plannerContext = PlannerRefused(result) ? PlannerContext(owner,approachGoal) : null } }; }
+            if (result.EngineResult != 0) Stage("approach to the remembered viewing pose ended early (" + result.Detail + "); searching from here");
         }
         Task<string?>? search = null;
         using (engine.EnterSynchronousOwner())
         {
             if (!Current() || owner.CurrentOriginId != origin) return Fail("robot or map origin changed during approach");
-            if (!LiveCharger()) search = Scan(LiveCharger);
+            if (!LiveCharger()) search = SearchWide(LiveCharger);
         }
         if (search is not null && await search.ConfigureAwait(false) is { } reason) return Fail(reason);
         Task<CommandResult> mount;

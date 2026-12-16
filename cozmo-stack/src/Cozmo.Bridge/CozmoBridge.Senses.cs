@@ -274,6 +274,37 @@ public sealed partial class CozmoBridge
         return new(t.X, t.Y, t.Z, Math.Sqrt(t.X*t.X+t.Y*t.Y), Math.Atan2(t.Y,t.X)*180/Math.PI);
     }
 
+    /// <summary>Where he stands in this charger's own frame (the room frame's axes): docked is x=30 y=0 heading 180;
+    /// square in front of the ramp is y=0 heading 0 with x negative. Lets the mind line him up itself (2026-12-14).</summary>
+    // Robot session 2026-12-14 night: in a dark room (frames averaging 18-19 of 255) he could not register his charger's
+    // marker and the rest goal only said "lost sight"; with a room light on he saw it at once.
+    internal const int DarkBrightness = 35;
+    internal static int MeanBrightness(byte[] rgb)
+    {
+        long sum = 0; int n = rgb.Length / 3;
+        for (int i = 0; i + 2 < rgb.Length; i += 3) sum += (299 * rgb[i] + 587 * rgb[i + 1] + 114 * rgb[i + 2]) / 1000;
+        return n == 0 ? 0 : (int)(sum / n);
+    }
+    // Robot session 2026-12-15 (living-room floor): the light box at ~10 cm was detected with the headlight off (mean 94)
+    // and not with it on (mean 127): its white card bloomed and the symbol washed out. Same on the table 2026-12-14
+    // (charger 3/3 off, 0/3 on). The headlight shows shapes in the dark, never markers up close.
+    internal static string? LightNote(int brightness, bool headlightOn = false) => headlightOn
+        ? "headlight on: white surfaces bloom and printed symbols (charger, cubes, light box) usually can't be read up close; turn it off to find or check markers" +
+          (brightness < DarkBrightness ? "; still very dark even with it" : "")
+        : brightness < DarkBrightness
+        ? "very dark: he cannot make out markers (charger, cubes) or much else; a room light is needed (his infrared headlight shows nearby shapes but washes out printed symbols)"
+        : null;
+
+    private object? DockFrame(Pose3d charger)
+    {
+        var owner = Robot.Engine.Robot;
+        if (owner is null) return null;
+        using var rel = new Pose3d();
+        if (!Pose3d.GetWithRespectTo(owner.GetCheckedMainPose(), charger, rel)) return null;
+        var t = rel.Translation;
+        return new { xMm = Math.Round(t.X, 1), yMm = Math.Round(t.Y, 1), headingDeg = Math.Round(rel.AngleAroundZ * 180 / Math.PI, 1) };
+    }
+
     private void AttachSenses()
     {
         playbackMonitor = new AnimationPlaybackMonitor(Robot);
@@ -408,6 +439,31 @@ public sealed partial class CozmoBridge
         return Task.FromResult(CommandResult.Confirmed(new { enabled }));
     }
 
+    // Robot session 2026-12-15: at night his pictures average 10-16 of 255 with auto-exposure pinned at its limits, and
+    // a gain change from 2 to 4 left the picture unchanged. This lets the gain and exposure be set by hand to check.
+    internal Task<CommandResult> CameraSettingsCommand(float? exposureMs, float? gain, bool auto, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var engine = Robot.Engine;
+        var owner = engine.Robot;
+        if (engine.ConnectionState != 2 || !engine.IsReadyDelivered || engine.RobotValidated != true ||
+            owner is null || owner.Lifetime.Destroying || !owner.FirstFullStateHandled)
+            return Task.FromResult(CommandResult.NotReady());
+        var cs = Robot.CameraSettings;
+        var limits = new { minExposureMs = cs.MinExposureMs, maxExposureMs = cs.MaxExposureMs, minGain = cs.MinGain, maxGain = cs.MaxGain };
+        if (auto || (exposureMs is null && gain is null))
+        {
+            using (engine.EnterSynchronousOwner()) cs.EnableAutoExposure(true);
+            return Task.FromResult(CommandResult.Confirmed(new { auto = true, limits }));
+        }
+        int e = (int)Math.Round(exposureMs ?? cs.CurrentExposureMs);
+        float g = gain ?? cs.CurrentGain;
+        if (e < cs.MinExposureMs || e > cs.MaxExposureMs || !(g >= cs.MinGain && g <= cs.MaxGain))
+            return Task.FromResult(new CommandResult("not-admitted", false, null, null, $"outside the robot's limits: exposure {cs.MinExposureMs}..{cs.MaxExposureMs} ms, gain {cs.MinGain}..{cs.MaxGain}"));
+        cs.SetAndDisableAutoExposure((ushort)e, g);
+        return Task.FromResult(CommandResult.Confirmed(new { auto = false, exposureMs = e, gain = g, limits }));
+    }
+
     private async Task<uint?> WaitForFreshImageId(EngineRobot owner, uint origin, uint oldId, uint completedStamp,
         CameraFrame? frameAtCompletion, CancellationToken token)
     {
@@ -494,6 +550,7 @@ public sealed partial class CozmoBridge
             throw new InvalidOperationException("Camera frame could not be decoded: " + error);
         byte[] rgb = (byte[])decoded!.Clone();
         const int width = EncodedImageDecoder.Columns, height = EncodedImageDecoder.Rows;
+        int brightness = MeanBrightness(rgb);
         if (annotate)
         {
             foreach (var face in faces) Box(face.Rect, 0, 255, 0);
@@ -515,6 +572,7 @@ public sealed partial class CozmoBridge
             processedModes=reports?.Modes,
             visionReportReason=reports is null?"no matching vision commit for returned exposure":null,
             liftInView, liftRegion,
+            brightness, light = LightNote(brightness, Robot.Lights.HeadlightOn),
         }, Json);
         lock (cameraGate)
         {

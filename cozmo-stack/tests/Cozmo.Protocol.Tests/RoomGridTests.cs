@@ -1,0 +1,154 @@
+using Cozmo.Room;
+using Cozmo.Room.Map;
+using Xunit;
+
+namespace Cozmo.Protocol.Tests;
+
+public class RoomGridTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
+
+    /// <summary>Free floor x 0..2000, y -500..500; a wall at x=1000 with a 200 mm gap at y 200..400.</summary>
+    private static OccupancyGrid Room()
+    {
+        var g = new OccupancyGrid();
+        for (int k = 0; k < 4; k++) g.ObserveCells(OccupancyGrid.CellsInBox(0, -500, 2000, 500), Evidence.SeenFree, T0);
+        for (int k = 0; k < 4; k++)
+        {
+            g.ObserveCells(OccupancyGrid.CellsInBox(990, -500, 1010, 180), Evidence.SeenObstacle, T0);
+            g.ObserveCells(OccupancyGrid.CellsInBox(990, 420, 1010, 500), Evidence.SeenObstacle, T0);
+        }
+        return g;
+    }
+
+    [Fact]
+    public void Evidence_sets_cell_states()
+    {
+        var g = new OccupancyGrid();
+        Assert.Equal(CellState.Unknown, g.State(0, 0, T0));
+        g.Observe(10, 10, Evidence.Contact, T0);
+        Assert.Equal(CellState.Occupied, g.State(0, 0, T0));
+        g.Observe(50, 10, Evidence.Cliff, T0);
+        Assert.Equal(CellState.Drop, g.State(2, 0, T0));
+        for (int k = 0; k < 3; k++) g.Observe(90, 10, Evidence.SeenFree, T0);
+        Assert.Equal(CellState.Free, g.State(4, 0, T0));
+        g.Observe(90, 10, Evidence.DroveOver, T0);
+        Assert.Equal(CellState.Free, g.State(4, 0, T0));
+    }
+
+    [Fact]
+    public void Repeated_engine_map_reads_converge_instead_of_piling_up()
+    {
+        var g = new OccupancyGrid();
+        for (int k = 0; k < 200; k++) g.Observe(10, 10, Evidence.SeenObstacle, T0);
+        Assert.InRange(g.Value(0, 0, T0), 1.9f, 2.01f);
+        // so a few clear views can still change it
+        for (int k = 0; k < 10; k++) g.Observe(10, 10, Evidence.SeenFree, T0);
+        Assert.NotEqual(CellState.Occupied, g.State(0, 0, T0));
+    }
+
+    [Fact]
+    public void Movable_things_fade_fast_static_things_slowly()
+    {
+        var g = new OccupancyGrid();
+        // A shoe: occupied, then free, then occupied again (it moved).
+        for (int k = 0; k < 6; k++) g.Observe(10, 10, Evidence.SeenObstacle, T0);
+        for (int k = 0; k < 10; k++) g.Observe(10, 10, Evidence.SeenFree, T0);
+        for (int k = 0; k < 10; k++) g.Observe(10, 10, Evidence.SeenObstacle, T0);
+        // A wall: seen many times, never flips.
+        for (int k = 0; k < 30; k++) g.Observe(500, 10, Evidence.SeenObstacle, T0);
+        var later = T0.AddHours(1);
+        Assert.Equal(CellState.Unknown, g.State(0, 0, later));
+        Assert.Equal(CellState.Occupied, g.State(25, 0, later));
+        Assert.True(g.IsStatic(25, 0));
+        Assert.Equal(CellState.Occupied, g.State(25, 0, T0.AddDays(2)));
+    }
+
+    [Fact]
+    public void Plans_through_the_gap_in_short_legs()
+    {
+        var g = Room().Snapshot(T0);
+        var path = RoomPlanner.Plan(g, new Pose2(200, 0, 0), (1800, 0), 0, UnknownPolicy.Avoid);
+        Assert.NotNull(path);
+        Assert.All(path!.Legs, l => Assert.True(l.X >= 0 && l.X <= 2000));
+        var prev = new Pose2(200, 0, 0);
+        foreach (var l in path.Legs)
+        {
+            Assert.True(prev.DistanceTo(l) <= RoomPlanner.MaxLegMm + 1);
+            // crossing x=1000 only through the gap
+            if ((prev.X - 1000) * (l.X - 1000) < 0)
+            {
+                double y = prev.Y + (l.Y - prev.Y) * (1000 - prev.X) / (l.X - prev.X);
+                Assert.InRange(y, 200, 420);
+            }
+            prev = l;
+        }
+        Assert.Equal(1800, path.Legs[^1].X, 1);
+        Assert.Equal(0, path.Legs[^1].Theta, 3);
+        Assert.Equal(0, path.UnknownCells);
+    }
+
+    [Fact]
+    public void No_path_when_walled_in_and_unknown_is_avoided()
+    {
+        var g = new OccupancyGrid();
+        for (int k = 0; k < 4; k++) g.ObserveCells(OccupancyGrid.CellsInBox(0, -300, 800, 300), Evidence.SeenFree, T0);
+        Assert.Null(RoomPlanner.Plan(g.Snapshot(T0), new Pose2(100, 0, 0), (1500, 0), policy: UnknownPolicy.Avoid));
+        var costly = RoomPlanner.Plan(g.Snapshot(T0), new Pose2(100, 0, 0), (1500, 0), policy: UnknownPolicy.AllowCostly);
+        Assert.NotNull(costly);
+        Assert.True(costly!.UnknownCells > 0);
+    }
+
+    [Fact]
+    public void Goal_inside_an_obstacle_is_refused()
+    {
+        Assert.Null(RoomPlanner.Plan(Room().Snapshot(T0), new Pose2(200, 0, 0), (1000, 0)));
+    }
+
+    [Fact]
+    public void Frontier_view_pose_is_reachable_and_faces_the_unknown()
+    {
+        var g = new OccupancyGrid();
+        for (int k = 0; k < 4; k++) g.ObserveCells(OccupancyGrid.CellsInBox(0, -400, 1000, 400), Evidence.SeenFree, T0);
+        // walls on three sides; +X side open to unknown
+        for (int k = 0; k < 4; k++)
+        {
+            g.ObserveCells(OccupancyGrid.CellsInBox(-40, -420, 0, 420), Evidence.SeenObstacle, T0);
+            g.ObserveCells(OccupancyGrid.CellsInBox(0, -440, 1000, -400), Evidence.SeenObstacle, T0);
+            g.ObserveCells(OccupancyGrid.CellsInBox(0, 400, 1000, 440), Evidence.SeenObstacle, T0);
+        }
+        var f = RoomPlanner.Frontiers(g.Snapshot(T0), new Pose2(200, 0, 0), new Pose2(0, 0, 0));
+        Assert.NotEmpty(f);
+        var best = f[0];
+        Assert.False(best.Stale);
+        Assert.InRange(best.Centroid.X, 950, 1010);
+        Assert.True(best.ViewPose.X < 1000 && best.ViewPose.X > 700);
+        Assert.InRange(best.ViewPose.Theta, -0.5, 0.5); // facing +X, into the unknown
+    }
+
+    [Fact]
+    public void Grid_round_trips_to_disk()
+    {
+        var g = Room();
+        string dir = Path.Combine(Path.GetTempPath(), "grid-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var p = OccupancyGrid.PathFor(dir, 1); g.Save(p);
+            var h = new OccupancyGrid(); h.Load(p);
+            Assert.Equal(g.Count, h.Count);
+            Assert.Equal(g.Value(50, 5, T0), h.Value(50, 5, T0));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_blob_of_known_floor_gives_a_frontier_on_each_side_not_one_in_the_middle()
+    {
+        // Robot session 2026-12-15: the whole outline joined into one cluster centred where he stood.
+        var g = new OccupancyGrid();
+        for (int k = 0; k < 4; k++) g.ObserveCells(OccupancyGrid.CellsInBox(-400, -400, 400, 400), Evidence.SeenFree, T0);
+        var f = RoomPlanner.Frontiers(g.Snapshot(T0), new Pose2(0, 0, 0), new Pose2(0, 0, 0));
+        Assert.True(f.Count >= 4, $"{f.Count} frontiers");
+        Assert.All(f, x => Assert.True(Math.Max(Math.Abs(x.Centroid.X), Math.Abs(x.Centroid.Y)) > 300, $"{x.Centroid}"));
+    }
+}

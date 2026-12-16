@@ -312,6 +312,10 @@ public sealed class MountChargerAction
     public uint ChargerId { get; }
     internal bool C2ReverseRecoveryStarted {get;set;}
     internal bool C2TurnRefusedOffAxis {get;set;}
+    /// <summary>C2: the reverse speed for this mount (0 = the engine's 30 mm/s), raised after a reverse that slipped at the ramp lip.</summary>
+    internal float C2BackupSpeedMmps {get;set;}
+    /// <summary>C2: a reverse ran without ever climbing the ramp (pitch stayed level).</summary>
+    internal bool C2ReverseNoClimb {get;set;}
     internal bool C2PitchIgnoreLogged {get;set;}
     internal bool C2ReverseRecoveryCompleted {get;set;}
     public bool Flag80 { get; }
@@ -469,6 +473,19 @@ public sealed class MountChargerAction
         return 0;
     }
 
+    /// <summary>Where the robot is in the charger's own frame (docked is x=30, y=0, facing 180 deg): the line-up error a miss
+    /// comes from, logged at the blind turn and when a reverse misses (hardware 2026-12-14, floor docking misses).</summary>
+    internal const double C2DockMaxLateralMm=12;
+    internal static bool C2OffAxis(double errorRad,double lateralMm)=>
+        errorRad>DriveToObjectAction.PreActionAngleToleranceRad && lateralMm>C2DockMaxLateralMm;
+
+    internal static string C2DockFrame(Pose3d charger, Pose3d robot)
+    {
+        using var inverse = charger.Inverse();
+        using var rel = inverse.Compose(robot);
+        return FormattableString.Invariant($"robot in charger frame x={rel.Translation.X:F1} y={rel.Translation.Y:F1} mm heading {rel.AngleAroundZ * 180 / Math.PI:F1} deg (docked x=30 y=0 heading 180)");
+    }
+
     internal (uint Result, float TurnAngle, bool LiftBelow) ConfigureTurnAndMount(EngineRobot? owner = null)
     {
         var charger = _m.World.GetLocatedObjectById(ChargerId);
@@ -506,9 +523,14 @@ public sealed class MountChargerAction
             float outward=Radians.Rescale((float)fresh.AngleAroundZ+MathF.PI);
             float error=Math.Abs(Radians.Rescale(angle-outward));
             double distance=Math.Sqrt((double)vx*vx+(double)vy*vy);
-            if(distance>Math.Abs(MountDriveMm) || (owner!.Engine.Options.C2.DockAxisCheck && error>DriveToObjectAction.PreActionAngleToleranceRad))
+            // The error is the bearing of the robot from the dock point, so close in a small sideways offset reads as a big
+            // angle: hardware 2026-12-15 refused two mounts at 58-59 mm with 9.1 deg, only 9 mm off the centre line, which
+            // the ramp's side walls take up. Refuse only when he is also more than C2DockMaxLateralMm to one side.
+            double lateral=distance*Math.Sin(Math.Min(error,MathF.PI/2));
+            if(distance>Math.Abs(MountDriveMm) || (owner!.Engine.Options.C2.DockAxisCheck &&
+                C2OffAxis(error,lateral)))
             {
-                owner!.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: turn refused; dock point {distance:F1} mm away, axis error {error*180/Math.PI:F1} deg"));
+                owner!.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: turn refused; dock point {distance:F1} mm away, axis error {error*180/Math.PI:F1} deg ({lateral:F1} mm to the side)"));
                 C2TurnRefusedOffAxis=true;
                 return ((uint)ActionResult.BadPose,0f,false);
             }
@@ -522,7 +544,7 @@ public sealed class MountChargerAction
                 angle=scaled;
             }
             _c2BackupHeading=(owner.CurrentOriginId,angle);
-            owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: refreshed native pose at close alignment, dock point {distance:F1} mm away"));
+            owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: refreshed native pose at close alignment, dock point {distance:F1} mm away, axis error {error*180/Math.PI:F1} deg; {C2DockFrame(fresh,robot.Value)}"));
         }
         bool liftBelow = _m.Robot.Sensors.LiftHeightMm is { } lift && lift < LiftHeightForMountMm;   // 0x0054E592..0x0054E59E: bpl skips when >= 45
         return (0, angle, liftBelow);

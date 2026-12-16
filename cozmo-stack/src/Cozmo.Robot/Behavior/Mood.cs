@@ -654,6 +654,7 @@ public sealed partial class MoodState
                     float acute = baseline[i] + (_values[i] - baseline[i]) * f;
                     float alpha = (float)(1.0 - Math.Exp(-dt / TemperamentTimeConstantSec));
                     baseline[i] = Math.Clamp(baseline[i] + (acute - baseline[i]) * alpha,-1f,1f);
+                    baseline[i] *= (float)Math.Exp(-dt / TemperamentRecoverySec);
                     _values[i] = Math.Clamp(acute,-1f,1f);
                 }
                 else _values[i] = _values[i] * f;

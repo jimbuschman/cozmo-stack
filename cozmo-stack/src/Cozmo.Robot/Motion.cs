@@ -80,6 +80,7 @@ public sealed record AiPickupActionResult(bool Admitted, uint? EngineResult, str
     internal bool DockReverseRecoveryStarted {get;init;}
     internal bool DockTurnRefusedOffAxis {get;init;}
     internal bool DockReverseRecoveryCompleted {get;init;}
+    internal bool DockReverseNoClimb {get;init;}
 }
 
 /// <summary>Result of an outside-AI straight-drive request; OwnerRetired is captured when its original action ends.</summary>
@@ -500,7 +501,7 @@ public sealed partial class CozmoMotion
     private async Task<AiPickupActionResult> QueueAiMountChargerNativeAsync(uint chargerId,
         Manipulation.PathMotionProfile? motionProfile, CancellationToken cancellationToken,
         EngineRobot? expectedOwner = null, Vision.ObservableObject? c2Geometry = null, bool c2CloseIn = false,
-        bool c2DriveOnly=false,bool c2AlignOnly=false,bool c2SkipAlign=false)
+        bool c2DriveOnly=false,bool c2AlignOnly=false,bool c2SkipAlign=false,float c2BackupSpeedMmps=0)
     {
         AiPickupActionResult Reject(string detail,bool retired=false)
         { c2Geometry?.DisposeC2ChargerGeometry(); return new(false,null,detail,retired); }
@@ -522,11 +523,11 @@ public sealed partial class CozmoMotion
             uint tag=AllocateAiTag();
             if(tag==0)return Reject("No external action tag is available");
             bool Current()=>!owner.Lifetime.Destroying && ReferenceEquals(engine.Robot,owner) && !runtime.IsRetired && ReferenceEquals(owner.NativeBehaviorRuntime,runtime);
-            action=new Manipulation.NativeDriveToMountChargerRunner(manipulation,owner,chargerId,Current,c2Geometry,c2CloseIn,c2DriveOnly,c2AlignOnly,c2SkipAlign);
+            action=new Manipulation.NativeDriveToMountChargerRunner(manipulation,owner,chargerId,Current,c2Geometry,c2CloseIn,c2DriveOnly,c2AlignOnly,c2SkipAlign,c2BackupSpeedMmps);
             task=AdmitAiAction(action,owner,tag,cancellationToken,"Native charger mount ended",true,()=>Current() && AiOwnerReady(engine,owner), motionProfile);
         }
         var result=await task.ConfigureAwait(false);
-        return new(result.Admitted,result.EngineResult,action.HostUnavailable is null ? result.Detail : "MISSING: " + action.HostUnavailable,result.OwnerRetired) { DockSeatAttempts=action.Mount.C2SeatAttempts,DockReverseRecoveryStarted=action.Mount.C2ReverseRecoveryStarted,DockReverseRecoveryCompleted=action.Mount.C2ReverseRecoveryCompleted,DockTurnRefusedOffAxis=action.Mount.C2TurnRefusedOffAxis };
+        return new(result.Admitted,result.EngineResult,action.HostUnavailable is null ? result.Detail : "MISSING: " + action.HostUnavailable,result.OwnerRetired) { DockSeatAttempts=action.Mount.C2SeatAttempts,DockReverseRecoveryStarted=action.Mount.C2ReverseRecoveryStarted,DockReverseRecoveryCompleted=action.Mount.C2ReverseRecoveryCompleted,DockTurnRefusedOffAxis=action.Mount.C2TurnRefusedOffAxis,DockReverseNoClimb=action.Mount.C2ReverseNoClimb };
     }
 
     /// <summary>Queues the app's drive-and-flip action for the given cube.</summary>

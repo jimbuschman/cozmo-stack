@@ -11,5 +11,6 @@
     <ProjectReference Include="..\Cozmo.Protocol\Cozmo.Protocol.csproj" />
     <ProjectReference Include="..\Cozmo.Transport\Cozmo.Transport.csproj" />
     <ProjectReference Include="..\Cozmo.Robot\Cozmo.Robot.csproj" />
+    <ProjectReference Include="..\Cozmo.Room\Cozmo.Room.csproj" />
   </ItemGroup>
 </Project>

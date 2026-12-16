@@ -575,6 +575,8 @@ public sealed class AiAuthoredAnimationTests
         var report = (await result.WaitAsync(TimeSpan.FromSeconds(3))).GetProperty("report");
         Assert.Equal("CodeLabHappy", report.GetProperty("trigger").GetString());
         Assert.Equal("classified", report.GetProperty("speechExpression").GetProperty("reason").GetString());
+        // Robot session 2026-12-15: a bridge-picked expression plays with the wheels held (the wheelie fall).
+        Assert.Equal(4, report.GetProperty("tracksToLock").GetInt32() & 4);
     }
 
     [Fact]

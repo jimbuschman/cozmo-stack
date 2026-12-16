@@ -503,7 +503,14 @@ public sealed class McpResultSizeTests(ITestOutputHelper output)
         }
         var runner=f.Robot.ActionList.GetCurrentAction()!;
         Assert.NotNull(runner);f.Robot.ActionList.Cancel(runner.Tag);f.Rig.Tick();
-        var reply=await client.Receive(call);var during=Data(reply).GetProperty("during");
+        // An approach that ends early now searches wider (2026-12-16): cancel each search step until go-home gives up.
+        var pending=client.Receive(call);
+        for(int i=0;i<400&&!pending.IsCompleted;i++)
+        {
+            if(f.Robot.ActionList.GetCurrentAction() is { } next)f.Robot.ActionList.Cancel(next.Tag);
+            f.Rig.Tick();await Task.Delay(5);
+        }
+        var reply=await pending;var during=Data(reply).GetProperty("during");
         Assert.True(WireBytes(reply)<20000,WireBytes(reply).ToString());
         Assert.False(during.GetProperty("budgetExceeded").GetBoolean());
         var groups=during.GetProperty("sightings").EnumerateArray().ToArray();

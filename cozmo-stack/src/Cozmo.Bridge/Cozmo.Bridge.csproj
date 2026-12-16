@@ -3,6 +3,7 @@
     <InternalsVisibleTo Include="Cozmo.Protocol.Tests" />
     <InternalsVisibleTo Include="cozmo-mcp" />
     <ProjectReference Include="..\Cozmo.Robot\Cozmo.Robot.csproj" />
+    <ProjectReference Include="..\Cozmo.Room\Cozmo.Room.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.23.2" />

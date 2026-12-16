@@ -211,7 +211,7 @@ public sealed class BridgeCommandTests
             f.Motors(); await Task.Delay(5);
         }
         var drive = Assert.IsType<Robot.Manipulation.DriveStraightAction>(f.Robot.ActionList.GetCurrentAction());
-        Assert.Equal(200d, drive.DistanceMm);
+        Assert.Equal((double)CozmoBridge.ApproachMaximumDistanceMm, drive.DistanceMm); // 500 since 2026-12-15 (floor)
         Assert.Equal(50f, drive.SpeedMmps);
         Assert.False(drive.ShouldPlayAnimation);
         f.Rig.Data(new RobotStopped { Field0 = 1 });
@@ -225,7 +225,7 @@ public sealed class BridgeCommandTests
         var reply = await approach.WaitAsync(TimeSpan.FromSeconds(4));
         var report = reply.GetProperty("report");
         Assert.Equal(900f, report.GetProperty("requestedDistanceMm").GetSingle());
-        Assert.Equal(200f, report.GetProperty("commandedDistanceMm").GetSingle());
+        Assert.Equal(CozmoBridge.ApproachMaximumDistanceMm, report.GetProperty("commandedDistanceMm").GetSingle());
         Assert.Contains("cliff", report.GetProperty("stopReason").GetString()!, StringComparison.OrdinalIgnoreCase);
         Assert.NotEqual(0u, report.GetProperty("driveEngineResult").GetUInt32());
         Assert.True(report.GetProperty("freshImageAvailable").GetBoolean());
@@ -309,8 +309,18 @@ public sealed class BridgeCommandTests
         var runner = Assert.IsAssignableFrom<ActionRunner>(f.Robot.ActionList.GetCurrentAction());
         f.Robot.ActionList.Cancel(runner.Tag);
         f.Rig.Tick();
-        var ended = await result.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Contains("approach failed", ended.GetProperty("report").GetProperty("stages").ToString());
+        // Robot session 2026-12-16 run 29: an approach that ends early no longer ends the trip home; he searches wider
+        // (sweep here, back off and sweep, cross to the room map's charger and sweep). Cancel each step until it gives up.
+        for (int i = 0; i < 400 && !result.IsCompleted; i++)
+        {
+            if (f.Robot.ActionList.GetCurrentAction() is ActionRunner next) f.Robot.ActionList.Cancel(next.Tag);
+            f.Rig.Tick();
+            await Task.Delay(5);
+        }
+        var ended = await result.WaitAsync(TimeSpan.FromSeconds(10));
+        var stagesText = ended.GetProperty("report").GetProperty("stages").ToString();
+        Assert.Contains("ended early", stagesText);
+        Assert.Contains("searching from here", stagesText);
     }
 
     [Fact]
@@ -706,7 +716,7 @@ public sealed class BridgeCommandTests
         {
             "turn-toward-image-point", "ground-distance", "approach-image-point", "head", "lift", "cross-obstacle", "drive-straight", "calibrate-heading", "turn-in-place", "turn-to-face", "turn-to-cube", "track-face",
             "animation", "say-text", "pickup", "set-carrying", "put-down", "roll", "stack", "flip", "wheelie", "go-to-pose",
-            "define-custom-object", "mark-object-gone", "forget-custom-object", "list-custom-objects", "turn-to-object", "go-to-object", "remember-fact", "forget-fact", "list-facts", "surface-boundary", "label-place", "list-places", "confirm-place", "forget-place", "go-to-place", "reanchor", "approach-person", "drive-off-charger", "explore", "go-home", "mount-charger", "search-for-face", "come-here", "face-directed-response", "teach-face", "enroll-face", "rename-face", "erase-face", "set_camera_color", "set-headlight",
+            "define-custom-object", "mark-object-gone", "forget-custom-object", "list-custom-objects", "turn-to-object", "go-to-object", "remember-fact", "forget-fact", "list-facts", "surface-boundary", "label-place", "list-places", "confirm-place", "forget-place", "go-to-place", "reanchor", "approach-person", "drive-off-charger", "explore", "get-room-map", "go-to-room-point", "relocalize", "explore-room", "label-room-place", "go-to-room-place", "go-home", "mount-charger", "search-for-face", "come-here", "face-directed-response", "teach-face", "enroll-face", "rename-face", "erase-face", "set_camera_color", "camera-settings", "set-headlight",
             "set-backpack-lights", "set-cube-lights", "connect", "lock-reactions", "unlock-reactions", "cancel-action", "request-behavior", "emotion-event", "request-activity", "request-spark", "play-arbitrary-anim", "freeplay", "wake", "set_needs_mode", "set_needs",
         }, entries.Select(entry => entry.GetProperty("name").GetString()));
         Assert.All(entries, entry =>

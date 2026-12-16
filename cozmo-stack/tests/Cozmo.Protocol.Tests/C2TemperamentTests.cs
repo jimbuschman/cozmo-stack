@@ -75,7 +75,7 @@ public sealed class C2TemperamentTests
             for(int i=601;i<=800;i++)mood.Advance(start+i);
             happy=mood.TemperamentSnapshot()![EmotionType.Happy];
             Assert.InRange(happy,.03,.6);
-            Assert.Equal(happy,mood[EmotionType.Happy],5);
+            Assert.Equal(happy,mood[EmotionType.Happy],3); // the mood trails a neutral that now also relaxes toward zero
             Assert.True(File.Exists(System.IO.Path.Combine(dir.Path,"temperament","00000002.json")));
             mood.Trigger("StackSucceeded",start+801);
             Assert.True(mood[EmotionType.Happy]>happy); // transient is not saved at retirement
@@ -83,9 +83,26 @@ public sealed class C2TemperamentTests
         using(var f=Create(true,dir.Path))
         {
             var mood=f.Robot.MoodOwner!;
-            Assert.Equal(happy,mood.TemperamentSnapshot()![EmotionType.Happy],5);
+            Assert.Equal(happy,mood.TemperamentSnapshot()![EmotionType.Happy],3); // relaxed slightly toward zero before it was saved
             Assert.Equal(happy,mood[EmotionType.Happy],3);
         }
+    }
+
+    [Fact]
+    public void ALearnedSadNeutralRelaxesTowardZeroWhenNothingHappens()
+    {
+        // Robot session 2026-12-15: a persisted Happy -0.87 never recovered; mood and neutral only chased each other.
+        using var dir=new TempFolder();
+        var folder=System.IO.Path.Combine(dir.Path,"temperament");Directory.CreateDirectory(folder);
+        File.WriteAllText(System.IO.Path.Combine(folder,"00000002.json"),"{\"Version\":1,\"Serial\":2,\"Values\":[-0.87,0,0,0,0,0,0,0,0]}");
+        using var f=Create(true,dir.Path);
+        var mood=f.Robot.MoodOwner!;
+        Assert.Equal(-.87,mood.TemperamentSnapshot()![EmotionType.Happy],2);
+        double start=f.Rig.Engine.Timer.Seconds;
+        for(int i=1;i<=7200;i+=10)mood.Advance(start+i);
+        double after=mood.TemperamentSnapshot()![EmotionType.Happy];
+        Assert.InRange(after,-.4,-.2); // about e^-1 of it left after two quiet hours
+        Assert.Equal(after,mood[EmotionType.Happy],2);
     }
 
     [Fact]

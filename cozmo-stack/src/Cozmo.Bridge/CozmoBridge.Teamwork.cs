@@ -91,7 +91,9 @@ public sealed partial class CozmoBridge
 
     // Bounded bridge orchestration, not an engine action or navigation algorithm.
     // Uses the same native camera turn and DriveStraight factory (0x00529EF6..1A).
-    internal const float ApproachMaximumDistanceMm = 200f;
+    // Robot session 2026-12-15 (living-room floor, operator: "I don't know why we're limiting him to small areas"):
+    // 200 mm was a desk-era cap. 500 mm matches the floor-distance range a picture point can be trusted to.
+    internal const float ApproachMaximumDistanceMm = 500f;
     internal const float ApproachSpeedMmps = 50f;
 
     private async Task<CommandResult> ApproachPixel(uint id, int x, int? y, float? requestedDistance, float? stopShortMm, bool waitForStill, CancellationToken token,bool facePointWithinMargin=false)

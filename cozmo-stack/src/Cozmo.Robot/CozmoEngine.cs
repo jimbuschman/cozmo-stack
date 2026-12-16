@@ -84,7 +84,10 @@ public sealed class CozmoEngineOptions
     // fidelity: M15-112
     public bool KeepNeedsFull { get; init; } = true;
     // fidelity: M3-061 — host replacement for app DataPlatformFilesPath/persistentDataPath; scope 0 appends /output.
-    public string FilesPath { get; init; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"cozmo-stack");
+    /// <summary>Where saved robot data lives. COZMO_STACK_FILES overrides the default (the test suite points it at a temp folder
+    /// so emulated robots never write into the real room, map and needs files).</summary>
+    public string FilesPath { get; init; } = Environment.GetEnvironmentVariable("COZMO_STACK_FILES") is { Length: > 0 } files ? files
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"cozmo-stack");
     // fidelity: M3-062 — host supplies DataPlatformResourcesPath (scope 1; app input GetResourcesFolder).
     // fidelity: M1-029
     /// <summary>

@@ -94,7 +94,8 @@ public sealed class GroundDistanceTests
         {f.Motors();await Task.Delay(5);}
         var path=Assert.Single(f.Rig.SentSince(mark).OfType<ExecutePath>());
         var drive=Assert.IsType<DriveStraightAction>(f.Robot.ActionList.GetCurrentAction());
-        double expectedDistance=Math.Min(extraCap??200,Math.Min(200,range-margin));
+        double cap=CozmoBridge.ApproachMaximumDistanceMm;
+        double expectedDistance=Math.Min(extraCap??cap,Math.Min(cap,range-margin));
         Assert.Equal(expectedDistance,drive.DistanceMm,3);
         f.Rig.Data(new PathFollowingEvent{EventId=path.EventId,EventType=(byte)PathEventType.Started});
         if(cliff)

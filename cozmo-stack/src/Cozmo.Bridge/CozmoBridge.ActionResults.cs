@@ -245,7 +245,12 @@ public sealed partial class CozmoBridge
         {
             expression = SpeechExpression.Choose(true, text, null);
             trigger = expression.Trigger;
-            Robot.Engine.EmitStackLog($"{CozmoC2Settings.SpeechExpressionName}: {expression.Reason}, trigger={trigger ?? "none"}, similarity={expression.Similarity:F3}, margin={expression.Margin:F3}");
+            // Robot session 2026-12-15: an "excited" line played anim_reacttocliff_wheely_03, a wheelie that drives him
+            // ~15 cm backwards (no rear cliff sensor) and he went off the table. An expression the bridge picks for
+            // speech plays with the wheels held; a caller who names a trigger chooses its own tracksToLock.
+            if (trigger is not null) tracksToLock |= 4;
+            Robot.Engine.EmitStackLog($"{CozmoC2Settings.SpeechExpressionName}: {expression.Reason}, trigger={trigger ?? "none"}, similarity={expression.Similarity:F3}, margin={expression.Margin:F3}" +
+                (trigger is not null ? ", wheels held" : ""));
         }
         AnimationTrigger selected = default;
         if (trigger is not null && (!Enum.TryParse(trigger, out selected) || selected.ToString() != trigger ||

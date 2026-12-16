@@ -55,6 +55,7 @@ return args.Length == 0 ? Usage() : args[0] switch
     "offtreads" => ReactionsTool.OffTreads(args).GetAwaiter().GetResult(),
     "reactions" => ReactionsTool.Run(args).GetAwaiter().GetResult(),
     "vision" => VisionTool.Run(args).GetAwaiter().GetResult(),
+    "room" => RoomReplay.Run(args),
     "bodyangle" => VisionTool.BodyAngle(args).GetAwaiter().GetResult(),
     "manip" => ManipTool.Run(args).GetAwaiter().GetResult(),
     "freeplay" => FreeplayTool.Run(args).GetAwaiter().GetResult(),

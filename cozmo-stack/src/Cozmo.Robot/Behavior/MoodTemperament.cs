@@ -8,6 +8,10 @@ public sealed partial class MoodState
     // constant, a 60 s checkpoint, and a separate versioned file per body serial.
     // Native Emotion::Update 0x006795A4..0x00679608 remains the fast decay clock.
     public const double TemperamentTimeConstantSec = 1800;
+    // Robot session 2026-12-15: the neutral followed the mood and the mood decayed to the neutral, so nothing ever pulled
+    // either back to zero; a week of failed pickups left Happy at -0.87 for hours, and Socialize/hang-out were refused
+    // ("mood score 0.00"). The learned neutral now also relaxes toward zero, with a 2 h time constant.
+    public const double TemperamentRecoverySec = 7200;
     private const double TemperamentSaveIntervalSec = 60;
     private float[]? _temperament, _lastSavedTemperament;
     private EngineRobot? _temperamentOwner;
