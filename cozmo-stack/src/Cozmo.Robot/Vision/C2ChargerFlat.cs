@@ -9,6 +9,9 @@ public sealed partial class BlockWorld
     private readonly C2ChargerBranchConsensus _c2ChargerConsensus=new();
     /// <summary>C2:charger-flat: start a fresh branch consensus for a new charger approach.</summary>
     internal void C2ResetChargerConsensus(){lock(_gate)_c2ChargerConsensus.Reset();}
+    private (uint Stamp,C2ChargerGroundFit.Result Fit)? _c2LastChargerFit;
+    /// <summary>C2:charger-flat: the latest charger fit (both branches) and its image timestamp.</summary>
+    internal (uint Stamp,C2ChargerGroundFit.Result Fit)? C2LastChargerFit{get{lock(_gate)return _c2LastChargerFit;}}
 
     internal static Pose3d? C2FlatChargerPose(Pose3d pose,double groundZ)
     {
@@ -51,6 +54,7 @@ public sealed partial class BlockWorld
             owner.Engine.EmitStackLog($"C2:charger-flat: skipped marker t={stamp}: no finite planar fit");
             return null;
         }
+        lock(_gate)_c2LastChargerFit=(stamp,fit);
         owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-flat: t={stamp} nativeZ={rootPose.Translation.Z:F2} rawA=({fit.RawA.X:F2},{fit.RawA.Y:F2},{fit.RawA.Z:F2}) yawA={fit.YawA:F4} rmsA={fit.RmsA:F3} rawB=({fit.RawB.X:F2},{fit.RawB.Y:F2},{fit.RawB.Z:F2}) yawB={fit.YawB:F4} rmsB={fit.RmsB:F3} ground=({fit.Pose.Translation.X:F2},{fit.Pose.Translation.Y:F2},{fit.Pose.Translation.Z:F2}) yaw={fit.Pose.AngleAroundZ:F4} rawMarkerZ={fit.MarkerCentreZ:F3} rms={fit.Rms:F3} choice={fit.Choice} consensusYaw={(fit.ConsensusYaw is {} c?c.ToString("F4",System.Globalization.CultureInfo.InvariantCulture):"none")} n={_c2ChargerConsensus.Count}"));
         return fit.Pose;
     }

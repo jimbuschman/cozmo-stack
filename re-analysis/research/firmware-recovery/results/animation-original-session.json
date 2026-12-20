@@ -1,0 +1,76 @@
+{
+  "capture_sha256": "6e1c974a293f7b5d7c0d2f5afbbf52d0d8c724aa1822c5b2011885a212fedfd3",
+  "stack_dll_sha256": "5bb2fd43abe3bb7e3ae502effd51bd8222e9f08f1fecfed6d0296317c1b6b670",
+  "robot_dll_sha256": "6943298b93bda9b75470e069a3c8c645a55e356ca9c452a680df5ce35971f023",
+  "cases": {
+    "custom/station/full": {
+      "host": {
+        "ready": true,
+        "detail": "telemetry, animation controller and motor calibration all ready",
+        "hostReady": true,
+        "validated": true,
+        "firmware": 1,
+        "build": "LAB_HOME_WIFI",
+        "metadataSha256": "c28f260da88580c59911e93d103586d4f0fe5e076f0284fc3e96ef12a30e6147",
+        "TimeSynced": true,
+        "StateCount": 1,
+        "AnimationsEnabled": true,
+        "animationDropCount": 0,
+        "CalibrationSeen": true,
+        "HeadCalibrated": true,
+        "LiftCalibrated": true
+      },
+      "capture_inputs": {
+        "ed": {
+          "capture_line": 116,
+          "ms": 612
+        },
+        "c2": {
+          "capture_line": 122,
+          "ms": 1532
+        },
+        "d1020100": {
+          "capture_line": 122,
+          "ms": 1532
+        },
+        "d1030100": {
+          "capture_line": 122,
+          "ms": 1532
+        },
+        "d1020000": {
+          "capture_line": 202,
+          "ms": 2399
+        },
+        "d1030000": {
+          "capture_line": 228,
+          "ms": 2399
+        },
+        "f0": {
+          "capture_line": 229,
+          "ms": 2399
+        }
+      },
+      "guest_metadata_address": "0x4027e800",
+      "first_native_animation_message": "f1e83721000000000000000000ff00",
+      "first_bus_command_ms": {
+        "25": 612,
+        "4b": 1177
+      },
+      "first_host_command_ms": {
+        "25": 612,
+        "4b": 1177,
+        "9f": 1177,
+        "4c": 1177,
+        "45": 1177,
+        "57": 1177,
+        "a0": 1177,
+        "80": 1177,
+        "64": 1177
+      },
+      "host_datagrams": 90,
+      "guest_datagrams": 11,
+      "route": "station",
+      "image_sha256": "b0f39a1023e14fcc94113b35d038665b0333fa4bffa3e8478e2fffa123073531"
+    }
+  }
+}

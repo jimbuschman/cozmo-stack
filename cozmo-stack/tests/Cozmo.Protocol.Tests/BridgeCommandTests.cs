@@ -302,25 +302,48 @@ public sealed class BridgeCommandTests
             Assert.True(help.GetProperty("ageMs").TryGetUInt32(out _));
             return;
         }
-        Assert.Contains(f.Rig.Log, line => line.Contains("C2:go-home: driving to remembered charger viewing pose"));
-        var stages = bridge.ReadEvents().GetProperty("events").EnumerateArray().Where(e => e.GetProperty("type").GetString() == "go-home-stage").ToArray();
-        Assert.Contains(stages, e => e.GetProperty("payload").GetProperty("stage").GetString() == "driving to remembered charger viewing pose");
+        // docs/go-home-plan.md step 4: with no room map, the charger pose in his current origin takes him to the staging spot.
+        const string staging = "driving to the staging spot from the charger pose in his current origin (no room map)";
+        for (int i = 0; i < 300 && !f.Rig.Log.Any(line => line.Contains("C2:go-home: " + staging)); i++) { f.Motors(); await Task.Delay(10); }
+        Assert.Contains(f.Rig.Log, line => line.Contains("C2:go-home: " + staging));
         Assert.False(result.IsCompleted);
-        var runner = Assert.IsAssignableFrom<ActionRunner>(f.Robot.ActionList.GetCurrentAction());
-        f.Robot.ActionList.Cancel(runner.Tag);
-        f.Rig.Tick();
-        // Robot session 2026-12-16 run 29: an approach that ends early no longer ends the trip home; he searches wider
-        // (sweep here, back off and sweep, cross to the room map's charger and sweep). Cancel each step until it gives up.
-        for (int i = 0; i < 400 && !result.IsCompleted; i++)
+        // Every failure to reach the staging spot is one try and he goes back for it; after three he reports.
+        for (int i = 0; i < 2000 && !result.IsCompleted; i++)
         {
             if (f.Robot.ActionList.GetCurrentAction() is ActionRunner next) f.Robot.ActionList.Cancel(next.Tag);
             f.Rig.Tick();
             await Task.Delay(5);
         }
         var ended = await result.WaitAsync(TimeSpan.FromSeconds(10));
-        var stagesText = ended.GetProperty("report").GetProperty("stages").ToString();
-        Assert.Contains("ended early", stagesText);
-        Assert.Contains("searching from here", stagesText);
+        var report = ended.GetProperty("report");
+        Assert.Equal("tries-used", report.GetProperty("outcome").GetString());
+        Assert.Equal(3, report.GetProperty("tries").GetArrayLength());
+        Assert.Equal(3, report.GetProperty("stages").EnumerateArray().Count(e => e.GetString() == staging));
+        Assert.Contains("back to the staging spot (try 3 of 3)", report.GetProperty("stages").ToString());
+        Assert.True(report.GetProperty("facts").TryGetProperty("camera", out _));
+        Assert.True(report.GetProperty("facts").TryGetProperty("headDeg", out _));
+        Assert.DoesNotContain(f.Rig.Log, line => line.Contains("docking from the marker"));
+    }
+
+    // Robot session 2026-12-20 (baseline with C2:charger-dock off): go-home refused outright. docs/docking-design.md rule 6:
+    // the plan runs with the engine's own mount whatever the docking layer's switches.
+    [Fact]
+    public async Task GoHomeRunsWithChargerDockAndMemoryOff()
+    {
+        using var f = new Fixture(sourceNvEmpty: true, engineOptions: new CozmoEngineOptions {
+            ResourcesPath = PickupPyramidNativeExecutionTests.Resources(), BlockPoolPath = "",
+            C2 = CozmoC2Settings.McpDefaults with { ChargerDock = false, ChargerMemory = false } });
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        f.Motors();
+        using var cancel = new CancellationTokenSource();
+        var pending = Invoke(bridge, "go-home", "{}", cancel.Token);
+        for (int i = 0; i < 300 && !pending.IsCompleted && !f.Rig.Log.Any(line => line.Contains("one look round for the charger")); i++) { f.Motors(); await Task.Delay(10); }
+        Assert.DoesNotContain("must be enabled", pending.IsCompleted ? (await pending).GetRawText() : "");
+        Assert.Contains(f.Rig.Log, line => line.Contains("C2:go-home: ") && line.Contains("one look round for the charger"));
+        cancel.Cancel();
+        f.Rig.Tick();
+        try { await pending.WaitAsync(TimeSpan.FromSeconds(5)); }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
     }
 
     [Fact]
@@ -340,8 +363,10 @@ public sealed class BridgeCommandTests
         Assert.Null(CozmoBridge.GoHomeGoal(f.Robot));
         using var cancel = new CancellationTokenSource();
         var pending = Invoke(bridge, "go-home", "{}", cancel.Token);
-        Assert.Contains(f.Rig.Log, line => line.Contains("C2:go-home: looking around in place with head down"));
-        Assert.DoesNotContain(f.Rig.Log, line => line.Contains("C2:go-home: driving to remembered"));
+        // docs/go-home-plan.md step 3: not placed, he looks once before any drive.
+        for (int i = 0; i < 300 && !f.Rig.Log.Any(line => line.Contains("one look round for the charger")); i++) { f.Motors(); await Task.Delay(10); }
+        Assert.Contains(f.Rig.Log, line => line.Contains("C2:go-home: no room map yet and no charger pose in his current origin: one look round"));
+        Assert.DoesNotContain(f.Rig.Log, line => line.Contains("C2:go-home: driving to the staging spot"));
         cancel.Cancel();
         f.Rig.Tick();
         try { await pending.WaitAsync(TimeSpan.FromSeconds(3)); }
@@ -759,6 +784,81 @@ public sealed class BridgeCommandTests
         var result = await Invoke(bridge, command, json);
         Assert.Equal(code, result.GetProperty("error").GetProperty("code").GetString());
         Assert.Same(initial, f.Robot.ActionList.GetCurrentAction());
+    }
+
+    [Fact]
+    public async Task Camera_settings_returns_to_auto_with_only_auto_given()
+    {
+        // Robot session 2026-12-17: {"auto":true} failed with "Missing argument 'exposureMs'" though the tool says to omit it.
+        using var f = new Fixture();
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        foreach (var args in new[] { """{"auto":true}""", "{}" })
+        {
+            var r = await Invoke(bridge, "camera-settings", args);
+            Assert.False(r.TryGetProperty("error", out _), r.ToString());
+        }
+    }
+
+    [Fact]
+    public async Task Camera_image_reports_the_exposure_in_force_and_whether_auto_is_on()
+    {
+        // Robot sessions 2026-12-19: a hand-set 20 ms / gain 2 was left on unseen; the image now says which is in force.
+        using var f = new Fixture(sourceNvEmpty: true);
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        f.Motors();
+        f.Image(101);
+        Assert.True(bridge.GetCameraImage().Metadata.GetProperty("camera").GetProperty("autoExposure").GetBoolean());
+        var r = await Invoke(bridge, "camera-settings", """{"exposureMs":20,"gain":2}""");
+        Assert.False(r.TryGetProperty("error", out _), r.ToString());
+        f.Motors();
+        f.Image(102);
+        var camera = bridge.GetCameraImage().Metadata.GetProperty("camera");
+        Assert.False(camera.GetProperty("autoExposure").GetBoolean());
+        Assert.True(camera.TryGetProperty("exposureMs", out _));
+        Assert.True(camera.TryGetProperty("maxExposureMs", out _));
+        await Invoke(bridge, "camera-settings", """{"auto":true}""");
+        Assert.True(bridge.GetCameraImage().Metadata.GetProperty("camera").GetProperty("autoExposure").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Go_home_turns_auto_exposure_on_unless_a_caller_hand_set_it()
+    {
+        // Operator 2026-12-19: auto-exposure during go-home looks unless the caller explicitly set otherwise; say which.
+        using var f = new Fixture(sourceNvEmpty: true);
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        f.Motors();
+        Assert.Contains("auto-exposure on", bridge.GoHomeCameraSetup());
+        // Something other than camera-settings left it off: go-home turns it back on.
+        using (f.Rig.Robot.Engine.EnterSynchronousOwner()) f.Rig.Robot.CameraSettings.SetAndDisableAutoExposure(20, 2f);
+        Assert.False(f.Rig.Robot.CameraSettings.AutoExposureEnabled);
+        Assert.Contains("turned it on", bridge.GoHomeCameraSetup());
+        Assert.True(f.Rig.Robot.CameraSettings.AutoExposureEnabled);
+        // A caller's hand-set exposure is left as set, and the stage says so.
+        var r = await Invoke(bridge, "camera-settings", """{"exposureMs":20,"gain":2}""");
+        Assert.False(r.TryGetProperty("error", out _), r.ToString());
+        Assert.Contains("left as set", bridge.GoHomeCameraSetup());
+        Assert.False(f.Rig.Robot.CameraSettings.AutoExposureEnabled);
+        await Invoke(bridge, "camera-settings", """{"auto":true}""");
+        Assert.Contains("auto-exposure on", bridge.GoHomeCameraSetup());
+    }
+
+    [Fact]
+    public void Go_home_holds_mood_reactions_and_releases_them()
+    {
+        // Robot trial 2026-12-19 (4): a hiccup took his actions mid-dock; on the way home they move his lift and head.
+        using var f = new Fixture(sourceNvEmpty: true);
+        using var bridge = new CozmoBridge(f.Rig.Robot);
+        f.Motors();
+        var manager = f.Robot.BehaviorManagerOwner!;
+        Assert.True(manager.IsReactionTriggerEnabled(Cozmo.Robot.Behavior.ReactionTrigger.Hiccup));
+        using (var held = bridge.GoHomeReactionLock(f.Robot))
+        {
+            Assert.NotNull(held);
+            Assert.False(manager.IsReactionTriggerEnabled(Cozmo.Robot.Behavior.ReactionTrigger.Hiccup));
+            Assert.False(manager.IsReactionTriggerEnabled(Cozmo.Robot.Behavior.ReactionTrigger.Frustration));
+            Assert.True(manager.IsReactionTriggerEnabled(Cozmo.Robot.Behavior.ReactionTrigger.UnexpectedMovement));
+        }
+        Assert.True(manager.IsReactionTriggerEnabled(Cozmo.Robot.Behavior.ReactionTrigger.Hiccup));
     }
 
     internal static Task<JsonElement> Invoke(CozmoBridge bridge, string command, string args, CancellationToken token = default)

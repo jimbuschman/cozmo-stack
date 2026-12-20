@@ -64,6 +64,7 @@ public sealed partial class CozmoBridge
             localized=pose.ValueKind==JsonValueKind.Object?(bool?)(Stamp(pose,"localizedToObjectId") is not null):null,
             isCarrying=BoolField(state,"isCarrying"),carriedObjectId=Stamp(state,"carriedObjectId"),
             batteryVolts=Rounded(state,"batteryVolts",3),isOnCharger=BoolField(state,"isOnCharger"),isCharging=BoolField(state,"isCharging"),
+            battery=Field(state,"battery"),
             headRadians=headRadians is float h&&float.IsFinite(h)?(double?)Math.Round(h,3):null,
             liftHeightMm=liftHeightMm is float l&&float.IsFinite(l)?(double?)Math.Round(l,1):null,
             safety=new {offTreadsState=TextField(physical,"offTreadsState"),cliffDetected=BoolField(physical,"cliffDetected"),moving=BoolField(physical,"moving"),reaction=TextField(state,"reaction")},

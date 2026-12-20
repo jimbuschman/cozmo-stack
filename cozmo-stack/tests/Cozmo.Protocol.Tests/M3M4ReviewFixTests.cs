@@ -336,7 +336,8 @@ public sealed class M3M4ReviewFixTests
         finally { f.Vision.SkipProcessorPass=false; }
         Assert.True(SpinWait.SpinUntil(()=>f.Vision.FramesProcessed>0,TimeSpan.FromSeconds(5)));
         Assert.NotEmpty(f.Vision.LastResult!.Markers);Assert.Equal(0,worldCalls);
-        Assert.Contains(f.Logs,e=>e.Name=="VisionComponent.UpdateVisionMarkers.OldOrigin");
+        // The log entry can land just after the frame counter (full-suite run 2026-12-17): wait for it.
+        Assert.True(SpinWait.SpinUntil(()=>f.Logs.Any(e=>e.Name=="VisionComponent.UpdateVisionMarkers.OldOrigin"),TimeSpan.FromSeconds(5)));
     }
 
     // The supplied observer pauses the worker only; camera packets and both handoffs use the real path.

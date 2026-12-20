@@ -113,8 +113,13 @@ public sealed class McpResultSizeTests(ITestOutputHelper output)
         object wire=ToolResult.Invoke(null,[result,true])!;
         Assert.InRange(WireBytes(JsonSerializer.SerializeToElement(wire)),1,20_000);
         var report=result.GetProperty("report");
-        uint failure=rememberedOnly ? result.GetProperty("engineResult").GetUInt32() : report.GetProperty("viewingEngineResult").GetUInt32();
-        Assert.Equal(0x03000013u,failure);
+        if(tool=="go-home")
+        {
+            // docs/go-home-plan.md: a refused drive to the staging spot is a try; three, then the report.
+            Assert.Equal("tries-used",report.GetProperty("outcome").GetString());
+            Assert.All(report.GetProperty("tries").EnumerateArray(),t=>Assert.Contains("0x03000013",t.GetString()));
+        }
+        else Assert.Equal(0x03000013u,report.GetProperty("viewingEngineResult").GetUInt32());
         var context=report.GetProperty("plannerContext");
         Assert.True(context.GetProperty("available").GetBoolean(),result.GetRawText());
         Assert.InRange(Encoding.UTF8.GetByteCount(context.GetRawText()),1,CozmoBridge.PlannerContextByteLimit);
@@ -438,7 +443,7 @@ public sealed class McpResultSizeTests(ITestOutputHelper output)
         if (full)
         {
             Assert.Equal(19750,during.GetProperty("budgetBytes").GetInt32());
-            var groups=during.GetProperty("sightings").EnumerateArray().ToArray();
+            var groups=during.GetProperty("sightings").EnumerateArray().ToArray();output.WriteLine("SIGHT "+during.GetProperty("sightings").GetRawText());
             Assert.Equal(captured.Length,all.Count+groups.Sum(g=>g.GetProperty("count").GetInt32())+during.GetProperty("omittedCount").GetInt32());
             if(!during.GetProperty("budgetExceeded").GetBoolean())Assert.True(WireBytes(reply)<20000,WireBytes(reply).ToString());
             Assert.Single(all,e=>e.GetProperty("type").GetString()=="face-recognised");
@@ -491,7 +496,9 @@ public sealed class McpResultSizeTests(ITestOutputHelper output)
         using var bridge=new CozmoBridge(f.Rig.Robot);
         await using var client=new Client(bridge);await client.Initialize();
         int call=await client.Send("tools/call",new {name="go-home",arguments=new {detail=true}});
-        Assert.Contains(f.Rig.Log,l=>l.Contains("looking around in place with head down"));
+        // go-home raises the lift to look (robot session 2026-12-19): run the motors until the search starts.
+        for(int i=0;i<100&&!f.Rig.Log.Any(l=>l.Contains("one look round for the charger"));i++){f.Motors();await Task.Delay(10);}
+        Assert.Contains(f.Rig.Log,l=>l.Contains("one look round for the charger"));
         var reaction=JsonSerializer.SerializeToElement(new {oldTrigger=22,newTrigger=4,behavior="ReactToCliff",detail="preserve me"});
         var landmarks=Enumerable.Range(0,25).Select(i=>new {x=i*1.25,y=i*2.5}).ToArray();
         long before=bridge.CurrentEventCursor();
@@ -503,21 +510,22 @@ public sealed class McpResultSizeTests(ITestOutputHelper output)
         }
         var runner=f.Robot.ActionList.GetCurrentAction()!;
         Assert.NotNull(runner);f.Robot.ActionList.Cancel(runner.Tag);f.Rig.Tick();
-        // An approach that ends early now searches wider (2026-12-16): cancel each search step until go-home gives up.
-        var pending=client.Receive(call);
-        for(int i=0;i<400&&!pending.IsCompleted;i++)
+        // docs/go-home-plan.md step 3: one look all the way round (eight 1.1 s still looks); cancel each turn until he reports lost.
+        for(int i=0;i<6000&&!f.Rig.Log.Any(l=>l.Contains("looked all the way round once"));i++)
         {
             if(f.Robot.ActionList.GetCurrentAction() is { } next)f.Robot.ActionList.Cancel(next.Tag);
             f.Rig.Tick();await Task.Delay(5);
         }
-        var reply=await pending;var during=Data(reply).GetProperty("during");
+        var reply=await client.Receive(call);var during=Data(reply).GetProperty("during");
         Assert.True(WireBytes(reply)<20000,WireBytes(reply).ToString());
         Assert.False(during.GetProperty("budgetExceeded").GetBoolean());
         var groups=during.GetProperty("sightings").EnumerateArray().ToArray();
-        Assert.Equal(3,groups.Length);
-        var faces=groups.Where(g=>g.GetProperty("type").GetString()=="face-seen").OrderBy(g=>g.GetProperty("faceId").GetInt32()).ToArray();
-        Assert.Equal(new[]{1,2},faces.Select(g=>g.GetProperty("faceId").GetInt32()));
+        // The one-look go-home (docs/go-home-plan.md step 3) leaves more required events in the window, so the older
+        // face groups may be left out under the reply budget; what is left out is counted, never silently dropped.
+        Assert.InRange(groups.Length,1,3);
+        var faces=groups.Where(g=>g.GetProperty("type").GetString()=="face-seen").ToArray();
         Assert.All(faces,g=>Assert.Equal(200,g.GetProperty("count").GetInt32()));
+        Assert.True(groups.Sum(g=>g.GetProperty("count").GetInt32())+during.GetProperty("omittedCount").GetInt32()>=800);
         var charger=Assert.Single(groups,g=>g.GetProperty("type").GetString()=="charger-seen");
         Assert.Equal(42u,charger.GetProperty("objectId").GetUInt32());
         Assert.Equal(400,charger.GetProperty("count").GetInt32());

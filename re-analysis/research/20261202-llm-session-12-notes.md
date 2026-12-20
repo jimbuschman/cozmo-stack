@@ -49,7 +49,7 @@ Pass/fail follows engine signals. Everything else is an observation.
 
 ### Others
 
-- **C1. Cube radio state is inconsistent.** At 02:31:31 cube-tapped arrived for worldObjectId 1 with `connected: true` while being picked up and moved, but with `moving: false` and no object-moved event. get_state then showed it `connected: false`, and set-cube-lights was refused ("No connected cube with world ID 1"). Earlier, cube 1 (untouched) reported taps from driving vibration, and one of them cancelled a drive.
+- **C1. Cube radio state is inconsistent.** At 02:31:31 cube-tapped arrived for worldObjectId 1 with `connected: true` while being picked up and moved, but with `moving: false` and no object-moved event. get_state then showed it `connected: false`, and set-cube-lights was refused ("No connected cube with world ID 1"). Earlier, cube 1 (untouched) reported taps from driving vibration, and one of them cancelled a drive. After a bridge/robot restart (02:49), the same cube reported `cube-moved` normally (02:49:06). So the missing move event points at a stale connection state before the restart, not a missing event path.
 - **R1. Drift estimate is inflated.** 998 mm estimated against a 29 mm correction. The wheel-mismatch term may be accumulating during in-place turns or Freeplay animations.
 - **F1. find-person summary for an unnamed face** reads "Cozmo found  and turned toward the face" (empty name). It should say something like "found a face".
 - **Pickup → Falling.** Putting him down gave InAir → Falling (0.2 s) → OnTreads and ReactToImpact (02:27:54), as earlier in this session when carried. Possibly the engine's own behaviour; needs checking against the off-treads thresholds before calling it a bug.

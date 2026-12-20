@@ -95,6 +95,7 @@ public sealed class CozmoSensors
             return(result==0?HistoryLookupResult.Ok:result==0x06000000?HistoryLookupResult.OriginMismatch:HistoryLookupResult.Failure,new Vision.Pose3d(value.Pose));
         };
         UnexpectedMovement.CurrentRobotPose=()=>_robot.Engine.Robot is {} er?new Vision.Pose3d(er.MainPose):null;
+        UnexpectedMovement.RewindRecent=()=>_robot.Engine.Options.C2.RewindRecent;
 
     }
 
@@ -106,6 +107,9 @@ public sealed class CozmoSensors
     public event Action<bool>? PickedUpChanged;
     /// <summary>Raised when the robot arrives on, or leaves, the charger contacts.</summary>
     public event Action<bool>? OnChargerChanged;
+    private int _contactCloses;
+    /// <summary>How many times the charger contacts have closed since connecting; a brief brush counts.</summary>
+    public int ChargerContactCloses => Volatile.Read(ref _contactCloses);
 
     // fidelity: M4-019
     /// <summary>
@@ -238,6 +242,14 @@ public sealed class CozmoSensors
     /// <summary>Raised when the detector decides the body moved against its wheels: the engine's <c>UnexpectedMovement</c>.</summary>
     public event Action<UnexpectedMovementReport>? UnexpectedMovementDetected;
     internal event Action<UnexpectedMovementReport>? UnexpectedMovementDetectedInternal;
+
+    /// <summary>
+    /// Raised with the distance (mm) his wheels drove while his body did not follow, where the bump detector is held
+    /// off: a back-up onto the charger that never climbed the ramp (treads slipping at the lip). Odometry counted
+    /// that ground, so anything tracking his position should trust it less by about this much.
+    /// </summary>
+    public event Action<double>? WheelSlipDetected;
+    internal void ReportWheelSlip(double mm) { if (mm > 0) _robot.Engine.QueueAppEvent(WheelSlipDetected, mm); }
 
     /// <summary>
     /// Raised for a <see cref="MotorCalibration"/> report that says a calibration <b>started</b> and was
@@ -1306,7 +1318,7 @@ public sealed class CozmoSensors
                     break;
                 }
                 if (picked != _lastPickedUp) { _lastPickedUp = picked; PickedUpChanged?.Invoke(picked); }
-                if (charger != _lastOnCharger) { _lastOnCharger = charger; OnChargerChanged?.Invoke(charger); }
+                if (charger != _lastOnCharger) { _lastOnCharger = charger; if (charger) Interlocked.Increment(ref _contactCloses); OnChargerChanged?.Invoke(charger); }
                 if (falling != _lastFalling) { _lastFalling = falling; FallingChanged?.Invoke(falling); }
                 break;
         }

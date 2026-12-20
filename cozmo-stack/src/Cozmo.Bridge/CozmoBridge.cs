@@ -186,11 +186,12 @@ public sealed partial class CozmoBridge
             chargerLocalization = connected && Robot.Engine.Options.C2.ChargerLocalize ? Robot.Engine.Robot?.LastC2ChargerLocalization : null,
             headingScale = connected && Robot.Engine.Options.C2.HeadingScale ? Robot.Engine.Robot?.C2HeadingScaleSnapshot() : null,
             cliffHoldActive = connected && Robot.Engine.Robot?.C2CliffHoldActive == true,
-            connection = new { connected, ready = connected && Robot.Engine.IsReadyDelivered, link = Robot.Transport.State.ToString() },
+            connection = ConnectionView(connected),
             pose = ReadWorldPose(),
             drift = connected && Robot.Engine.Options.C2.MapReanchor && Robot.Engine.Robot is { } driftOwner ?
                 DriftSummary(driftOwner.C2Drift.Snapshot()) : null,
             batteryVolts = raw?.BatteryVoltage,
+            battery = BatteryReading(connected, raw),
             camera = new
             {
                 colorMode = Robot.Engine.LastSentColorImages switch { true => "color", false => "grayscale", _ => "engine-default" },

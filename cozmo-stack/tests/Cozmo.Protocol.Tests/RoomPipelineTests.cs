@@ -131,6 +131,7 @@ public class RoomPipelineTests(ITestOutputHelper output)
 
         // Picked up, put down 60 mm away, turned; the engine starts a new origin at identity.
         Tick(l, 1, ringCentre, onTreads: false);
+        _t += 2; // carried: off the treads longer than a tip (RoomLocalizer.TipMaxOffTreads)
         var truth = ringCentre.Compose(new Pose2(40, 45, 0.5));
         Tick(l, 2, Pose2.Identity);
         Assert.Equal(RoomLocalization.Lost, l.Snapshot().State);
@@ -164,6 +165,7 @@ public class RoomPipelineTests(ITestOutputHelper output)
         v.Process(Now, 1, p, 0, room.See(p, 0));
         var centre = BuildRing(room, l, v, p);
         Tick(l, 1, centre, onTreads: false);
+        _t += 2; // carried: off the treads longer than a tip (RoomLocalizer.TipMaxOffTreads)
         Tick(l, 2, Pose2.Identity);
         Assert.Equal(RoomLocalization.Lost, l.Snapshot().State);
 
@@ -196,6 +198,7 @@ public class RoomPipelineTests(ITestOutputHelper output)
         v.Process(Now, 1, p, 0, room.See(p, 0));
         var c = BuildRing(room, l, v, p);
         Tick(l, 1, c, onTreads: false);
+        _t += 2; // carried: off the treads longer than a tip (RoomLocalizer.TipMaxOffTreads)
         Tick(l, 2, Pose2.Identity);
         var e = Pose2.Identity;
         for (int i = 0; i < 12; i++)

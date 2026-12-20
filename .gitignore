@@ -53,3 +53,12 @@ __pycache__/
 /re-analysis/research/20261005-jsoncpp-qemu-arm
 /re-analysis/research/_*_dependencies/
 /re-analysis/research/20261005-converter-lineage-source/
+
+# Robot session recordings (multi-GB each; the folder is ~84 GB) stay local. Earlier hand-picked ones stay tracked.
+/re-analysis/acceptance/hardware/*/
+# Agent scratch inside the solution folder, local machine files
+/cozmo-stack/.scratch/
+/.codex-attachments/
+/.mcp.json
+*.lnk
+/re-analysis/acceptance/hardware/*.zip

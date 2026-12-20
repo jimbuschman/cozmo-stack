@@ -1186,14 +1186,61 @@ public sealed partial class VisionSystem : IDisposable
     /// </summary>
     /// <summary>
     /// C2:marker-plain-retry (our design; no engine counterpart). When the frame was dark, so detection ran on the CLAHE
-    /// image (<see cref="SelectMarkerImage"/>), and that pass found no marker, run the detector on the plain frame.
-    /// Returns the plain frame's markers when it found any, otherwise null (the engine's empty result stands).
+    /// image (<see cref="SelectMarkerImage"/>), and that pass found no marker, run the detector on the plain frame, and
+    /// when that finds none either, on the plain frame upsampled 2x (corners mapped back to the frame).
+    /// Returns the markers found, otherwise null (the engine's empty result stands).
     /// </summary>
-    internal static IReadOnlyList<ObservedMarker>? C2MarkerPlainRetry(MarkerDetector detector, GrayImage gray, GrayImage markerImage, IReadOnlyList<ObservedMarker> claheMarkers, uint timestamp)
+    internal static IReadOnlyList<ObservedMarker>? C2MarkerPlainRetry(MarkerDetector detector, GrayImage gray, GrayImage markerImage, IReadOnlyList<ObservedMarker> claheMarkers, uint timestamp, bool upsample = true)
+        => C2MarkerPlainRetry(detector, gray, markerImage, claheMarkers, timestamp, () => upsample, out _);
+
+    /// <param name="upsampleDue">Asked only when the plain pass found nothing; true runs the 2x pass (the caller rate-limits it).</param>
+    /// <param name="upsampled">True when the markers came from the 2x pass (the stack-log says which pass found them).</param>
+    internal static IReadOnlyList<ObservedMarker>? C2MarkerPlainRetry(MarkerDetector detector, GrayImage gray, GrayImage markerImage, IReadOnlyList<ObservedMarker> claheMarkers, uint timestamp, Func<bool> upsampleDue, out bool upsampled)
     {
+        upsampled = false;
         if (claheMarkers.Count > 0 || ReferenceEquals(markerImage, gray)) return null;
         var plain = detector.Detect(gray, timestamp);
-        return detector.LastResult == 0 && plain.Count > 0 ? plain : null;
+        if (detector.LastResult != 0) return null;
+        if (plain.Count > 0) return plain;
+        if (!upsampleDue()) return null;
+        // Robot session 2026-12-18 (night, charger 25 cm ahead, 20 ms / gain 2): the marker is 26x19 px with a 1-2 px dark
+        // border, and sensor noise broke that border in 3 of 6 frames (the ring split, or the quad trace leaked through a
+        // gap). At twice the size the border is 3-4 px and closed: 6 of 6. Detect there and map the corners back.
+        // That pass costs ~80-90 ms on this host, so the caller runs it at most every C2UpsampleEveryMs.
+        var big = detector.Detect(Upsample2x(gray), timestamp);
+        if (detector.LastResult != 0 || big.Count == 0) return null;
+        upsampled = true;
+        static Vec2 Half(Vec2 p) => new((p.X + 0.5) / 2 - 0.5, (p.Y + 0.5) / 2 - 0.5);
+        return big.Select(m => m with { Corners = m.Corners.Select(Half).ToArray() }).ToList();
+    }
+
+    internal const uint C2UpsampleEveryMs = 250;
+    private uint? _c2LastUpsampleAt;
+    private bool C2UpsampleDue(uint timestamp)
+    {
+        if (_c2LastUpsampleAt is uint last && unchecked(timestamp - last) < C2UpsampleEveryMs) return false;
+        _c2LastUpsampleAt = timestamp; return true;
+    }
+
+    /// <summary>Bilinear 2x upsample, pixel centres aligned (source x = (X + 0.5) / 2 - 0.5, edges clamped).</summary>
+    internal static GrayImage Upsample2x(GrayImage src)
+    {
+        int w = src.Width, h = src.Height, W = w * 2, H = h * 2;
+        var dst = new byte[W * H];
+        for (int Y = 0; Y < H; Y++)
+        {
+            double sy = Math.Clamp((Y + 0.5) / 2 - 0.5, 0, h - 1);
+            int y0 = (int)sy, y1 = Math.Min(y0 + 1, h - 1); double fy = sy - y0;
+            for (int X = 0; X < W; X++)
+            {
+                double sx = Math.Clamp((X + 0.5) / 2 - 0.5, 0, w - 1);
+                int x0 = (int)sx, x1 = Math.Min(x0 + 1, w - 1); double fx = sx - x0;
+                double top = src.Pixels[y0 * w + x0] * (1 - fx) + src.Pixels[y0 * w + x1] * fx;
+                double bottom = src.Pixels[y1 * w + x0] * (1 - fx) + src.Pixels[y1 * w + x1] * fx;
+                dst[Y * W + X] = (byte)Math.Round(top * (1 - fy) + bottom * fy);
+            }
+        }
+        return new GrayImage(W, H, dst);
     }
 
     internal static GrayImage SelectMarkerImage(GrayImage image)
@@ -2214,10 +2261,10 @@ public sealed partial class VisionSystem : IDisposable
                 if(queueForEngine)_robot.Engine.EmitSourceLog(EngineLogLevel.Warning,null,"VisionComponent.UpdateVisionSystem.UpdateFailed","");
                 return null;
             }
-            if(markerMode && _robot.Engine.Options.C2.MarkerPlainRetry && C2MarkerPlainRetry(Detector,gray,markerImage,markers,timestamp) is {} plain)
+            if(markerMode && _robot.Engine.Options.C2.MarkerPlainRetry && C2MarkerPlainRetry(Detector,gray,markerImage,markers,timestamp,()=>C2UpsampleDue(timestamp),out bool upsampled) is {} plain)
             {
                 markers=plain;
-                _robot.Engine.EmitStackLog($"{CozmoC2Settings.MarkerPlainRetryName}: t={timestamp} CLAHE pass found no marker; plain frame found {plain.Count} ({string.Join(',',plain.Select(m=>m.Code))})");
+                _robot.Engine.EmitStackLog($"{CozmoC2Settings.MarkerPlainRetryName}: t={timestamp} CLAHE pass found no marker; {(upsampled?"plain frame at 2x":"plain frame")} found {plain.Count} ({string.Join(',',plain.Select(m=>m.Code))})");
             }
             foreach(var marker in markers)qualityRectangles.Add(NativeQualityRectangles.Marker(marker)); // raw quad, before correction
             int markerQualityCount=qualityRectangles.Count;

@@ -1,0 +1,1210 @@
+{
+  "capstone": "6.0.0",
+  "compiler": "Zig 0.13.0",
+  "packages": {
+    "1299": {
+      "native_crc_count": 187,
+      "native_decoded_bytes": 374784,
+      "images": {
+        "body": {
+          "entry_file_offset": 2100,
+          "instructions": [
+            {
+              "address": "0x18834",
+              "bytes": "0321",
+              "instruction": "movs r1, #3"
+            },
+            {
+              "address": "0x18836",
+              "bytes": "0b48",
+              "instruction": "ldr r0, [pc, #0x2c]"
+            },
+            {
+              "address": "0x18838",
+              "bytes": "0268",
+              "instruction": "ldr r2, [r0]"
+            },
+            {
+              "address": "0x1883a",
+              "bytes": "0a43",
+              "instruction": "orrs r2, r1"
+            }
+          ],
+          "printable_runs_ge8": 41,
+          "sample_strings": []
+        },
+        "rtip": {
+          "entry_file_offset": 52,
+          "instructions": [
+            {
+              "address": "0x1034",
+              "bytes": "72b6",
+              "instruction": "cpsid i"
+            },
+            {
+              "address": "0x1036",
+              "bytes": "1948",
+              "instruction": "ldr r0, [pc, #0x64]"
+            },
+            {
+              "address": "0x1038",
+              "bytes": "1949",
+              "instruction": "ldr r1, [pc, #0x64]"
+            },
+            {
+              "address": "0x103a",
+              "bytes": "4ff0ff32",
+              "instruction": "mov.w r2, #0xffffffff"
+            }
+          ],
+          "printable_runs_ge8": 11,
+          "sample_strings": []
+        },
+        "wifi": {
+          "entry_file_offset": 243044,
+          "instructions": [
+            {
+              "address": "0x40100004",
+              "bytes": "21ffff",
+              "instruction": "l32r a2, . 0x40100000"
+            },
+            {
+              "address": "0x40100007",
+              "bytes": "20e713",
+              "instruction": "wsr a2, vecbase"
+            },
+            {
+              "address": "0x4010000a",
+              "bytes": "055f00",
+              "instruction": "call0 . +0x5f4"
+            },
+            {
+              "address": "0x4010000d",
+              "bytes": "000000",
+              "instruction": "ill "
+            }
+          ],
+          "printable_runs_ge8": 596,
+          "sample_strings": [
+            [
+              218464,
+              "failed: need boot >= 1.3"
+            ],
+            [
+              218592,
+              "reboot to use test bin @ %x"
+            ],
+            [
+              218656,
+              "reboot to use"
+            ],
+            [
+              219232,
+              "Firmware ONLY supports ESP8266!!!"
+            ],
+            [
+              220161,
+              "SDK ver: %s compiled @ May 17 2016 19:23:54"
+            ],
+            [
+              220288,
+              "need boot 1.4+"
+            ]
+          ]
+        }
+      }
+    },
+    "1859": {
+      "native_crc_count": 188,
+      "native_decoded_bytes": 376832,
+      "images": {
+        "body": {
+          "entry_file_offset": 2096,
+          "instructions": [
+            {
+              "address": "0x18830",
+              "bytes": "0321",
+              "instruction": "movs r1, #3"
+            },
+            {
+              "address": "0x18832",
+              "bytes": "0b48",
+              "instruction": "ldr r0, [pc, #0x2c]"
+            },
+            {
+              "address": "0x18834",
+              "bytes": "0268",
+              "instruction": "ldr r2, [r0]"
+            },
+            {
+              "address": "0x18836",
+              "bytes": "0a43",
+              "instruction": "orrs r2, r1"
+            }
+          ],
+          "printable_runs_ge8": 42,
+          "sample_strings": []
+        },
+        "rtip": {
+          "entry_file_offset": 52,
+          "instructions": [
+            {
+              "address": "0x1034",
+              "bytes": "72b6",
+              "instruction": "cpsid i"
+            },
+            {
+              "address": "0x1036",
+              "bytes": "1948",
+              "instruction": "ldr r0, [pc, #0x64]"
+            },
+            {
+              "address": "0x1038",
+              "bytes": "1949",
+              "instruction": "ldr r1, [pc, #0x64]"
+            },
+            {
+              "address": "0x103a",
+              "bytes": "4ff0ff32",
+              "instruction": "mov.w r2, #0xffffffff"
+            }
+          ],
+          "printable_runs_ge8": 12,
+          "sample_strings": []
+        },
+        "wifi": {
+          "entry_file_offset": 244708,
+          "instructions": [
+            {
+              "address": "0x40100004",
+              "bytes": "21ffff",
+              "instruction": "l32r a2, . 0x40100000"
+            },
+            {
+              "address": "0x40100007",
+              "bytes": "20e713",
+              "instruction": "wsr a2, vecbase"
+            },
+            {
+              "address": "0x4010000a",
+              "bytes": "055f00",
+              "instruction": "call0 . +0x5f4"
+            },
+            {
+              "address": "0x4010000d",
+              "bytes": "000000",
+              "instruction": "ill "
+            }
+          ],
+          "printable_runs_ge8": 607,
+          "sample_strings": [
+            [
+              220048,
+              "failed: need boot >= 1.3"
+            ],
+            [
+              220176,
+              "reboot to use test bin @ %x"
+            ],
+            [
+              220240,
+              "reboot to use"
+            ],
+            [
+              220816,
+              "Firmware ONLY supports ESP8266!!!"
+            ],
+            [
+              221745,
+              "SDK ver: %s compiled @ May 17 2016 19:23:54"
+            ],
+            [
+              221872,
+              "need boot 1.4+"
+            ]
+          ]
+        }
+      }
+    },
+    "1889": {
+      "native_crc_count": 184,
+      "native_decoded_bytes": 368640,
+      "images": {
+        "body": {
+          "entry_file_offset": 2072,
+          "instructions": [
+            {
+              "address": "0x18818",
+              "bytes": "0321",
+              "instruction": "movs r1, #3"
+            },
+            {
+              "address": "0x1881a",
+              "bytes": "0b48",
+              "instruction": "ldr r0, [pc, #0x2c]"
+            },
+            {
+              "address": "0x1881c",
+              "bytes": "0268",
+              "instruction": "ldr r2, [r0]"
+            },
+            {
+              "address": "0x1881e",
+              "bytes": "0a43",
+              "instruction": "orrs r2, r1"
+            }
+          ],
+          "printable_runs_ge8": 18,
+          "sample_strings": []
+        },
+        "rtip": {
+          "entry_file_offset": 52,
+          "instructions": [
+            {
+              "address": "0x1034",
+              "bytes": "72b6",
+              "instruction": "cpsid i"
+            },
+            {
+              "address": "0x1036",
+              "bytes": "1948",
+              "instruction": "ldr r0, [pc, #0x64]"
+            },
+            {
+              "address": "0x1038",
+              "bytes": "1949",
+              "instruction": "ldr r1, [pc, #0x64]"
+            },
+            {
+              "address": "0x103a",
+              "bytes": "4ff0ff32",
+              "instruction": "mov.w r2, #0xffffffff"
+            }
+          ],
+          "printable_runs_ge8": 11,
+          "sample_strings": []
+        },
+        "wifi": {
+          "entry_file_offset": 240596,
+          "instructions": [
+            {
+              "address": "0x40100004",
+              "bytes": "21ffff",
+              "instruction": "l32r a2, . 0x40100000"
+            },
+            {
+              "address": "0x40100007",
+              "bytes": "20e713",
+              "instruction": "wsr a2, vecbase"
+            },
+            {
+              "address": "0x4010000a",
+              "bytes": "055f00",
+              "instruction": "call0 . +0x5f4"
+            },
+            {
+              "address": "0x4010000d",
+              "bytes": "000000",
+              "instruction": "ill "
+            }
+          ],
+          "printable_runs_ge8": 615,
+          "sample_strings": [
+            [
+              219200,
+              "failed: need boot >= 1.3"
+            ],
+            [
+              219328,
+              "reboot to use test bin @ %x"
+            ],
+            [
+              219392,
+              "reboot to use"
+            ],
+            [
+              219968,
+              "Firmware ONLY supports ESP8266!!!"
+            ],
+            [
+              220897,
+              "SDK ver: %s compiled @ May 17 2016 19:23:54"
+            ],
+            [
+              221024,
+              "need boot 1.4+"
+            ]
+          ]
+        }
+      }
+    },
+    "2158": {
+      "native_crc_count": 184,
+      "native_decoded_bytes": 368640,
+      "images": {
+        "body": {
+          "entry_file_offset": 2072,
+          "instructions": [
+            {
+              "address": "0x18818",
+              "bytes": "0321",
+              "instruction": "movs r1, #3"
+            },
+            {
+              "address": "0x1881a",
+              "bytes": "0b48",
+              "instruction": "ldr r0, [pc, #0x2c]"
+            },
+            {
+              "address": "0x1881c",
+              "bytes": "0268",
+              "instruction": "ldr r2, [r0]"
+            },
+            {
+              "address": "0x1881e",
+              "bytes": "0a43",
+              "instruction": "orrs r2, r1"
+            }
+          ],
+          "printable_runs_ge8": 16,
+          "sample_strings": []
+        },
+        "rtip": {
+          "entry_file_offset": 52,
+          "instructions": [
+            {
+              "address": "0x1034",
+              "bytes": "72b6",
+              "instruction": "cpsid i"
+            },
+            {
+              "address": "0x1036",
+              "bytes": "1948",
+              "instruction": "ldr r0, [pc, #0x64]"
+            },
+            {
+              "address": "0x1038",
+              "bytes": "1949",
+              "instruction": "ldr r1, [pc, #0x64]"
+            },
+            {
+              "address": "0x103a",
+              "bytes": "4ff0ff32",
+              "instruction": "mov.w r2, #0xffffffff"
+            }
+          ],
+          "printable_runs_ge8": 11,
+          "sample_strings": []
+        },
+        "wifi": {
+          "entry_file_offset": 241652,
+          "instructions": [
+            {
+              "address": "0x40100004",
+              "bytes": "21ffff",
+              "instruction": "l32r a2, . 0x40100000"
+            },
+            {
+              "address": "0x40100007",
+              "bytes": "20e713",
+              "instruction": "wsr a2, vecbase"
+            },
+            {
+              "address": "0x4010000a",
+              "bytes": "055f00",
+              "instruction": "call0 . +0x5f4"
+            },
+            {
+              "address": "0x4010000d",
+              "bytes": "000000",
+              "instruction": "ill "
+            }
+          ],
+          "printable_runs_ge8": 608,
+          "sample_strings": [
+            [
+              220160,
+              "failed: need boot >= 1.3"
+            ],
+            [
+              220288,
+              "reboot to use test bin @ %x"
+            ],
+            [
+              220352,
+              "reboot to use"
+            ],
+            [
+              220928,
+              "Firmware ONLY supports ESP8266!!!"
+            ],
+            [
+              221857,
+              "SDK ver: %s compiled @ May 17 2016 19:23:54"
+            ],
+            [
+              221984,
+              "need boot 1.4+"
+            ]
+          ]
+        }
+      }
+    },
+    "2214": {
+      "native_crc_count": 184,
+      "native_decoded_bytes": 368640,
+      "images": {
+        "body": {
+          "entry_file_offset": 2072,
+          "instructions": [
+            {
+              "address": "0x18818",
+              "bytes": "0321",
+              "instruction": "movs r1, #3"
+            },
+            {
+              "address": "0x1881a",
+              "bytes": "0b48",
+              "instruction": "ldr r0, [pc, #0x2c]"
+            },
+            {
+              "address": "0x1881c",
+              "bytes": "0268",
+              "instruction": "ldr r2, [r0]"
+            },
+            {
+              "address": "0x1881e",
+              "bytes": "0a43",
+              "instruction": "orrs r2, r1"
+            }
+          ],
+          "printable_runs_ge8": 16,
+          "sample_strings": []
+        },
+        "rtip": {
+          "entry_file_offset": 52,
+          "instructions": [
+            {
+              "address": "0x1034",
+              "bytes": "72b6",
+              "instruction": "cpsid i"
+            },
+            {
+              "address": "0x1036",
+              "bytes": "1948",
+              "instruction": "ldr r0, [pc, #0x64]"
+            },
+            {
+              "address": "0x1038",
+              "bytes": "1949",
+              "instruction": "ldr r1, [pc, #0x64]"
+            },
+            {
+              "address": "0x103a",
+              "bytes": "4ff0ff32",
+              "instruction": "mov.w r2, #0xffffffff"
+            }
+          ],
+          "printable_runs_ge8": 11,
+          "sample_strings": []
+        },
+        "wifi": {
+          "entry_file_offset": 241652,
+          "instructions": [
+            {
+              "address": "0x40100004",
+              "bytes": "21ffff",
+              "instruction": "l32r a2, . 0x40100000"
+            },
+            {
+              "address": "0x40100007",
+              "bytes": "20e713",
+              "instruction": "wsr a2, vecbase"
+            },
+            {
+              "address": "0x4010000a",
+              "bytes": "055f00",
+              "instruction": "call0 . +0x5f4"
+            },
+            {
+              "address": "0x4010000d",
+              "bytes": "000000",
+              "instruction": "ill "
+            }
+          ],
+          "printable_runs_ge8": 608,
+          "sample_strings": [
+            [
+              220160,
+              "failed: need boot >= 1.3"
+            ],
+            [
+              220288,
+              "reboot to use test bin @ %x"
+            ],
+            [
+              220352,
+              "reboot to use"
+            ],
+            [
+              220928,
+              "Firmware ONLY supports ESP8266!!!"
+            ],
+            [
+              221857,
+              "SDK ver: %s compiled @ May 17 2016 19:23:54"
+            ],
+            [
+              221984,
+              "need boot 1.4+"
+            ]
+          ]
+        }
+      }
+    },
+    "2380": {
+      "native_crc_count": 186,
+      "native_decoded_bytes": 372736,
+      "images": {
+        "body": {
+          "entry_file_offset": 2072,
+          "instructions": [
+            {
+              "address": "0x18818",
+              "bytes": "0321",
+              "instruction": "movs r1, #3"
+            },
+            {
+              "address": "0x1881a",
+              "bytes": "0b48",
+              "instruction": "ldr r0, [pc, #0x2c]"
+            },
+            {
+              "address": "0x1881c",
+              "bytes": "0268",
+              "instruction": "ldr r2, [r0]"
+            },
+            {
+              "address": "0x1881e",
+              "bytes": "0a43",
+              "instruction": "orrs r2, r1"
+            }
+          ],
+          "printable_runs_ge8": 16,
+          "sample_strings": []
+        },
+        "rtip": {
+          "entry_file_offset": 52,
+          "instructions": [
+            {
+              "address": "0x1034",
+              "bytes": "72b6",
+              "instruction": "cpsid i"
+            },
+            {
+              "address": "0x1036",
+              "bytes": "1948",
+              "instruction": "ldr r0, [pc, #0x64]"
+            },
+            {
+              "address": "0x1038",
+              "bytes": "1949",
+              "instruction": "ldr r1, [pc, #0x64]"
+            },
+            {
+              "address": "0x103a",
+              "bytes": "4ff0ff32",
+              "instruction": "mov.w r2, #0xffffffff"
+            }
+          ],
+          "printable_runs_ge8": 11,
+          "sample_strings": []
+        },
+        "wifi": {
+          "entry_file_offset": 244420,
+          "instructions": [
+            {
+              "address": "0x40100004",
+              "bytes": "21ffff",
+              "instruction": "l32r a2, . 0x40100000"
+            },
+            {
+              "address": "0x40100007",
+              "bytes": "20e713",
+              "instruction": "wsr a2, vecbase"
+            },
+            {
+              "address": "0x4010000a",
+              "bytes": "055f00",
+              "instruction": "call0 . +0x5f4"
+            },
+            {
+              "address": "0x4010000d",
+              "bytes": "000000",
+              "instruction": "ill "
+            }
+          ],
+          "printable_runs_ge8": 610,
+          "sample_strings": [
+            [
+              222288,
+              "failed: need boot >= 1.3"
+            ],
+            [
+              222416,
+              "reboot to use test bin @ %x"
+            ],
+            [
+              222480,
+              "reboot to use"
+            ],
+            [
+              223056,
+              "Firmware ONLY supports ESP8266!!!"
+            ],
+            [
+              223985,
+              "SDK ver: %s compiled @ Oct 17 2017 21:54:17"
+            ],
+            [
+              224112,
+              "need boot 1.4+"
+            ]
+          ]
+        }
+      }
+    },
+    "2381": {
+      "native_crc_count": 186,
+      "native_decoded_bytes": 372736,
+      "images": {
+        "body": {
+          "entry_file_offset": 2072,
+          "instructions": [
+            {
+              "address": "0x18818",
+              "bytes": "0321",
+              "instruction": "movs r1, #3"
+            },
+            {
+              "address": "0x1881a",
+              "bytes": "0b48",
+              "instruction": "ldr r0, [pc, #0x2c]"
+            },
+            {
+              "address": "0x1881c",
+              "bytes": "0268",
+              "instruction": "ldr r2, [r0]"
+            },
+            {
+              "address": "0x1881e",
+              "bytes": "0a43",
+              "instruction": "orrs r2, r1"
+            }
+          ],
+          "printable_runs_ge8": 16,
+          "sample_strings": []
+        },
+        "rtip": {
+          "entry_file_offset": 52,
+          "instructions": [
+            {
+              "address": "0x1034",
+              "bytes": "72b6",
+              "instruction": "cpsid i"
+            },
+            {
+              "address": "0x1036",
+              "bytes": "1948",
+              "instruction": "ldr r0, [pc, #0x64]"
+            },
+            {
+              "address": "0x1038",
+              "bytes": "1949",
+              "instruction": "ldr r1, [pc, #0x64]"
+            },
+            {
+              "address": "0x103a",
+              "bytes": "4ff0ff32",
+              "instruction": "mov.w r2, #0xffffffff"
+            }
+          ],
+          "printable_runs_ge8": 11,
+          "sample_strings": []
+        },
+        "wifi": {
+          "entry_file_offset": 244404,
+          "instructions": [
+            {
+              "address": "0x40100004",
+              "bytes": "21ffff",
+              "instruction": "l32r a2, . 0x40100000"
+            },
+            {
+              "address": "0x40100007",
+              "bytes": "20e713",
+              "instruction": "wsr a2, vecbase"
+            },
+            {
+              "address": "0x4010000a",
+              "bytes": "055f00",
+              "instruction": "call0 . +0x5f4"
+            },
+            {
+              "address": "0x4010000d",
+              "bytes": "000000",
+              "instruction": "ill "
+            }
+          ],
+          "printable_runs_ge8": 610,
+          "sample_strings": [
+            [
+              222272,
+              "failed: need boot >= 1.3"
+            ],
+            [
+              222400,
+              "reboot to use test bin @ %x"
+            ],
+            [
+              222464,
+              "reboot to use"
+            ],
+            [
+              223040,
+              "Firmware ONLY supports ESP8266!!!"
+            ],
+            [
+              223969,
+              "SDK ver: %s compiled @ Oct 17 2017 21:54:17"
+            ],
+            [
+              224096,
+              "need boot 1.4+"
+            ]
+          ]
+        }
+      }
+    },
+    "2444": {
+      "native_crc_count": 186,
+      "native_decoded_bytes": 372736,
+      "images": {
+        "body": {
+          "entry_file_offset": 2072,
+          "instructions": [
+            {
+              "address": "0x18818",
+              "bytes": "0321",
+              "instruction": "movs r1, #3"
+            },
+            {
+              "address": "0x1881a",
+              "bytes": "0b48",
+              "instruction": "ldr r0, [pc, #0x2c]"
+            },
+            {
+              "address": "0x1881c",
+              "bytes": "0268",
+              "instruction": "ldr r2, [r0]"
+            },
+            {
+              "address": "0x1881e",
+              "bytes": "0a43",
+              "instruction": "orrs r2, r1"
+            }
+          ],
+          "printable_runs_ge8": 16,
+          "sample_strings": []
+        },
+        "rtip": {
+          "entry_file_offset": 52,
+          "instructions": [
+            {
+              "address": "0x1034",
+              "bytes": "72b6",
+              "instruction": "cpsid i"
+            },
+            {
+              "address": "0x1036",
+              "bytes": "1948",
+              "instruction": "ldr r0, [pc, #0x64]"
+            },
+            {
+              "address": "0x1038",
+              "bytes": "1949",
+              "instruction": "ldr r1, [pc, #0x64]"
+            },
+            {
+              "address": "0x103a",
+              "bytes": "4ff0ff32",
+              "instruction": "mov.w r2, #0xffffffff"
+            }
+          ],
+          "printable_runs_ge8": 11,
+          "sample_strings": []
+        },
+        "wifi": {
+          "entry_file_offset": 244420,
+          "instructions": [
+            {
+              "address": "0x40100004",
+              "bytes": "21ffff",
+              "instruction": "l32r a2, . 0x40100000"
+            },
+            {
+              "address": "0x40100007",
+              "bytes": "20e713",
+              "instruction": "wsr a2, vecbase"
+            },
+            {
+              "address": "0x4010000a",
+              "bytes": "055f00",
+              "instruction": "call0 . +0x5f4"
+            },
+            {
+              "address": "0x4010000d",
+              "bytes": "000000",
+              "instruction": "ill "
+            }
+          ],
+          "printable_runs_ge8": 610,
+          "sample_strings": [
+            [
+              222288,
+              "failed: need boot >= 1.3"
+            ],
+            [
+              222416,
+              "reboot to use test bin @ %x"
+            ],
+            [
+              222480,
+              "reboot to use"
+            ],
+            [
+              223056,
+              "Firmware ONLY supports ESP8266!!!"
+            ],
+            [
+              223985,
+              "SDK ver: %s compiled @ Oct 17 2017 21:54:17"
+            ],
+            [
+              224112,
+              "need boot 1.4+"
+            ]
+          ]
+        }
+      }
+    },
+    "2457": {
+      "native_crc_count": 186,
+      "native_decoded_bytes": 372736,
+      "images": {
+        "body": {
+          "entry_file_offset": 2084,
+          "instructions": [
+            {
+              "address": "0x18824",
+              "bytes": "0321",
+              "instruction": "movs r1, #3"
+            },
+            {
+              "address": "0x18826",
+              "bytes": "0b48",
+              "instruction": "ldr r0, [pc, #0x2c]"
+            },
+            {
+              "address": "0x18828",
+              "bytes": "0268",
+              "instruction": "ldr r2, [r0]"
+            },
+            {
+              "address": "0x1882a",
+              "bytes": "0a43",
+              "instruction": "orrs r2, r1"
+            }
+          ],
+          "printable_runs_ge8": 14,
+          "sample_strings": []
+        },
+        "rtip": {
+          "entry_file_offset": 56,
+          "instructions": [
+            {
+              "address": "0x1038",
+              "bytes": "72b6",
+              "instruction": "cpsid i"
+            },
+            {
+              "address": "0x103a",
+              "bytes": "1948",
+              "instruction": "ldr r0, [pc, #0x64]"
+            },
+            {
+              "address": "0x103c",
+              "bytes": "1949",
+              "instruction": "ldr r1, [pc, #0x64]"
+            },
+            {
+              "address": "0x103e",
+              "bytes": "4ff0ff32",
+              "instruction": "mov.w r2, #0xffffffff"
+            }
+          ],
+          "printable_runs_ge8": 11,
+          "sample_strings": []
+        },
+        "wifi": {
+          "entry_file_offset": 245140,
+          "instructions": [
+            {
+              "address": "0x40100004",
+              "bytes": "21ffff",
+              "instruction": "l32r a2, . 0x40100000"
+            },
+            {
+              "address": "0x40100007",
+              "bytes": "20e713",
+              "instruction": "wsr a2, vecbase"
+            },
+            {
+              "address": "0x4010000a",
+              "bytes": "055f00",
+              "instruction": "call0 . +0x5f4"
+            },
+            {
+              "address": "0x4010000d",
+              "bytes": "000000",
+              "instruction": "ill "
+            }
+          ],
+          "printable_runs_ge8": 620,
+          "sample_strings": [
+            [
+              222880,
+              "failed: need boot >= 1.3"
+            ],
+            [
+              223008,
+              "reboot to use test bin @ %x"
+            ],
+            [
+              223072,
+              "reboot to use"
+            ],
+            [
+              223648,
+              "Firmware ONLY supports ESP8266!!!"
+            ],
+            [
+              224577,
+              "SDK ver: %s compiled @ Oct 17 2017 21:54:17"
+            ],
+            [
+              224704,
+              "need boot 1.4+"
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "cozmo_public_fixtures": {
+    "esp.factory.bin": {
+      "sha256": "8bdd75b084e090ec38de29f65edb0c3367ad6f8135496d7c847593a2275890ea",
+      "corpus_rsa_modulus_offset": 229956,
+      "raw_inner_e9": {
+        "header_offset": 240448,
+        "entry": "0x40100004",
+        "segments": [
+          {
+            "offset": 240464,
+            "load": "0x40100000",
+            "bytes": 29908
+          },
+          {
+            "offset": 270380,
+            "load": "0x3ffe8000",
+            "bytes": 1964
+          },
+          {
+            "offset": 272352,
+            "load": "0x3ffe87b0",
+            "bytes": 9764
+          }
+        ],
+        "checksum_offset": 282127
+      },
+      "host_reheader_sha256": "cb8998a961163e0c1b427b05b3456df07fb28544b456e13df7d4ec8019aa80c4",
+      "host_reheader_inner": {
+        "inner_sha1": "e5c6410da39686dfb81735345ac53a6a848c16da",
+        "image_sha1": "6ce2c83f931f5a4fc8bc087d29e6dce822bb61d6",
+        "irom_file_offset": 16,
+        "irom_length": 240464,
+        "inner": {
+          "header_offset": 240480,
+          "entry": "0x40100004",
+          "segments": [
+            {
+              "offset": 240496,
+              "load": "0x40100000",
+              "bytes": 29908
+            },
+            {
+              "offset": 270412,
+              "load": "0x3ffe8000",
+              "bytes": 1964
+            },
+            {
+              "offset": 272384,
+              "load": "0x3ffe87b0",
+              "bytes": 9764
+            }
+          ],
+          "checksum_offset": 282159
+        }
+      }
+    },
+    "esp.boot.bin": {
+      "sha256": "d63ba0a7d2eb83b1968c17b41ac68b734126ba634d903f93938f80f64d93f065",
+      "segments": {
+        "header_offset": 0,
+        "entry": "0x40100560",
+        "segments": [
+          {
+            "offset": 16,
+            "load": "0x40100000",
+            "bytes": 1396
+          },
+          {
+            "offset": 1420,
+            "load": "0x3fff8000",
+            "bytes": 700
+          },
+          {
+            "offset": 2128,
+            "load": "0x4010fee0",
+            "bytes": 184
+          }
+        ],
+        "checksum_offset": 2319
+      },
+      "boot_strings": [
+        [
+          2030,
+          "cboot"
+        ]
+      ]
+    },
+    "robot.bin": {
+      "bytes": 59192,
+      "sha256": "6a90c0902d58c71edec884db046938bf26ac2c2a0f300a75d37410949d3b5f0a",
+      "header": {
+        "load": "0x1000",
+        "reset_thumb": "0x1035",
+        "vector_address": "0x1fffe600",
+        "crc32_after_header": "0xa252c6ec",
+        "vector_candidate_offsets": [
+          58136
+        ]
+      }
+    },
+    "syscon.bin": {
+      "bytes": 22952,
+      "sha256": "97fbc1385fb000d5c554de9b0c3e6aa65d77d68fab854524d73bbc3cd35eb2b9",
+      "header": {
+        "load": "0x18000",
+        "reset_thumb": "0x1881d",
+        "vector_address": "0x1801c",
+        "crc32_after_header": "0xcc1df09e",
+        "vector_candidate_offsets": [
+          28
+        ]
+      }
+    }
+  },
+  "vector_public_fixture": {
+    "file": "robot/fixture/stm/releases/syscon.dfu",
+    "bytes": 57344,
+    "sha256": "f342ce8c230dabf757185af0d95afa22f29e4d7c73c440146bd5dc6d2e7dc789",
+    "version": "Ws00000009c263e",
+    "version_copy_offset": 280,
+    "initial_sp": "0x20001a00",
+    "reset_thumb": "0x800212d",
+    "signed_program_sha256": "ea9ac7fd4566c126928ec2e83a2cd80cd1947f19cf2ff4beb5bd11879397571a",
+    "dfu_packet_count": 56,
+    "entry_instructions": [
+      {
+        "address": "0x800212c",
+        "bytes": "00f002f8",
+        "instruction": "bl 0x8002134"
+      },
+      {
+        "address": "0x8002130",
+        "bytes": "00f040f8",
+        "instruction": "bl 0x80021b4"
+      },
+      {
+        "address": "0x8002134",
+        "bytes": "0ca0",
+        "instruction": "adr r0, #0x30"
+      },
+      {
+        "address": "0x8002136",
+        "bytes": "30c8",
+        "instruction": "ldm r0!, {r4, r5}"
+      }
+    ]
+  },
+  "wifi_kit": {
+    "sha256": "f7f8eb02e067d5896711fff885356bc3052b9f2af074dbf8e15b6e53fbaac2a4",
+    "members": {
+      "cozmo-wifi-kit/README.txt": {
+        "bytes": 1005,
+        "sha256": "6191c6609b94220d058a8ede975a490a4d9bdbfc2a09966e1f460b5121723f7f"
+      },
+      "cozmo-wifi-kit/cozmo-wifi-guide.pdf": {
+        "bytes": 2873977,
+        "sha256": "a8cdd9b2bbcdc755b62acfd59852f23e163b39db4e1968fc1eedb3b3454b4b33"
+      },
+      "cozmo-wifi-kit/join_wifi.py": {
+        "bytes": 4062,
+        "sha256": "0b7124251f585d3110c7c52f3d440367a3cbc4a4f42b5efac784bf2250990a35"
+      },
+      "cozmo-wifi-kit/make_patch.py": {
+        "bytes": 3599,
+        "sha256": "25d1783f042a17ebe4bfc7d8e505900ad0fc21ddbc0e267cc17405d059a457f6"
+      },
+      "cozmo-wifi-kit/read_flash.py": {
+        "bytes": 2220,
+        "sha256": "37016aa0b80508a3bae73e05479f2607dfb5902531fc2a39ea68dd85a49bd6ac"
+      },
+      "cozmo-wifi-kit/cozmolink/LICENSE-pycozmo.md": {
+        "bytes": 2375,
+        "sha256": "136fd2b000a3eab4f89273066b9c2645ff6999dd4470871b235e907225f9ba58"
+      },
+      "cozmo-wifi-kit/cozmolink/__init__.py": {
+        "bytes": 123,
+        "sha256": "fcb30ac22e88bf1069e09bb28628e306abece14958087e9aea4bc0264a1c17b1"
+      },
+      "cozmo-wifi-kit/cozmolink/conn.py": {
+        "bytes": 8700,
+        "sha256": "aca806352ef53392c5351bf3e7e43c258f2d1db7213604dd59064fb064b416f5"
+      },
+      "cozmo-wifi-kit/cozmolink/frame.py": {
+        "bytes": 4885,
+        "sha256": "c13fff2dc091b066d8f0efeca8222fdffce140e0648a815f79c76d0c18eeba0e"
+      },
+      "cozmo-wifi-kit/cozmolink/messages.py": {
+        "bytes": 13116,
+        "sha256": "63a4a8aa055320142fc2ff527dbecd072b15f19db946262ccc4fa70f7d43d073"
+      },
+      "cozmo-wifi-kit/cozmolink/window.py": {
+        "bytes": 2721,
+        "sha256": "206711006938aeecf07d22691259d6835b20343f0fe16b85c4c33b98685d3b7f"
+      }
+    }
+  }
+}

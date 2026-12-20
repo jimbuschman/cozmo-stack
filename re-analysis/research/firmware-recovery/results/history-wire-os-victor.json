@@ -1,0 +1,423 @@
+{
+  "head": "3cec4844d24c4719b5b3892e4979494bcd260424",
+  "refs": [
+    "88a532730077cdfbe1969ee82c3c47ff33f655b3 refs/heads/3.12-protobuf-upgrade",
+    "17434879cec044bb1e9d7cb02dd684f86f7aefcf refs/heads/5.3.0-r07-toolchain-upgrade",
+    "4cfafb40dadd3d59017d030baa9f8a2e5838dbfc refs/heads/6.1.0-r09",
+    "c24c354597ab7a65bc270b53a822b37d3342f4e3 refs/heads/arm64-macos",
+    "21ee74e109d71599ad1a9b18123aac01ad716752 refs/heads/armhf-downstream",
+    "bef575c64d01075a09af323e4db9fae9e0904140 refs/heads/armhf2",
+    "1d577161524cf033be0bd10f9f8dab9ce6ce08f1 refs/heads/better-2.0-camera",
+    "cca7647eb4e44b49d476cd2eab0c1652a7c148f8 refs/heads/build-improvements",
+    "836020950199f63c46a409f3b899b0d83aad5269 refs/heads/cmake-upgrade",
+    "c40266c11dd95e050d481a63ef661b7a01106e7e refs/heads/debayering-stuff",
+    "901f169d38b5edf9472fc0cbf0b78eb1f7ba3dd1 refs/heads/fix-arm64-building",
+    "192b891e582425c64fe31fba0bf3f38c0c957061 refs/heads/fix-macos-building",
+    "dec65a0140c53be58f63041ca6daf150b9077adf refs/heads/gcc-building",
+    "3cec4844d24c4719b5b3892e4979494bcd260424 refs/heads/main",
+    "8236d84330cd673459e04c5c585e92aa281c0689 refs/heads/mainline",
+    "a026ab8422079d3de38508653bd86464552145e8 refs/heads/merge-cloud-and-gateway",
+    "4ff1e45da4b45db8d198d99b532f0aaf6ef7dc7a refs/heads/no-more-okao-2",
+    "98e1fc9db994bbb1296f9f1f8a12b021a6ca603a refs/heads/no-more-pryon",
+    "431c016989d90e3f8e3a7039a19eade8828816c6 refs/heads/no-more-python2",
+    "3523c9e235b8d0bb7dc9917cb746d7e7f89e7c1d refs/heads/opencv-4.12-upgrade",
+    "22df50df51f73a2fc3c5228c6d9a3e066fb12d24 refs/heads/opencv-upgrade",
+    "835beb6ac3a35d970383fca19ee199235ba136b8 refs/heads/pet-detection-1",
+    "b505d10190df33af33ca29bb8604610456ed0a52 refs/heads/pi-cozmo-pack",
+    "a9817a1682f34c5e64131463a8402f1665f17cf2 refs/heads/picovoice-1.5",
+    "07522aae6617da2c779cfb13b9c1bf7f512ddead refs/heads/planning-improvements-maybe",
+    "1e083c517a6ecd26cf60a514dcf1627d220f626a refs/heads/porcupine-1.3",
+    "b485114f6d6e32938e9637c34322168f70ac8337 refs/heads/react-to-sound-fixes",
+    "9293ddd38b56c5799916111300182c3dcbb4e0f2 refs/heads/readme-changes",
+    "8372f69a8093524e57874f6318d535637a9ff961 refs/heads/recompile-3rd-party",
+    "b52142b0639e23964eda0b77841d5ee40eccb245 refs/heads/recovery-donotcompile",
+    "bc8b268105cb40f26d29e792cf80fa8297a48bc4 refs/heads/reintegrate-go",
+    "bf0b1b539e1fc774931a1e2b2d597f0f93ace715 refs/heads/revert-34-age-from-gateway",
+    "8f525c743708aaa11b7ad8c30eca139e1b5a2096 refs/heads/revert-70-auto-switch-snowglobe",
+    "6d39296abbaf3911accd07b1e532967ba6af7c72 refs/heads/sim",
+    "46cafb530acd1e9212747b4601c6a7fa6ffc0097 refs/heads/smaller-opencv",
+    "52a642328cf2f870d9dddfd5c34e5020e1edd81c refs/heads/tflite-2.13-upgrade",
+    "f3bb39519ad2518e708b2860bf66371670fd55a8 refs/heads/toolchain-upgrade-5.2.1",
+    "d28696cc42282e8a3d63492891d2498eeb4d6526 refs/heads/update-engine-use-requests",
+    "16473cb352473d0fb6b36cd7531dac1cf74ef544 refs/heads/woke-wireos"
+  ],
+  "commit_count": 440,
+  "roots": [
+    "872abc432732efd2294a75637e476be76c0cbf80"
+  ],
+  "header_commit_membership": {
+    "6ced81297ac14067662acbed79cecac7f5eacd28": false,
+    "11a52d6a4f2c5d89cef7085b836e8d0f2525808b": false,
+    "e541e4247376d7945fd42a82a826b443effbeff2": false,
+    "44c8d8a1d3a2b09b54da0ff4b6ceee75ec66e267": false,
+    "c363ccc897bc3748d234f80c21e4c8a33757d063": false,
+    "6ef227df0d64427f95cb943e01d8ac3956646e4d": false,
+    "408d28a7f6e68cbb5b29c1dcd8c8db2b38f9c8ce": false,
+    "65bb3ca4538cff3ae0ccf6c215403b84b461b3b9": false,
+    "1f716924703f5a8167e4812ebe0fb16991f23484": false
+  },
+  "scanned_blobs": 30843,
+  "scanned_bytes": 3017910573,
+  "missing_objects": 0,
+  "missing_firmware_examples": [],
+  "submodule_urls": [
+    "git@github.com:anki/victor-proto.git",
+    "https://github.com/os-vector/wire-os-externals"
+  ],
+  "raw_input_sha1_matches": [],
+  "historical_packages": [],
+  "elf_revisions_by_representative_path": {},
+  "terms": {
+    "cozmo-one": {
+      "distinct_matching_blobs": 24,
+      "examples": [
+        [
+          "ec568d61b4ca576d44383f0902e0d4d4a4605733",
+          "cannedAnimLib/baseTypes/audioKeyFrameTypes.cpp"
+        ],
+        [
+          "aa79be2eecfd701ceb8e46ff27551c71bf3f3b8d",
+          "engine/blockWorld/blockWorld.cpp"
+        ],
+        [
+          "f0d0095abad8e826a4d3c02132dc8e9853d603f9",
+          "engine/robotToEngineImplMessaging.cpp"
+        ],
+        [
+          "78de951890a59521a2d11bfba5e9cd0f0056539d",
+          "project/build-scripts/create-audio-assets-pr.sh"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "cozmo.safe": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "cboot": {
+      "distinct_matching_blobs": 3,
+      "examples": [
+        [
+          "c5c3449b9d46e64364533ba6ca28515674b1bedd",
+          "project/buildScripts/create_boot_strings.py"
+        ],
+        [
+          "1af4ab2b6f3dd3777bd1e15246d909ba37bdc82b",
+          "robot/fixture/emmcdl/inc/dload.h"
+        ],
+        [
+          "4aca7da75727253de09705e4d2a704f7ce3be90d",
+          "project/buildScripts/create_boot_strings.py"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "wifiSig": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "rtipSig": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "bodySig": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "ESP8266": {
+      "distinct_matching_blobs": 1,
+      "examples": [
+        [
+          "000a6328f2ca70f8b0b969b79c29b126967fd2d4",
+          "python/testbench/serRadio.py"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "Xtensa": {
+      "distinct_matching_blobs": 9,
+      "examples": [
+        [
+          "363d9bcead5015d2860ee736597cb50f5b300cad",
+          "3rd/opencv/vicos/lib/libopencv_gapi.so.4.12.0"
+        ],
+        [
+          "d622a44e551f209d5e8c5462b3fe53a162f7b330",
+          "lib/das-client/testing/gtest/build-aux/config.guess"
+        ],
+        [
+          "c894da45500c4af1bf5688e713a8895622d18182",
+          "lib/das-client/testing/gtest/build-aux/config.sub"
+        ],
+        [
+          "af5124cadaa785f788be15c9e5eceaaaf9b3be7a",
+          "3rd/opencv/vicos/lib/libopencv_gapi.so.4.12.0"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 1
+    },
+    "KL02": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "MK02": {
+      "distinct_matching_blobs": 4,
+      "examples": [
+        [
+          "2695896c8076e7c13de6871bbcb60aef550a1932",
+          "lib/util/tools/simpleperf/doc/report.html"
+        ],
+        [
+          "0684a71f00ba1a38d1cd9e2237a6001300a82eef",
+          "lib/util/tools/simpleperf/doc/report_bottleneck.html"
+        ],
+        [
+          "9679c1382b889911547c61363cdb61d3c6e89b7e",
+          "lib/util/tools/simpleperf/inferno/inferno.b64"
+        ],
+        [
+          "45c36b6183180294480d30dbbde9c3c16c2b321a",
+          "resources/assets/faceOverlays/BLANK GAME.zip"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "nRF51822": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "AppConnectConfigString": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "AppConnectConfigFlags": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "AppConnectGetRobotIP": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "factory firmware": {
+      "distinct_matching_blobs": 12,
+      "examples": [
+        [
+          "7ea15b82d1e96e45ae7976f6b169a1ef72676fe6",
+          "animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp"
+        ],
+        [
+          "29a044c4cc74404e0ede89c137707c539dd847fd",
+          "engine/robotInitialConnection.cpp"
+        ],
+        [
+          "5ac6dd2f1e880a706aabb3b3d663c634cb49bdf8",
+          "animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp"
+        ],
+        [
+          "c1f15a0a5f1eaa4d0f9b37da744d8d51a484c801",
+          "animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "recovery firmware": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "firmware update": {
+      "distinct_matching_blobs": 6,
+      "examples": [
+        [
+          "29d911bd1b05b1fa24979cfd73c803710a6e4c28",
+          "3rd/tensorflow2/tensorflow/lite/acceleration/configuration/configuration.proto"
+        ],
+        [
+          "569042d3c88e7b5caf5b9b56334c4d839c09c3eb",
+          "3rd/tensorflow2/tensorflow/lite/acceleration/configuration/testdata/configuration.proto_prev"
+        ],
+        [
+          "a46833da0f2a4401c2ed4704ad396eae1e53f43b",
+          "robot/fixture/stm/app/fixture.h"
+        ],
+        [
+          "07749176f10b1b54abb1eea1e4ddf9da64b445d2",
+          "robot/fixture/stm/tests/TestCommon.cpp"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "firmware packaging": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "bootloader": {
+      "distinct_matching_blobs": 74,
+      "examples": [
+        [
+          "b3c78807366a2542c83bbdc69b1079e121eb5e8f",
+          "crypto/aes.cpp"
+        ],
+        [
+          "9971e07e278e54b64527cb96613d1f78a18a2f48",
+          "engine/aiComponent/behaviorComponent/behaviorComponent.cpp"
+        ],
+        [
+          "38de10b36c614fd42928b31895564183ef16a5ae",
+          "engine/aiComponent/behaviorComponent/behaviorComponentMessageHandler.cpp"
+        ],
+        [
+          "aeb9da487f34137d0271291f25344f3b6e8b6d58",
+          "engine/aiComponent/behaviorComponent/behaviorComponentMessageHandler.h"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 26
+    },
+    "manufacturing": {
+      "distinct_matching_blobs": 30,
+      "examples": [
+        [
+          "90a7fe235f2dbe2ea4d0590a05d9f266cca2d83a",
+          "3rd/acapela/Voices_for_Android_iOS_LinuxEmbedded/co-German-Klaus-22khz/ged/NLP/ged.dca"
+        ],
+        [
+          "7f0a89df1e22618b323b41fe886d4af037a98936",
+          "3rd/acapela/Voices_for_Android_iOS_LinuxEmbedded/co-German-Klaus-22khz/ged/NLP/ged_unplugged.dca"
+        ],
+        [
+          "af1bec789354dc910237dd4550ede58b5cf6143e",
+          "3rd/acapela/Voices_for_Android_iOS_LinuxEmbedded/co-USEnglish-Bendnn-22khz/enu/NLP/enu.dca"
+        ],
+        [
+          "bfe17c0a1c32b46b3a50fb33dc8f184f0a6b6a6d",
+          "3rd/acapela/Voices_for_Android_iOS_LinuxEmbedded/co-USEnglish-Bendnn-22khz/enu/NLP/enu.ldi"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "diagnostic": {
+      "distinct_matching_blobs": 720,
+      "examples": [
+        [
+          "736645014e707ccfa0447841281dadbbcb5050c3",
+          "3rd/acapela/Voices_for_Android_iOS_LinuxEmbedded/co-French-Bruno-22khz/frf/NLP/frf.dca"
+        ],
+        [
+          "8477fea6b5e7ce2e60bbc85344494fe7e28c25df",
+          "3rd/acapela/Voices_for_Android_iOS_LinuxEmbedded/co-French-Bruno-22khz/frf/NLP/frf_unplugged.dca"
+        ],
+        [
+          "90a7fe235f2dbe2ea4d0590a05d9f266cca2d83a",
+          "3rd/acapela/Voices_for_Android_iOS_LinuxEmbedded/co-German-Klaus-22khz/ged/NLP/ged.dca"
+        ],
+        [
+          "7f0a89df1e22618b323b41fe886d4af037a98936",
+          "3rd/acapela/Voices_for_Android_iOS_LinuxEmbedded/co-German-Klaus-22khz/ged/NLP/ged_unplugged.dca"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 4
+    },
+    "aes_cfb_decode": {
+      "distinct_matching_blobs": 3,
+      "examples": [
+        [
+          "b3c78807366a2542c83bbdc69b1079e121eb5e8f",
+          "crypto/aes.cpp"
+        ],
+        [
+          "4bb49cce758e53526e3d666abc966f6c64ced8fa",
+          "crypto/aes.h"
+        ],
+        [
+          "7ddc825b33d90e63bf13f514b833aa1a03b26b2a",
+          "crypto/packet.cpp"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "verify_cert": {
+      "distinct_matching_blobs": 10,
+      "examples": [
+        [
+          "a673db5078a5b460f71572fbbeabdb38fd581dd3",
+          "lib/audio/plugins/krotosVocoder/Vocoder/Vocoder.VC.db"
+        ],
+        [
+          "7f0b86a0a926e4d7ee2041e4de497376653a5294",
+          "robot/syscon/boot/main.cpp"
+        ],
+        [
+          "7f0f3581e92cde421f77ff166ddc4e6377dfb36a",
+          "robot/syscon/crypto/rsa_pss.cpp"
+        ],
+        [
+          "756752271d212e5477955945c6f5578ac1562a1b",
+          "robot/syscon/crypto/rsa_pss.h"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "factory_upgrade": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "syscon.dfu": {
+      "distinct_matching_blobs": 7,
+      "examples": [
+        [
+          "8a050929e2fabde28f73e3360efa11ef7bc9bf4f",
+          "robot/dfu.sh"
+        ],
+        [
+          "4444b70a03c7dfc0c1902e34ed420c888af2027f",
+          "robot/syscon/syscon.uvprojx"
+        ],
+        [
+          "c7a27d6f0a204ac6cadd7b34744e1cfbd5ace298",
+          "robot/syscon/tools/extract_version.py"
+        ],
+        [
+          "58b4d7f0eb203562b94d44c7b049915227db1c86",
+          "robot/syscon/tools/sign.py"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 2
+    }
+  }
+}

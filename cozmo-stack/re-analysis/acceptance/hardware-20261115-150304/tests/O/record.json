@@ -1,0 +1,33 @@
+{
+  "Id": "O",
+  "Name": "Place a carried cube on the ground",
+  "Phase": "12. manipulation",
+  "Subsystem": "PlaceObjectOnGround and the carry state",
+  "Purpose": "The place height and the back-off distance came from the engine; whether they release the cube cleanly is physical.",
+  "ExpectedTelemetry": "BlockPlaced and the carrying flag clears",
+  "ExpectedPhysical": "He lowers the lift and backs off the cube, leaving it upright on the floor.",
+  "Prerequisites": [
+    "N passed, or the cube placed on his lift by hand"
+  ],
+  "FidelityRecords": [
+    "M12-041",
+    "M12-006",
+    "M12-015"
+  ],
+  "CoreRegressions": [],
+  "CommandLine": "manip 172.31.1.1 --obb re-analysis/obb/assets/cozmo_resources --putdown --acceptance C:\\Users\\JimBu\\source\\repos\\jimbuschman\\cozmo-stack\\cozmo-stack\\re-analysis\\acceptance\\hardware-20261115-150304\\tests\\O\\acceptance.json",
+  "StartedUtc": "2026-11-15T21:05:00.908754Z",
+  "FinishedUtc": "2026-11-15T21:05:47.4434306Z",
+  "ElapsedSeconds": 46.5346766,
+  "Auto": "Fail",
+  "Human": "Fail",
+  "Status": "Failed",
+  "AutoDetail": "exit 2",
+  "HumanNote": "he didn\u0027t do anything",
+  "Attempts": 1,
+  "Captured": {},
+  "Warnings": [],
+  "Files": [
+    "console.log"
+  ]
+}

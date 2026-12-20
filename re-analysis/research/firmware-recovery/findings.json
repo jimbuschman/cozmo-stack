@@ -1,0 +1,125 @@
+{
+  "assignment": "Cozmo embedded firmware recovery",
+  "outcome": "software_only_application_recovery_succeeded",
+  "local_packages": 10,
+  "unique_local_packages": 9,
+  "application_files": 27,
+  "unique_application_sha256_values": 23,
+  "builds": [1299, 1859, 1889, 2158, 2214, 2380, 2381, 2444, 2457],
+  "binary_directory_from_project_root": ".scratch/cozmo-recovered-firmware",
+  "application_archive": {
+    "path_from_project_root": ".scratch/cozmo-recovered-firmware/cozmo-applications.zip",
+    "sha256": "b2061fe0aaf7976eeb592844a8715807c29dbf1cf7704437fcf8acef7e664bad",
+    "contents": "27 application binaries and SHA256SUMS"
+  },
+  "findings": [
+    {
+      "status": "verified_offline",
+      "finding": "Stock 2457 reached the radio join command with the intended credentials after applying both profiles in dual mode and then changing the PHY in a separate request. Combining the requests reached join with a nonmatching profile. Requesting the unchanged PHY produced no join.",
+      "limits": "The SDK requested a 1156-byte settings save and hotspot stop and restart. Physical writes, association, DHCP, hotspot recovery and reboot behavior were not tested.",
+      "evidence": ["results/stock-phy-join.json", "tools/test_stock_phy_join.py", "SOURCES.md#stock-radio-mode-experiment"]
+    },
+    {
+      "status": "verified_offline",
+      "finding": "Changing the first-sync backpack preset in the emulated 2457 body image changed the two commanded colors from yellow to blue. The layer selection and one-shot behavior held in four trials.",
+      "limits": "Measured through the output-update call. Physical LED output and installation on the body controller were not tested.",
+      "evidence": ["results/body-sync-lights.json", "tools/test_body_sync_lights.py", "SOURCES.md#body-sync-indicator"]
+    },
+    {
+      "status": "verified_offline",
+      "finding": "The recovered 2457 ESP AnimationState sender transmits the low byte of a 32-bit counter at body offset 14. The earlier home-Wi-Fi build omitted it. Its readiness result was true while the C# counter read zero. With the lab correction and fixture counter 291 the C# stack read 35.",
+      "evidence": ["results/animation-2457-counter.json", "results/animation-original-session.json", "results/animation-2457-session.json", "tools/animation_2457.patch"]
+    },
+    {
+      "status": "verified_offline",
+      "finding": "The corrected home-Wi-Fi build reached production C# drive readiness on both emulated interfaces. Four station controls individually withheld telemetry, animation status, head finish and lift finish. Each kept readiness closed for the expected reason. Both lab certificate windows verified and both failed with the stock public key.",
+      "limits": "Factory identity fields and the cached package header were fixture inputs. Manufacturing, sync, calibration and telemetry responses came from capture through the modeled controller bus. Physical installation, association, DHCP, motion and sustained telemetry remain untested.",
+      "evidence": ["results/animation-2457-session.json", "results/home-wifi-anim2457.json", "SOURCES.md#production-stack-and-animation-report"]
+    },
+    {
+      "status": "vendor_documented",
+      "finding": "Anki documents an on-robot factory-firmware reset for both backpack variants and an official-app update afterward. The lab package has no demonstrated stock installation route.",
+      "limits": "Recovery was not exercised on the operator's robot.",
+      "evidence": ["https://support.anki.bot/article/240-how-to-erase-or-restore-cozmo", "results/home-wifi-anim2457.json"]
+    },
+    {
+      "status": "verified_offline",
+      "finding": "The home Wi-Fi candidate and same-source control bound 0.0.0.0:5551. Each completed a separate reliable-transport connection on the simulated station and hotspot subnets, returned the captured response bytes, processed the acknowledgement and echoed the ping on the correct interface. Both declined a request before client acceptance was enabled.",
+      "limits": "The emulator supplied assigned IPs and up interfaces on distinct subnets. Later application readiness, physical radio traffic and an installed candidate were not exercised.",
+      "evidence": ["results/lan-handshake.json", "tools/test_lan_handshake.py", "REPORT.md#reliable-transport-over-the-home-lan"]
+    },
+    {
+      "status": "verified_offline",
+      "finding": "The LAB_HOME_WIFI source build reached the SDK radio join command once with the staged station credentials, preserved the hotspot configuration in the fixture, and retained the stock control-client timeout behavior. Both controls issued zero joins for the identical lab request. The Wi-Fi-only package verified under the lab key and failed under the stock 2457 key.",
+      "limits": "Router outcomes were injected in QEMU. Physical association, LAN control, and stock installation have not been demonstrated.",
+      "evidence": ["tools/home_wifi.patch", "tools/test_home_wifi.py", "results/home-wifi.json"]
+    },
+    {
+      "status": "verified_offline",
+      "finding": "33 QEMU cases per image exercised the historical and 2457 Wi-Fi firmware. Stock startup requests mode 2 and the SDK mode guard prevents a radio join in that mode. The station-ready dual-mode boot control reached the join command with auto-connect enabled. The tested synchronous runtime apply path staged credentials and started both interfaces without issuing that command. Station-only credential input plus dual-mode apply submitted empty hotspot SSID and password fields. Station events left dual mode requested. The prior reliable-client disconnect timer separately requested off then hotspot-only when elapsed time exceeded 30,000,000 microseconds.",
+      "limits": "Selected instruction paths ran against SDK and radio fixtures. Live association, hotspot reachability, asynchronous driver behavior and stock installation remain unverified.",
+      "evidence": ["results/wifi-startup.json", "tools/wifi_startup.py", "REPORT.md#home-wi-fi-startup-and-fallback"]
+    },
+    {
+      "status": "verified_offline",
+      "finding": "Anki's historical toolchain built a control and a custom ESP application. A one-character diagnostic change accounts for one application byte and 24 integrity bytes. Both certificate windows of the Wi-Fi-only package passed under the experiment public key and failed under the stock 2457 public key. The modified source came from 8a9fdc6. Stock installation and the home Wi-Fi feature remain untested.",
+      "evidence": ["results/wifi-lab.json", "tools/build_wifi_lab.sh", "tools/verify_wifi_lab.py", "SOURCES.md#desktop-customization-build"]
+    },
+    {
+      "status": "verified",
+      "finding": "The public Cozmo development build recipe and AES-128-CFB receiver decode all nine packages, including 2457. All 1671 stored record CRCs passed. The original native read-side routines independently reproduced every encrypted page's plaintext.",
+      "evidence": ["results/packages.json", "results/host-checks.json", "tools/recover.py", "SOURCES.md#cozmo-source"]
+    },
+    {
+      "status": "verified",
+      "finding": "Three individually addressed application images share one continuous cipher feedback state. Nine Wi-Fi input SHA-1 values and inner image hashes, nine ESP segment checksums, and 18 ARM application CRCs matched.",
+      "evidence": ["results/packages.json", "results/host-checks.json", "tools/recover.py"]
+    },
+    {
+      "status": "verified",
+      "finding": "Both RSA/SHA-512 certificate windows verify in every package. All nine header moduli match a public modulus found at offset 229956 in the independently sourced historical ESP factory binary.",
+      "evidence": ["results/packages.json", "results/host-checks.json", "tools/host_checks.py"]
+    },
+    {
+      "status": "verified",
+      "finding": "The historical RTIP target is MK02FN128xxx10 Cortex-M4. Its project and startup assembly agree with the recovered Thumb-2 entry instructions. The body target is nRF51822 Cortex-M0 and the Wi-Fi application contains ESP8266 Xtensa code.",
+      "evidence": ["SOURCES.md#cozmo-source", "results/host-checks.json"]
+    },
+    {
+      "status": "verified",
+      "finding": "Builds 2380 and 2444 have equal wifiSig, byte-identical Wi-Fi applications and different ciphertext. The three builds 2380, 2381 and 2444 share one deployed body application even though their bodySig input-file hashes differ.",
+      "evidence": ["results/pairs.json", "results/packages.json", "SOURCES.md#cozmo-source"]
+    },
+    {
+      "status": "verified",
+      "finding": "The three named mirrors preserve original Cozmo history, a one-commit rebuild and a separate WireOS history respectively. All reachable file blobs were searched. No file blob SHA-1 equaled a local package's controller input signature and none of the nine build revisions was reachable as a commit.",
+      "evidence": ["results/history-victor.json", "results/history-victor-doom-rebuild.json", "results/history-wire-os-victor.json"]
+    },
+    {
+      "status": "verified",
+      "finding": "The historical factory archive contains analyzable ESP boot and factory binaries and both ARM binaries. Its 41-record plaintext stream agrees with its ARM companions. Historical signed, unsigned and symbol-bearing build artifacts also survive.",
+      "evidence": ["results/factory.json", "results/historical-artifacts.json", "results/host-checks.json"]
+    },
+    {
+      "status": "verified",
+      "finding": "Vector's Linux OS member transform and STM32 syscon DFU use distinct formats. A public 57344-byte DFU parsed at its source-defined offsets. A synthetic-password test of the WireOS OS member transform round-tripped the same bytes.",
+      "evidence": ["results/vector-transform.json", "results/host-checks.json", "SOURCES.md#vector-formats"]
+    },
+    {
+      "status": "reported_and_partly_corroborated",
+      "finding": "The Wi-Fi guide reports a physical 2 MiB flash acquisition and an Xtensa call modification. Anki's flash map corroborates the slot placement and a public bootloader contains cboot version 2.1. The kit contains no backup or patched application image.",
+      "evidence": ["SOURCES.md#physical-reference", "results/factory.json", "results/host-checks.json"]
+    },
+    {
+      "status": "bounded_negative_result",
+      "finding": "The inspected OTA, version, NV, body storage and recovery paths did not establish a supported firmware download from a live robot. Ordinary ESP NV reads have a designated address range. Body reads select a storage key and offset. No network or hardware experiment was performed on a robot.",
+      "evidence": ["results/engine.json", "SOURCES.md#protocol-and-readback", "REPORT.md#installed-flash-and-software-readback"]
+    }
+  ],
+  "open_questions": [
+    "Exact original build-server ELF and map files for these nine versions",
+    "Bit identity between any recovered package and the installed or active partition on a specific robot",
+    "Per-build behavior of interfaces outside the inspected readback paths",
+    "Board-level emulation beyond static disassembly and the native host routines"
+  ]
+}

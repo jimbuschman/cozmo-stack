@@ -1,0 +1,153 @@
+{
+  "base_revision": "8a9fdc660b517d96d77cd870c266086deda4975f",
+  "compiler_archive_git_blob": "25242f0a21cd41a2a2ca8a330cdc663fa076127a",
+  "compiler": "Xtensa LX106 GCC 4.8.2, crosstool-NG 1.20.0",
+  "source": "robot/espressif/app/application/rtip.cpp:73",
+  "marker_offset": 231568,
+  "differing_byte_offsets": [
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    231570,
+    286880,
+    286881,
+    286882,
+    286883
+  ],
+  "control": {
+    "sha256": "08692c7adc285c78a6603054625c80c78521a42f72fbc338a0a7e6b018fb83e0",
+    "input_sha1": "609b0de11776e42913112f47eb41595fa6ea2fe4",
+    "bytes": 286896,
+    "sdk_crc_offset": 286880,
+    "sdk_crc": "0x1b6f1b7a",
+    "layout": {
+      "inner_sha1": "fbe07e81327b7d3152dcc7d37eea40475bae44c9",
+      "image_sha1": "609b0de11776e42913112f47eb41595fa6ea2fe4",
+      "irom_file_offset": 16,
+      "irom_length": 243344,
+      "inner": {
+        "header_offset": 243360,
+        "entry": "0x40100004",
+        "segments": [
+          {
+            "offset": 243376,
+            "load": "0x40100000",
+            "bytes": 30384
+          },
+          {
+            "offset": 273768,
+            "load": "0x3ffe8000",
+            "bytes": 1960
+          },
+          {
+            "offset": 275736,
+            "load": "0x3ffe87b0",
+            "bytes": 11136
+          }
+        ],
+        "checksum_offset": 286879
+      }
+    }
+  },
+  "custom": {
+    "sha256": "5f3dcf7a7f76ec72ed697be3bf6eed9d0f3b0b69a6a62a9418c74c59c5c7eeaf",
+    "input_sha1": "113f1a300227ef5850d007e2bbca6f3d2ccb23ac",
+    "bytes": 286896,
+    "sdk_crc_offset": 286880,
+    "sdk_crc": "0x7ac23965",
+    "layout": {
+      "inner_sha1": "a138d0a0c3b6025e64b88c5f374e7d85e0141a6c",
+      "image_sha1": "113f1a300227ef5850d007e2bbca6f3d2ccb23ac",
+      "irom_file_offset": 16,
+      "irom_length": 243344,
+      "inner": {
+        "header_offset": 243360,
+        "entry": "0x40100004",
+        "segments": [
+          {
+            "offset": 243376,
+            "load": "0x40100000",
+            "bytes": 30384
+          },
+          {
+            "offset": 273768,
+            "load": "0x3ffe8000",
+            "bytes": 1960
+          },
+          {
+            "offset": 275736,
+            "load": "0x3ffe87b0",
+            "bytes": 11136
+          }
+        ],
+        "checksum_offset": 286879
+      }
+    }
+  },
+  "elf_sha256": {
+    "control": "c6a0d67dfbba2175ab79e8966ce73f74608613e04f350e65d40055b39f7f7e4b",
+    "custom": "d431b8fd839d5bbd17edff83a5d370895281fe407ee36dff3bc5029457fed808"
+  },
+  "package_sha256": "db20c078a5c40d64e4a2f827619c9426361221c7990a28c09495dbce8a7b32de",
+  "package_records": 146,
+  "wifi_data_pages": 141,
+  "metadata": {
+    "version": 1,
+    "git-rev": "8a9fdc660b517d96d77cd870c266086deda4975f",
+    "date": "Sat Dec  5 17:00:43 2026",
+    "time": 1796511643,
+    "messageEngineToRobotHash": "5d963ecd52d4ae18af796f14f02a3f60",
+    "messageRobotToEngineHash": "d07d1f4dea884725adefd33de221a49f",
+    "build": "LAB_DIAGNOSTIC",
+    "wifiSig": "113f1a300227ef5850d007e2bbca6f3d2ccb23ac"
+  },
+  "stock_public_modulus_sha256_le": "69c4ac1064f175b74e40dc99f1e73a82fee893c834c30b4fb7f9018a8c3571c5",
+  "lab_public_modulus_sha256_le": "0b42d8be2f3f0ef0bb51e9ce6cd0d1eb9520f3e5f5dd9b1d186599f583bd0df3",
+  "custom_modulus_copies": 2,
+  "certificate_windows_header_then_payload": {
+    "stock_under_stock": [
+      {
+        "passed": true
+      },
+      {
+        "passed": true
+      }
+    ],
+    "custom_under_lab": [
+      {
+        "passed": true
+      },
+      {
+        "passed": true
+      }
+    ],
+    "custom_under_stock": [
+      {
+        "passed": false,
+        "reason": "certificate padding"
+      },
+      {
+        "passed": false,
+        "reason": "certificate padding"
+      }
+    ]
+  },
+  "robot_io": false
+}

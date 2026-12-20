@@ -89,6 +89,22 @@ public class RoomGridTests
     }
 
     [Fact]
+    public void After_a_bump_marks_an_obstacle_at_his_nose_he_can_still_back_away_from_it()
+    {
+        // Robot trials 2026-12-17: a bump under furniture put an obstacle just in front of him; inflation then blocked
+        // every cell around his own and go-home failed "no way there on his map" after 0 mm.
+        var g = new OccupancyGrid();
+        for (int k = 0; k < 4; k++) g.ObserveCells(OccupancyGrid.CellsInBox(-1200, -400, 200, 400), Evidence.SeenFree, T0);
+        for (int k = 0; k < 30; k++) g.ObserveCells(OccupancyGrid.CellsInBox(30, -60, 50, 60), Evidence.SeenObstacle, T0);
+        var snap = g.Snapshot(T0);
+        var path = RoomPlanner.Plan(snap, new Pose2(0, 0, 0), (-800, 0), policy: UnknownPolicy.Avoid);
+        Assert.NotNull(path);
+        Assert.True(path!.Legs[^1].X < -790);
+        // It still never drives into the obstacle itself.
+        Assert.Null(RoomPlanner.Plan(snap, new Pose2(0, 0, 0), (40, 0), policy: UnknownPolicy.Avoid));
+    }
+
+    [Fact]
     public void No_path_when_walled_in_and_unknown_is_avoided()
     {
         var g = new OccupancyGrid();

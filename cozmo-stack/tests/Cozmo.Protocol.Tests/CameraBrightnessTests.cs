@@ -1,4 +1,5 @@
 using Cozmo.Bridge;
+using Cozmo.Robot;
 using Xunit;
 
 namespace Cozmo.Protocol.Tests;
@@ -18,5 +19,18 @@ public class CameraBrightnessTests
         Assert.DoesNotContain("still very dark", CozmoBridge.LightNote(127, headlightOn: true));
         Assert.Contains("still very dark", CozmoBridge.LightNote(18, headlightOn: true));
         Assert.Contains("washes out", CozmoBridge.LightNote(18));
+    }
+
+    // Robot sessions 2026-12-19: camera-settings 20 ms / gain 2 stayed on for whole sessions and the charger view read
+    // 30-55, against about 120 under auto-exposure. A dark frame at a hand-set exposure says so instead of "need a light".
+    [Fact]
+    public void A_dark_frame_at_a_hand_set_exposure_names_the_setting_not_the_room()
+    {
+        var note = CozmoBridge.LightNote(20, manual: new CurrentCameraParams(2f, 20, false));
+        Assert.Contains("hand-set exposure (20 ms, gain 2)", note);
+        Assert.Contains("auto=true", note);
+        Assert.DoesNotContain("room light is needed", note);
+        Assert.Null(CozmoBridge.LightNote(90, manual: new CurrentCameraParams(2f, 20, false)));
+        Assert.Contains("room light is needed", CozmoBridge.LightNote(20, manual: null));
     }
 }

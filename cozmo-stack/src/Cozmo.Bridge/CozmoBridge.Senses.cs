@@ -2,6 +2,7 @@ using System.Text.Json;
 using Cozmo.Protocol;
 using Cozmo.Robot;
 using Cozmo.Robot.Animation;
+using Cozmo.Robot.Behavior;
 using Cozmo.Robot.Vision;
 using StbImageWriteSharp;
 
@@ -288,12 +289,84 @@ public sealed partial class CozmoBridge
     // Robot session 2026-12-15 (living-room floor): the light box at ~10 cm was detected with the headlight off (mean 94)
     // and not with it on (mean 127): its white card bloomed and the symbol washed out. Same on the table 2026-12-14
     // (charger 3/3 off, 0/3 on). The headlight shows shapes in the dark, never markers up close.
-    internal static string? LightNote(int brightness, bool headlightOn = false) => headlightOn
+    internal static string? LightNote(int brightness, bool headlightOn = false, CurrentCameraParams? manual = null) => headlightOn
         ? "headlight on: white surfaces bloom and printed symbols (charger, cubes, light box) usually can't be read up close; turn it off to find or check markers" +
           (brightness < DarkBrightness ? "; still very dark even with it" : "")
+        : brightness < DarkBrightness && manual is { } m
+        // Robot sessions 2026-12-19: camera-settings 20 ms / gain 2 was left on for whole sessions; the charger view
+        // read 30-55 there and about 120 under auto-exposure (48-67 ms). A dark frame at a hand-set exposure is not a dark room.
+        ? FormattableString.Invariant($"very dark at a hand-set exposure ({m.ExposureMs} ms, gain {m.Gain:0.##}); auto-exposure is off. camera-settings auto=true (or a longer exposure, up to about 67 ms) brightens it before deciding the room needs a light")
         : brightness < DarkBrightness
         ? "very dark: he cannot make out markers (charger, cubes) or much else; a room light is needed (his infrared headlight shows nearby shapes but washes out printed symbols)"
         : null;
+
+    // True while a camera-settings call's hand-set exposure is in force (go-home leaves those as set and says so).
+    private bool exposureSetByCaller;
+
+    /// <summary>
+    /// go-home's camera: auto-exposure on for the looks unless a caller hand-set the exposure (then it is left as set),
+    /// and the stage says which (operator 2026-12-19). Robot sessions that day ran whole trips at a hand-set 20 ms where
+    /// auto-exposure would have reached 48-67 ms: frames 30-55 against about 120.
+    /// </summary>
+    internal string GoHomeCameraSetup()
+    {
+        var cs = Robot.CameraSettings;
+        using (Robot.Engine.EnterSynchronousOwner())
+        {
+            if (cs.AutoExposureEnabled)
+                return FormattableString.Invariant($"camera: auto-exposure on (now {cs.CurrentExposureMs} ms, gain {cs.CurrentGain:0.##})");
+            if (Volatile.Read(ref exposureSetByCaller))
+                return FormattableString.Invariant($"camera: exposure hand-set by camera-settings ({cs.CurrentExposureMs} ms, gain {cs.CurrentGain:0.##}); left as set (camera-settings auto=true hands it back)");
+            cs.EnableAutoExposure(true);
+            return FormattableString.Invariant($"camera: auto-exposure was off ({cs.CurrentExposureMs} ms, gain {cs.CurrentGain:0.##}) without a camera-settings call; turned it on for the looks");
+        }
+    }
+
+    /// <summary>
+    /// Mood reactions held off for the trip home (docking already holds them, robot trial 2026-12-19 (4)): a hiccup or
+    /// frustration animation takes his actions and moves his lift and head mid-look. Safety reactions (cliff, pickup,
+    /// bumps) stay on; whatever a bump's animation moves is put back before each look.
+    /// </summary>
+    internal IDisposable? GoHomeReactionLock(EngineRobot owner)
+    {
+        var engine = Robot.Engine;
+        using (engine.EnterSynchronousOwner())
+        {
+            if (!ReferenceEquals(engine.Robot, owner) || owner.Lifetime.Destroying || owner.BehaviorManagerOwner is not { } manager) return null;
+            string id = CozmoC2Settings.GoHomeName + ":" + Guid.NewGuid().ToString("N");
+            var mask = new bool[BehaviorManager.TriggerCount];
+            mask[(int)ReactionTrigger.Hiccup] = true; mask[(int)ReactionTrigger.Frustration] = true;
+            manager.DisableReactionsWithLock(id, mask, stopCurrent: false);
+            return new ReactionLease(() =>
+            {
+                using (engine.EnterSynchronousOwner())
+                    if (ReferenceEquals(engine.Robot, owner) && !owner.Lifetime.Destroying && ReferenceEquals(owner.BehaviorManagerOwner, manager))
+                        manager.RemoveDisableReactionsLock(id);
+            });
+        }
+    }
+
+    private sealed class ReactionLease(Action release) : IDisposable
+    {
+        private Action? _release = release;
+        public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
+    }
+
+    /// <summary>Whether the lift is in the camera's view now: the same projection get_camera_image reports as liftInView,
+    /// at his latest state. Null when it cannot be worked out (no calibration yet, no pose history).</summary>
+    internal bool? LiftInViewNow()
+    {
+        var owner = Robot.Engine.Robot;
+        if (owner?.StoredState?.Timestamp is not { } stamp) return null;
+        return Robot.Vision.GetLiftImageCoverage(owner, stamp).InView;
+    }
+
+    // The exposure and gain the camera was last told, and whether auto-exposure is choosing them.
+    private (bool Auto, int ExposureMs, double Gain, int MaxExposureMs, double MaxGain) CameraState()
+    {
+        var cs = Robot.CameraSettings;
+        return (cs.AutoExposureEnabled, cs.CurrentExposureMs, Math.Round(cs.CurrentGain, 3), cs.MaxExposureMs, Math.Round(cs.MaxGain, 3));
+    }
 
     private object? DockFrame(Pose3d charger)
     {
@@ -453,6 +526,7 @@ public sealed partial class CozmoBridge
         var limits = new { minExposureMs = cs.MinExposureMs, maxExposureMs = cs.MaxExposureMs, minGain = cs.MinGain, maxGain = cs.MaxGain };
         if (auto || (exposureMs is null && gain is null))
         {
+            Volatile.Write(ref exposureSetByCaller, false);
             using (engine.EnterSynchronousOwner()) cs.EnableAutoExposure(true);
             return Task.FromResult(CommandResult.Confirmed(new { auto = true, limits }));
         }
@@ -461,6 +535,7 @@ public sealed partial class CozmoBridge
         if (e < cs.MinExposureMs || e > cs.MaxExposureMs || !(g >= cs.MinGain && g <= cs.MaxGain))
             return Task.FromResult(new CommandResult("not-admitted", false, null, null, $"outside the robot's limits: exposure {cs.MinExposureMs}..{cs.MaxExposureMs} ms, gain {cs.MinGain}..{cs.MaxGain}"));
         cs.SetAndDisableAutoExposure((ushort)e, g);
+        Volatile.Write(ref exposureSetByCaller, true);
         return Task.FromResult(CommandResult.Confirmed(new { auto = false, exposureMs = e, gain = g, limits }));
     }
 
@@ -551,6 +626,8 @@ public sealed partial class CozmoBridge
         byte[] rgb = (byte[])decoded!.Clone();
         const int width = EncodedImageDecoder.Columns, height = EncodedImageDecoder.Rows;
         int brightness = MeanBrightness(rgb);
+        var cameraState = CameraState();
+        CurrentCameraParams? manual = cameraState.Auto ? null : new((float)cameraState.Gain, (ushort)cameraState.ExposureMs, false);
         if (annotate)
         {
             foreach (var face in faces) Box(face.Rect, 0, 255, 0);
@@ -572,7 +649,9 @@ public sealed partial class CozmoBridge
             processedModes=reports?.Modes,
             visionReportReason=reports is null?"no matching vision commit for returned exposure":null,
             liftInView, liftRegion,
-            brightness, light = LightNote(brightness, Robot.Lights.HeadlightOn),
+            brightness, light = LightNote(brightness, Robot.Lights.HeadlightOn, manual),
+            camera = new { autoExposure = cameraState.Auto, exposureMs = cameraState.ExposureMs, gain = cameraState.Gain,
+                maxExposureMs = cameraState.MaxExposureMs, maxGain = cameraState.MaxGain },
         }, Json);
         lock (cameraGate)
         {

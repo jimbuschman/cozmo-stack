@@ -11,6 +11,7 @@ internal sealed class C2TiltTracker
     // Normal recorded commanded motion: largest nose-down drop .287344 rad;
     // fall .377228 at t1280415. Margin .062656 rad (see research note).
     internal const float ForwardDropRad = .35f;
+    internal const float ReverseDropRad = 25*MathF.PI/180; // just past the dock's own ramp stop (-21 deg)
     private readonly object gate=new();
     private enum Motion { None,Path,Drive,Turn }
     private Motion mode;
@@ -50,6 +51,7 @@ internal sealed class C2TiltTracker
         if(fresh){baseline=lastPitch;movingSeen=false;}
         mode=next;
     }
+    internal static bool Reversing(float left,float right)=>left<0&&right<0;
     private void ResetMotion(){mode=Motion.None;baseline=null;turnId=null;movingSeen=false;}
     internal (float Baseline,float Pitch,string Motion)? State(RobotState s,float pitch,bool accepted,bool physicalEligible)
     {
@@ -69,10 +71,14 @@ internal sealed class C2TiltTracker
                 return null;
             }
             movingSeen=true;
+            // Backing up the charger ramp, his rear rises and he pitches nose-down -13 to -19 deg on a good climb (robot trial
+            // 2026-12-19: the forward-drive limit stopped one at -20.5 deg, 40 mm short). Further than that he is tipping
+            // forward onto his face (-57 deg the same day), so while reversing the limit sits just past the dock's own stop.
+            float drop=Reversing(s.LwheelSpeedMmps,s.RwheelSpeedMmps)?ReverseDropRad:ForwardDropRad;
             // Returning from a positive (nose-up) slope to level is not
             // forward nose-down tipping. Retain a negative resting offset,
             // but never count positive pitch as extra forward drop.
-            if(MathF.Min(baseline.Value,0)-pitch<ForwardDropRad)return null;
+            if(MathF.Min(baseline.Value,0)-pitch<drop)return null;
             var report=(baseline.Value,pitch,mode.ToString().ToLowerInvariant());
             ResetMotion();return report;
         }

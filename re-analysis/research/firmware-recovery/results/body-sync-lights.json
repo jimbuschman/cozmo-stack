@@ -1,0 +1,59 @@
+{
+  "image_sha256": "ed9014eee9ee595ecc9d69cbc7654c077932c4c76e1aaea3013b41ed4ed3c792",
+  "sync_entry": "0x1be9c",
+  "output_driver_boundary": "0x1958c",
+  "cases": {
+    "stock": [
+      {
+        "selected_layer": 0,
+        "preset_source": "0x1c7e6",
+        "destination": "0x200024c8",
+        "colors_after_first_sync": [
+          "0x7fe0",
+          "0x7fe0",
+          "0x0"
+        ],
+        "output_update_calls": 1,
+        "repeat_skipped_copy": true
+      },
+      {
+        "selected_layer": 2,
+        "preset_source": "0x1c7e6",
+        "destination": "0x200024c8",
+        "colors_after_first_sync": [
+          "0x7fe0",
+          "0x7fe0",
+          "0x0"
+        ],
+        "output_update_calls": 0,
+        "repeat_skipped_copy": true
+      }
+    ],
+    "blue_example": [
+      {
+        "selected_layer": 0,
+        "preset_source": "0x1c7e6",
+        "destination": "0x200024c8",
+        "colors_after_first_sync": [
+          "0x1f",
+          "0x1f",
+          "0x0"
+        ],
+        "output_update_calls": 1,
+        "repeat_skipped_copy": true
+      },
+      {
+        "selected_layer": 2,
+        "preset_source": "0x1c7e6",
+        "destination": "0x200024c8",
+        "colors_after_first_sync": [
+          "0x1f",
+          "0x1f",
+          "0x0"
+        ],
+        "output_update_calls": 0,
+        "repeat_skipped_copy": true
+      }
+    ]
+  }
+}

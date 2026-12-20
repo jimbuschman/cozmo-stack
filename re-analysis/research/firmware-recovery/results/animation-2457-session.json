@@ -1,0 +1,421 @@
+{
+  "capture_sha256": "6e1c974a293f7b5d7c0d2f5afbbf52d0d8c724aa1822c5b2011885a212fedfd3",
+  "stack_dll_sha256": "5bb2fd43abe3bb7e3ae502effd51bd8222e9f08f1fecfed6d0296317c1b6b670",
+  "robot_dll_sha256": "6943298b93bda9b75470e069a3c8c645a55e356ca9c452a680df5ce35971f023",
+  "cases": {
+    "custom/station/full": {
+      "host": {
+        "ready": true,
+        "detail": "telemetry, animation controller and motor calibration all ready",
+        "hostReady": true,
+        "validated": true,
+        "firmware": 1,
+        "build": "LAB_HOME_ANIM2457",
+        "metadataSha256": "958165b1f625fba593ad748cf7ac1ec8aedf6bd96c7f5cefa367c550e445078a",
+        "TimeSynced": true,
+        "StateCount": 1,
+        "AnimationsEnabled": true,
+        "animationDropCount": 35,
+        "CalibrationSeen": true,
+        "HeadCalibrated": true,
+        "LiftCalibrated": true
+      },
+      "capture_inputs": {
+        "ed": {
+          "capture_line": 116,
+          "ms": 530
+        },
+        "c2": {
+          "capture_line": 122,
+          "ms": 1232
+        },
+        "d1020100": {
+          "capture_line": 122,
+          "ms": 1232
+        },
+        "d1030100": {
+          "capture_line": 122,
+          "ms": 1232
+        },
+        "d1020000": {
+          "capture_line": 202,
+          "ms": 1808
+        },
+        "d1030000": {
+          "capture_line": 228,
+          "ms": 2143
+        },
+        "f0": {
+          "capture_line": 229,
+          "ms": 2143
+        }
+      },
+      "guest_metadata_address": "0x4027e800",
+      "first_native_animation_message": "f1b8511e000000000000000000ff0023",
+      "first_bus_command_ms": {
+        "25": 530,
+        "4b": 987
+      },
+      "first_host_command_ms": {
+        "25": 530,
+        "4b": 987,
+        "9f": 987,
+        "4c": 987,
+        "45": 987,
+        "57": 987,
+        "a0": 987,
+        "80": 987,
+        "64": 987
+      },
+      "host_datagrams": 75,
+      "guest_datagrams": 12,
+      "route": "station",
+      "image_sha256": "9df436d7c704a1415e7d877bcdde1e22d43e374af746716d8178aab18937d40c"
+    },
+    "custom/station/no_telemetry": {
+      "host": {
+        "ready": false,
+        "detail": "no telemetry",
+        "hostReady": true,
+        "validated": true,
+        "firmware": 1,
+        "build": "LAB_HOME_ANIM2457",
+        "metadataSha256": "958165b1f625fba593ad748cf7ac1ec8aedf6bd96c7f5cefa367c550e445078a",
+        "TimeSynced": true,
+        "StateCount": 0,
+        "AnimationsEnabled": true,
+        "animationDropCount": 35,
+        "CalibrationSeen": true,
+        "HeadCalibrated": true,
+        "LiftCalibrated": true
+      },
+      "capture_inputs": {
+        "ed": {
+          "capture_line": 116,
+          "ms": 650
+        },
+        "c2": {
+          "capture_line": 122,
+          "ms": 1438
+        },
+        "d1020100": {
+          "capture_line": 122,
+          "ms": 1438
+        },
+        "d1030100": {
+          "capture_line": 122,
+          "ms": 1438
+        },
+        "d1020000": {
+          "capture_line": 202,
+          "ms": 2170
+        },
+        "d1030000": {
+          "capture_line": 228,
+          "ms": 2170
+        }
+      },
+      "guest_metadata_address": "0x4027e800",
+      "first_native_animation_message": "f130af20000000000000000000ff0023",
+      "first_bus_command_ms": {
+        "25": 650,
+        "4b": 1142
+      },
+      "first_host_command_ms": {
+        "25": 650,
+        "4b": 1142,
+        "9f": 1142,
+        "4c": 1142,
+        "45": 1142,
+        "57": 1142,
+        "a0": 1142,
+        "80": 1142,
+        "64": 1142
+      },
+      "host_datagrams": 142,
+      "guest_datagrams": 15,
+      "route": "station",
+      "image_sha256": "9df436d7c704a1415e7d877bcdde1e22d43e374af746716d8178aab18937d40c"
+    },
+    "custom/station/no_animation": {
+      "host": {
+        "ready": false,
+        "detail": "animation controller not running",
+        "hostReady": true,
+        "validated": true,
+        "firmware": 1,
+        "build": "LAB_HOME_ANIM2457",
+        "metadataSha256": "958165b1f625fba593ad748cf7ac1ec8aedf6bd96c7f5cefa367c550e445078a",
+        "TimeSynced": true,
+        "StateCount": 1,
+        "AnimationsEnabled": false,
+        "animationDropCount": null,
+        "CalibrationSeen": true,
+        "HeadCalibrated": true,
+        "LiftCalibrated": true
+      },
+      "capture_inputs": {
+        "ed": {
+          "capture_line": 116,
+          "ms": 549
+        },
+        "c2": {
+          "capture_line": 122,
+          "ms": 1244
+        },
+        "d1020100": {
+          "capture_line": 122,
+          "ms": 1244
+        },
+        "d1030100": {
+          "capture_line": 122,
+          "ms": 1244
+        },
+        "d1020000": {
+          "capture_line": 202,
+          "ms": 1848
+        },
+        "d1030000": {
+          "capture_line": 228,
+          "ms": 2248
+        },
+        "f0": {
+          "capture_line": 229,
+          "ms": 2248
+        }
+      },
+      "guest_metadata_address": "0x4027e800",
+      "first_native_animation_message": null,
+      "first_bus_command_ms": {
+        "25": 549,
+        "4b": 984
+      },
+      "first_host_command_ms": {
+        "25": 549,
+        "4b": 984,
+        "9f": 984,
+        "4c": 984,
+        "45": 984,
+        "57": 984,
+        "a0": 984,
+        "80": 984,
+        "64": 984,
+        "54": 3351,
+        "81": 3351,
+        "03": 3351,
+        "11": 3351
+      },
+      "host_datagrams": 145,
+      "guest_datagrams": 12,
+      "route": "station",
+      "image_sha256": "9df436d7c704a1415e7d877bcdde1e22d43e374af746716d8178aab18937d40c"
+    },
+    "custom/station/no_head_finish": {
+      "host": {
+        "ready": false,
+        "detail": "motor calibration still running (head)",
+        "hostReady": true,
+        "validated": true,
+        "firmware": 1,
+        "build": "LAB_HOME_ANIM2457",
+        "metadataSha256": "958165b1f625fba593ad748cf7ac1ec8aedf6bd96c7f5cefa367c550e445078a",
+        "TimeSynced": true,
+        "StateCount": 1,
+        "AnimationsEnabled": true,
+        "animationDropCount": 35,
+        "CalibrationSeen": true,
+        "HeadCalibrated": false,
+        "LiftCalibrated": true
+      },
+      "capture_inputs": {
+        "ed": {
+          "capture_line": 116,
+          "ms": 594
+        },
+        "c2": {
+          "capture_line": 122,
+          "ms": 1400
+        },
+        "d1020100": {
+          "capture_line": 122,
+          "ms": 1400
+        },
+        "d1030100": {
+          "capture_line": 122,
+          "ms": 1400
+        },
+        "d1020000": {
+          "capture_line": 202,
+          "ms": 2121
+        },
+        "f0": {
+          "capture_line": 229,
+          "ms": 2589
+        }
+      },
+      "guest_metadata_address": "0x4027e800",
+      "first_native_animation_message": "f128e01f000000000000000000ff0023",
+      "first_bus_command_ms": {
+        "25": 594,
+        "4b": 1089
+      },
+      "first_host_command_ms": {
+        "25": 594,
+        "4b": 1089,
+        "9f": 1089,
+        "4c": 1089,
+        "45": 1089,
+        "57": 1089,
+        "a0": 1089,
+        "80": 1089,
+        "64": 1089,
+        "54": 3792,
+        "81": 3792,
+        "03": 3792,
+        "11": 3792
+      },
+      "host_datagrams": 131,
+      "guest_datagrams": 14,
+      "route": "station",
+      "image_sha256": "9df436d7c704a1415e7d877bcdde1e22d43e374af746716d8178aab18937d40c"
+    },
+    "custom/station/no_lift_finish": {
+      "host": {
+        "ready": false,
+        "detail": "motor calibration still running (lift)",
+        "hostReady": true,
+        "validated": true,
+        "firmware": 1,
+        "build": "LAB_HOME_ANIM2457",
+        "metadataSha256": "958165b1f625fba593ad748cf7ac1ec8aedf6bd96c7f5cefa367c550e445078a",
+        "TimeSynced": true,
+        "StateCount": 1,
+        "AnimationsEnabled": true,
+        "animationDropCount": 35,
+        "CalibrationSeen": true,
+        "HeadCalibrated": true,
+        "LiftCalibrated": false
+      },
+      "capture_inputs": {
+        "ed": {
+          "capture_line": 116,
+          "ms": 609
+        },
+        "c2": {
+          "capture_line": 122,
+          "ms": 1409
+        },
+        "d1020100": {
+          "capture_line": 122,
+          "ms": 1409
+        },
+        "d1030100": {
+          "capture_line": 122,
+          "ms": 1409
+        },
+        "d1030000": {
+          "capture_line": 228,
+          "ms": 2468
+        },
+        "f0": {
+          "capture_line": 229,
+          "ms": 2468
+        }
+      },
+      "guest_metadata_address": "0x4027e800",
+      "first_native_animation_message": "f148ab20000000000000000000ff0023",
+      "first_bus_command_ms": {
+        "25": 609,
+        "4b": 1141
+      },
+      "first_host_command_ms": {
+        "25": 609,
+        "4b": 1141,
+        "9f": 1141,
+        "4c": 1141,
+        "45": 1141,
+        "57": 1141,
+        "a0": 1141,
+        "80": 1141,
+        "64": 1141,
+        "54": 3381,
+        "81": 3381,
+        "03": 3381,
+        "11": 3381
+      },
+      "host_datagrams": 143,
+      "guest_datagrams": 16,
+      "route": "station",
+      "image_sha256": "9df436d7c704a1415e7d877bcdde1e22d43e374af746716d8178aab18937d40c"
+    },
+    "custom/hotspot/full": {
+      "host": {
+        "ready": true,
+        "detail": "telemetry, animation controller and motor calibration all ready",
+        "hostReady": true,
+        "validated": true,
+        "firmware": 1,
+        "build": "LAB_HOME_ANIM2457",
+        "metadataSha256": "958165b1f625fba593ad748cf7ac1ec8aedf6bd96c7f5cefa367c550e445078a",
+        "TimeSynced": true,
+        "StateCount": 1,
+        "AnimationsEnabled": true,
+        "animationDropCount": 35,
+        "CalibrationSeen": true,
+        "HeadCalibrated": true,
+        "LiftCalibrated": true
+      },
+      "capture_inputs": {
+        "ed": {
+          "capture_line": 116,
+          "ms": 614
+        },
+        "c2": {
+          "capture_line": 122,
+          "ms": 1445
+        },
+        "d1020100": {
+          "capture_line": 122,
+          "ms": 1445
+        },
+        "d1030100": {
+          "capture_line": 122,
+          "ms": 1445
+        },
+        "d1020000": {
+          "capture_line": 202,
+          "ms": 2251
+        },
+        "d1030000": {
+          "capture_line": 228,
+          "ms": 2251
+        },
+        "f0": {
+          "capture_line": 229,
+          "ms": 2251
+        }
+      },
+      "guest_metadata_address": "0x4027e800",
+      "first_native_animation_message": "f1c8e920000000000000000000ff0023",
+      "first_bus_command_ms": {
+        "25": 614,
+        "4b": 1157
+      },
+      "first_host_command_ms": {
+        "25": 614,
+        "4b": 1157,
+        "9f": 1157,
+        "4c": 1157,
+        "45": 1157,
+        "57": 1157,
+        "a0": 1157,
+        "80": 1157,
+        "64": 1157
+      },
+      "host_datagrams": 83,
+      "guest_datagrams": 11,
+      "route": "hotspot",
+      "image_sha256": "9df436d7c704a1415e7d877bcdde1e22d43e374af746716d8178aab18937d40c"
+    }
+  }
+}

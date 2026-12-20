@@ -1,0 +1,668 @@
+{
+  "package": {
+    "base_revision": "8a9fdc660b517d96d77cd870c266086deda4975f",
+    "compiler_archive_git_blob": "25242f0a21cd41a2a2ca8a330cdc663fa076127a",
+    "compiler": "Xtensa LX106 GCC 4.8.2, crosstool-NG 1.20.0",
+    "source": "robot/espressif/app/hal/wifi_configuration.cpp",
+    "patch": "tools/home_wifi.patch",
+    "animation_patch": "tools/animation_2457.patch",
+    "control": {
+      "sha256": "7a7a2287c141bd7d1314225d2edb1f98ab9c8d8571807bda21ed9547f222db0c",
+      "input_sha1": "43e261dd95e21f0065fb7ab3c316564e662b1d04",
+      "bytes": 286896,
+      "sdk_crc_offset": 286880,
+      "sdk_crc": "0x4f7e35c0",
+      "layout": {
+        "inner_sha1": "54830b834eef8dd90ea1167cf8499e94323729c9",
+        "image_sha1": "43e261dd95e21f0065fb7ab3c316564e662b1d04",
+        "irom_file_offset": 16,
+        "irom_length": 243344,
+        "inner": {
+          "header_offset": 243360,
+          "entry": "0x40100004",
+          "segments": [
+            {
+              "offset": 243376,
+              "load": "0x40100000",
+              "bytes": 30384
+            },
+            {
+              "offset": 273768,
+              "load": "0x3ffe8000",
+              "bytes": 1960
+            },
+            {
+              "offset": 275736,
+              "load": "0x3ffe87b0",
+              "bytes": 11136
+            }
+          ],
+          "checksum_offset": 286879
+        }
+      }
+    },
+    "custom": {
+      "sha256": "9df436d7c704a1415e7d877bcdde1e22d43e374af746716d8178aab18937d40c",
+      "input_sha1": "b7ed4855e31535a0872ed33eab56c946f9b92516",
+      "bytes": 287216,
+      "sdk_crc_offset": 287200,
+      "sdk_crc": "0x50cd8593",
+      "layout": {
+        "inner_sha1": "9b9d759769969be89e3cba2f5bfd40a95b5e3339",
+        "image_sha1": "b7ed4855e31535a0872ed33eab56c946f9b92516",
+        "irom_file_offset": 16,
+        "irom_length": 243680,
+        "inner": {
+          "header_offset": 243696,
+          "entry": "0x40100004",
+          "segments": [
+            {
+              "offset": 243712,
+              "load": "0x40100000",
+              "bytes": 30384
+            },
+            {
+              "offset": 274104,
+              "load": "0x3ffe8000",
+              "bytes": 1960
+            },
+            {
+              "offset": 276072,
+              "load": "0x3ffe87b0",
+              "bytes": 11124
+            }
+          ],
+          "checksum_offset": 287199
+        }
+      }
+    },
+    "elf_sha256": {
+      "control": "07a12445496c77928ee1f0a8507a2f3b58046d2cd26bb1c5a7c58eea3137b58c",
+      "custom": "3dd801335a48a82dba3beed6e813614ab7353a1a8e2af9de8ec47804462168e2"
+    },
+    "package_sha256": "78289b792d0a985c1fa71c7ee09775f1ac0fcc7179ad50ddbb468cc2343d4bea",
+    "package_records": 146,
+    "wifi_data_pages": 141,
+    "metadata": {
+      "version": 1,
+      "git-rev": "8a9fdc660b517d96d77cd870c266086deda4975f",
+      "date": "Sat Dec  5 18:02:58 2026",
+      "time": 1796515378,
+      "messageEngineToRobotHash": "415f79f844e768b2de476f75317fe549",
+      "messageRobotToEngineHash": "23610ca2af0983723f49d13d43740429",
+      "build": "LAB_HOME_ANIM2457",
+      "wifiSig": "b7ed4855e31535a0872ed33eab56c946f9b92516"
+    },
+    "stock_public_modulus_sha256_le": "69c4ac1064f175b74e40dc99f1e73a82fee893c834c30b4fb7f9018a8c3571c5",
+    "lab_public_modulus_sha256_le": "27c8c1ff751ef3973abc8eebb2d346ab40962309322c6e7b905683393c28aae7",
+    "custom_modulus_copies": 2,
+    "certificate_windows_header_then_payload": {
+      "stock_under_stock": [
+        {
+          "passed": true
+        },
+        {
+          "passed": true
+        }
+      ],
+      "custom_under_lab": [
+        {
+          "passed": true
+        },
+        {
+          "passed": true
+        }
+      ],
+      "custom_under_stock": [
+        {
+          "passed": false,
+          "reason": "certificate padding"
+        },
+        {
+          "passed": false,
+          "reason": "certificate padding"
+        }
+      ]
+    },
+    "robot_io": false
+  },
+  "qemu": "QEMU emulator version 10.0.13 (Debian 1:10.0.13+ds-0+deb13u1)",
+  "patch_sha256": "2607a403a986bda2f51761a6fa98537ff825e3f801c09744899933884ebb7418",
+  "animation_patch_sha256": "8aa1ccda9c5f0be339d79be55de9486db9d2fda2ec6ce960af2a6491a1579715",
+  "control": {
+    "sha256": "7a7a2287c141bd7d1314225d2edb1f98ab9c8d8571807bda21ed9547f222db0c",
+    "symbols": {
+      "flags": "0x40208450",
+      "strings": "0x40208350",
+      "init": "0x40208284",
+      "dispatch": "0x402056fc",
+      "get_ap": "0x4020d9cc",
+      "get_sta": "0x4020cca4",
+      "mode": "0x4020c718",
+      "set_mode": "0x4020c978",
+      "set_ap": "0x4020dd4c",
+      "set_sta": "0x4020d130",
+      "reconnect": "0x4020d5d0",
+      "dhcp": "0x4020c57c",
+      "connect": "0x4020d44c",
+      "join": "0x402273a8",
+      "event": "0x40207944",
+      "client": "0x4020777c",
+      "timestamp": "0x3fff1584",
+      "connection": "0x3fff1594",
+      "clock": "0x40100330",
+      "log": "0x40100130",
+      "format": "0x4020fa34",
+      "station_start": "0x40226fbc",
+      "ap_start": "0x40221574",
+      "driver_mode": "0x4021fbc8",
+      "ready_flag": "0x3ffeb780",
+      "driver": "0x3ffeff34",
+      "settings": "0x3fff012c",
+      "readiness": "0x4020b4ec"
+    },
+    "cases": {
+      "valid": {
+        "calls": [
+          "log",
+          "mode",
+          "set_mode",
+          "reconnect",
+          "dhcp"
+        ],
+        "mode": 3,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 105
+      },
+      "wrong_password": {
+        "calls": [
+          "log",
+          "mode",
+          "set_mode",
+          "reconnect",
+          "dhcp"
+        ],
+        "mode": 3,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 105
+      },
+      "original_dual_apply": {
+        "calls": [
+          "log",
+          "mode",
+          "set_mode",
+          "set_sta",
+          "reconnect",
+          "dhcp",
+          "set_ap"
+        ],
+        "mode": 3,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": false,
+        "executed_steps": 113
+      },
+      "no_previous_client": {
+        "calls": [],
+        "mode_sequence": [],
+        "mode": 3,
+        "hotspot_credentials_intact": true
+      },
+      "disconnect_30s": {
+        "calls": [
+          "clock"
+        ],
+        "mode_sequence": [],
+        "mode": 3,
+        "hotspot_credentials_intact": true
+      },
+      "disconnect_30s_plus_1us": {
+        "calls": [
+          "clock",
+          "log",
+          "set_mode",
+          "set_mode"
+        ],
+        "mode_sequence": [
+          0,
+          2
+        ],
+        "mode": 2,
+        "hotspot_credentials_intact": true
+      }
+    }
+  },
+  "custom": {
+    "sha256": "9df436d7c704a1415e7d877bcdde1e22d43e374af746716d8178aab18937d40c",
+    "symbols": {
+      "flags": "0x40208488",
+      "strings": "0x40208358",
+      "init": "0x40208288",
+      "dispatch": "0x402056fc",
+      "get_ap": "0x4020da8c",
+      "get_sta": "0x4020cd64",
+      "mode": "0x4020c7d8",
+      "set_mode": "0x4020ca38",
+      "set_ap": "0x4020de0c",
+      "set_sta": "0x4020d1f0",
+      "reconnect": "0x4020d690",
+      "dhcp": "0x4020c63c",
+      "connect": "0x4020d50c",
+      "join": "0x40227468",
+      "event": "0x40207944",
+      "client": "0x4020777c",
+      "timestamp": "0x3fff1584",
+      "connection": "0x3fff1594",
+      "clock": "0x40100330",
+      "log": "0x40100130",
+      "format": "0x4020faf4",
+      "station_start": "0x4022707c",
+      "ap_start": "0x40221634",
+      "driver_mode": "0x4021fc88",
+      "ready_flag": "0x3ffeb780",
+      "driver": "0x3ffeff34",
+      "settings": "0x3fff012c",
+      "readiness": "0x4020b5ac"
+    },
+    "cases": {
+      "valid": {
+        "calls": [
+          "log",
+          "mode",
+          "set_mode",
+          "set_sta",
+          "reconnect",
+          "dhcp",
+          "mode",
+          "readiness",
+          "join"
+        ],
+        "mode": 3,
+        "connect_entries": 1,
+        "radio_join_calls": 1,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 124
+      },
+      "associated": {
+        "sdk_event": 0,
+        "reason": 0,
+        "mode": 3,
+        "calls": [],
+        "executed_steps": 10,
+        "hotspot_credentials_intact": true
+      },
+      "got_ip": {
+        "sdk_event": 3,
+        "reason": 0,
+        "mode": 3,
+        "calls": [],
+        "executed_steps": 10,
+        "hotspot_credentials_intact": true
+      },
+      "router_lost": {
+        "sdk_event": 1,
+        "reason": 200,
+        "mode": 3,
+        "calls": [],
+        "executed_steps": 10,
+        "hotspot_credentials_intact": true
+      },
+      "valid_repeated_without_restaging": {
+        "calls": [
+          "log",
+          "log"
+        ],
+        "mode": 3,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 56
+      },
+      "wrong_password": {
+        "calls": [
+          "log",
+          "mode",
+          "set_mode",
+          "set_sta",
+          "reconnect",
+          "dhcp",
+          "mode",
+          "readiness",
+          "join"
+        ],
+        "mode": 3,
+        "connect_entries": 1,
+        "radio_join_calls": 1,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 124
+      },
+      "auth_failed": {
+        "sdk_event": 1,
+        "reason": 202,
+        "mode": 3,
+        "calls": [],
+        "executed_steps": 10,
+        "hotspot_credentials_intact": true
+      },
+      "wrong_password_repeated_without_restaging": {
+        "calls": [
+          "log",
+          "log"
+        ],
+        "mode": 3,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 56
+      },
+      "original_dual_apply": {
+        "calls": [
+          "log",
+          "mode",
+          "set_mode",
+          "set_sta",
+          "reconnect",
+          "dhcp",
+          "set_ap"
+        ],
+        "mode": 3,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": false,
+        "executed_steps": 115
+      },
+      "missing_password_fragment": {
+        "calls": [
+          "log",
+          "log"
+        ],
+        "mode": 2,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 56
+      },
+      "empty_ssid": {
+        "calls": [
+          "log",
+          "log"
+        ],
+        "mode": 2,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 60
+      },
+      "conflicting_flags": {
+        "calls": [
+          "log",
+          "log"
+        ],
+        "mode": 2,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 52
+      },
+      "failed_set_mode": {
+        "calls": [
+          "log",
+          "mode",
+          "set_mode",
+          "log"
+        ],
+        "mode": 2,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 71
+      },
+      "failed_set_sta": {
+        "calls": [
+          "log",
+          "mode",
+          "set_mode",
+          "set_sta",
+          "log"
+        ],
+        "mode": 3,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 74
+      },
+      "failed_reconnect": {
+        "calls": [
+          "log",
+          "mode",
+          "set_mode",
+          "set_sta",
+          "reconnect",
+          "log"
+        ],
+        "mode": 3,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 79
+      },
+      "failed_dhcp": {
+        "calls": [
+          "log",
+          "mode",
+          "set_mode",
+          "set_sta",
+          "reconnect",
+          "dhcp",
+          "log"
+        ],
+        "mode": 3,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 83
+      },
+      "station_driver_unavailable": {
+        "calls": [
+          "log",
+          "mode",
+          "set_mode",
+          "set_sta",
+          "reconnect",
+          "dhcp",
+          "mode",
+          "log"
+        ],
+        "mode": 3,
+        "connect_entries": 1,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 101
+      },
+      "restaged_after_driver_recovery": {
+        "calls": [
+          "log",
+          "mode",
+          "set_sta",
+          "reconnect",
+          "dhcp",
+          "mode",
+          "readiness",
+          "join"
+        ],
+        "mode": 3,
+        "connect_entries": 1,
+        "radio_join_calls": 1,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 121
+      },
+      "full_sdk_setters_and_join": {
+        "calls": [
+          "log",
+          "mode",
+          "readiness",
+          "driver_mode",
+          "station_start",
+          "ap_start",
+          "mode",
+          "readiness",
+          "strlen",
+          "memcpy",
+          "memcpy",
+          "memcpy",
+          "memcpy",
+          "reconnect",
+          "dhcp",
+          "mode",
+          "readiness",
+          "join"
+        ],
+        "mode": 3,
+        "connect_entries": 1,
+        "radio_join_calls": 1,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 355,
+        "staged_credentials_matched_at_radio_join": true
+      },
+      "no_previous_client": {
+        "calls": [],
+        "mode_sequence": [],
+        "mode": 3,
+        "hotspot_credentials_intact": true
+      },
+      "disconnect_30s": {
+        "calls": [
+          "clock"
+        ],
+        "mode_sequence": [],
+        "mode": 3,
+        "hotspot_credentials_intact": true
+      },
+      "disconnect_30s_plus_1us": {
+        "calls": [
+          "clock",
+          "log",
+          "set_mode",
+          "set_mode"
+        ],
+        "mode_sequence": [
+          0,
+          2
+        ],
+        "mode": 2,
+        "hotspot_credentials_intact": true
+      }
+    }
+  },
+  "2457": {
+    "sha256": "96c411b5892ccefb055961d58f541db91084a2b9c9a3743779e00e898072f8ce",
+    "symbols": {
+      "flags": "0x402085f4",
+      "strings": "0x402084f4",
+      "init": "0x40208428",
+      "get_ap": "0x4020db6c",
+      "get_sta": "0x4020ce44",
+      "mode": "0x4020c8b8",
+      "set_mode": "0x4020cb18",
+      "set_ap": "0x4020deec",
+      "set_sta": "0x4020d2d0",
+      "reconnect": "0x4020d770",
+      "dhcp": "0x4020c71c",
+      "connect": "0x4020d5ec",
+      "join": "0x40227744",
+      "event": "0x40207a9c",
+      "format": "0x4020fbd4",
+      "driver_mode": "0x4021ff60",
+      "ap_start": "0x4022190c",
+      "station_start": "0x40227358",
+      "connection": "0x3fff11f8",
+      "timestamp": "0x3fff11e8",
+      "clock": "0x40100330",
+      "log": "0x40100130",
+      "ready_flag": "0x3ffeb3d0",
+      "dispatch": "0x402058c8",
+      "client": "0x40207954",
+      "driver": "0x3ffefb84",
+      "settings": "0x3ffefd7c",
+      "readiness": "0x4020b694"
+    },
+    "cases": {
+      "valid": {
+        "calls": [
+          "log",
+          "mode",
+          "set_mode",
+          "reconnect",
+          "dhcp"
+        ],
+        "mode": 3,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 105
+      },
+      "wrong_password": {
+        "calls": [
+          "log",
+          "mode",
+          "set_mode",
+          "reconnect",
+          "dhcp"
+        ],
+        "mode": 3,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": true,
+        "executed_steps": 105
+      },
+      "original_dual_apply": {
+        "calls": [
+          "log",
+          "mode",
+          "set_mode",
+          "set_sta",
+          "reconnect",
+          "dhcp",
+          "set_ap"
+        ],
+        "mode": 3,
+        "connect_entries": 0,
+        "radio_join_calls": 0,
+        "hotspot_credentials_intact": false,
+        "executed_steps": 113
+      },
+      "no_previous_client": {
+        "calls": [],
+        "mode_sequence": [],
+        "mode": 3,
+        "hotspot_credentials_intact": true
+      },
+      "disconnect_30s": {
+        "calls": [
+          "clock"
+        ],
+        "mode_sequence": [],
+        "mode": 3,
+        "hotspot_credentials_intact": true
+      },
+      "disconnect_30s_plus_1us": {
+        "calls": [
+          "clock",
+          "log",
+          "set_mode",
+          "set_mode"
+        ],
+        "mode_sequence": [
+          0,
+          2
+        ],
+        "mode": 2,
+        "hotspot_credentials_intact": true
+      }
+    }
+  }
+}

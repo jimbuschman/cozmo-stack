@@ -641,13 +641,15 @@ public sealed class ChargerMountCliffReplayTests
             owner.Engine.C2ChargerMemory.Observe(owner,charger,4,remembered);
         }
         charger.Pose=live;
-        charger.LastObservedTimestamp=stale ? unchecked(stamp-CozmoMotion.C2DockFreshnessMs-1) : stamp;
+        // A sighting a little past the 2 s live window is still used while he has not moved (C2CopyBestDockPose,
+        // docs/docking-design.md rule 4); only one past the recent window leaves the dock nothing to go on.
+        charger.LastObservedTimestamp=stale ? unchecked(stamp-CozmoMotion.C2DockRecentMountMs-1) : stamp;
         using var goal=CozmoMotion.C2CopyViewingGoal(owner,f.M,4,out var age);
         if(stale)
         {
             Assert.Null(goal);
             Assert.Null(age);
-            var refused=await f.Rig.Robot.Motion.QueueAiMountChargerAsync(4).WaitAsync(System.TimeSpan.FromSeconds(2));
+            var refused=await f.Rig.Robot.Motion.QueueAiMountChargerAsync(4).WaitAsync(System.TimeSpan.FromSeconds(20)); // he looks again for 5 s before giving up;
             Assert.False(refused.Admitted);
             Assert.Contains("fresh current-origin",refused.Detail);
             Assert.Contains(f.Rig.Log,x=>x.Contains("dock summary id=4")&&x.Contains("viewingSource=none")&&x.Contains("camera="));

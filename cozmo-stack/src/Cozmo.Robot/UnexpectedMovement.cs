@@ -179,6 +179,12 @@ public sealed class UnexpectedMovementDetector
     public int Count { get; private set; }
     /// <summary>+0x94: the robot timestamp of the first increment.</summary>
     public uint StartTimestamp { get; private set; }
+    /// <summary>C2:rewind-recent: the robot timestamp of the last state where wheels and gyro agreed (not an engine field).</summary>
+    public uint LastAgreedTimestamp { get; private set; }
+    /// <summary>C2:rewind-recent switch; the live Sensors binds it to the engine's settings.</summary>
+    public Func<bool>? RewindRecent { get; set; }
+    /// <summary>The history time the rewind uses: stock +0x94, or with C2:rewind-recent the later of it and the last agreement.</summary>
+    internal uint RewindTimestamp => RewindRecent?.Invoke() == true && LastAgreedTimestamp > StartTimestamp ? LastAgreedTimestamp : StartTimestamp;
     /// <summary>+0x98 / +0x9C: the wheel-speed sums.</summary>
     public float SumLeft { get; private set; }
     public float SumRight { get; private set; }
@@ -209,7 +215,7 @@ public sealed class UnexpectedMovementDetector
     /// <summary>B5 / B17: +0x94..+0xA0 = 0.</summary>
     public void Reset()
     {
-        Count = 0; StartTimestamp = 0; SumLeft = 0; SumRight = 0;
+        Count = 0; StartTimestamp = 0; SumLeft = 0; SumRight = 0; LastAgreedTimestamp = 0;
     }
 
     // fidelity: M1-025, M1-015
@@ -265,12 +271,14 @@ public sealed class UnexpectedMovementDetector
                 float delta = MathF.Abs(0.5f * MathF.Abs((r - l) / WheelDistanceMm) - MathF.Abs(gz));
                 mismatch = float.IsFinite(delta) ? delta : null;
                 if (delta > RotationMismatchToleranceRadps) Accumulate(s, l, r, 1);
+                else LastAgreedTimestamp = s.Timestamp;
             }
         }
         else                                                                      // B9
         {
             if (float.IsNegative(r - l) == float.IsNegative(gz))
             {
+                LastAgreedTimestamp = s.Timestamp;
                 if (Count > 0) Count--;                                          // B9-a / C4: guarded by count > 0
                 Observe("gyro-direction-matched");
                 return null;
@@ -306,7 +314,8 @@ public sealed class UnexpectedMovementDetector
             Log?.Invoke("MISSING: MovementComponent.CheckForUnexpectedMovement: no RobotStateHistory::ComputeStateAt (M11 interface); the failure path is taken");
             return UnexpectedMovementSide.Unknown;
         }
-        var (result, hist) = lookup(StartTimestamp);                                                     // B13
+        uint at = RewindTimestamp;
+        var (result, hist) = lookup(at);                                                                 // B13
         using var historical=hist;
         if (result == HistoryLookupResult.OriginMismatch)
         {
@@ -315,7 +324,7 @@ public sealed class UnexpectedMovementDetector
         }
         if (result != HistoryLookupResult.Ok)
         {
-            SourceLogDispatch.GetSink(SourceLog, Log)?.Invoke(EngineLogLevel.Warning, null, "MovementComponent.CheckForUnexpectedMovement.PoseHistoryFailure", $"Could not get robot pose at t={StartTimestamp}");
+            SourceLogDispatch.GetSink(SourceLog, Log)?.Invoke(EngineLogLevel.Warning, null, "MovementComponent.CheckForUnexpectedMovement.PoseHistoryFailure", $"Could not get robot pose at t={at}");
             return UnexpectedMovementSide.Unknown;
         }
         // B14

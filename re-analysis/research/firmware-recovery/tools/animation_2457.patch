@@ -1,0 +1,22 @@
+--- a/clad/src/clad/types/robotStatusAndActions.clad
++++ b/clad/src/clad/types/robotStatusAndActions.clad
+@@ -146,6 +146,7 @@
+     int_32  numAudioFramesPlayed,
+     uint_8  enabledAnimTracks,
+     uint_8 tag,
++    uint_8 clientDropCount,
+   }
+ 
+ }
+--- a/supervisor/src/animationController.cpp
++++ b/supervisor/src/animationController.cpp
+@@ -279,6 +279,9 @@
+     msg.numAudioFramesPlayed = GetTotalNumAudioFramesPlayed();
+     msg.enabledAnimTracks = GetEnabledTracks();
+     msg.tag = GetCurrentTag();
++#ifdef TARGET_ESPRESSIF
++    msg.clientDropCount = static_cast<u8>(clientDropCount());
++#endif
+     if (Anki::Cozmo::HAL::RadioSendMessage(msg.GetBuffer(), msg.Size(), RobotInterface::RobotToEngine::Tag_animState))
+     {
+       return RESULT_OK;

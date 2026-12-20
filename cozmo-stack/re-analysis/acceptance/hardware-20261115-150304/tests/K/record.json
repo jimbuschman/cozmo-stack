@@ -1,0 +1,45 @@
+{
+  "Id": "K",
+  "Name": "Camera calibration and cube localisation",
+  "Phase": "8. markers, cubes and the world model",
+  "Subsystem": "The NV calibration read, marker detection and BlockWorld\u0027s pose estimate",
+  "Purpose": "This is the only positive evidence that the reconstructed vision front end sees a real cube: the offline tests render markers from the recovered library, and no capture holds a cube. Everything that docks or navigates depends on it, so it runs before those.",
+  "ExpectedTelemetry": "the calibration is read from the robot\u0027s NV storage and a cube becomes Known with a pose in millimetres",
+  "ExpectedPhysical": "Marker codes match the faces shown, the printed distance matches a ruler within about 5 percent, and the yaw matches how the cube is turned.",
+  "Prerequisites": [
+    "B passed",
+    "a ruler or tape measure to check the printed distance"
+  ],
+  "FidelityRecords": [
+    "M11-011",
+    "M11-012",
+    "M11-001",
+    "M11-002",
+    "M11-018",
+    "M11-005",
+    "M11-020",
+    "M11-003",
+    "M11-004",
+    "M11-006",
+    "M11-007",
+    "M11-008",
+    "M11-010",
+    "M2-007"
+  ],
+  "CoreRegressions": [],
+  "CommandLine": "vision 172.31.1.1 --seconds 90 --acceptance C:\\Users\\JimBu\\source\\repos\\jimbuschman\\cozmo-stack\\cozmo-stack\\re-analysis\\acceptance\\hardware-20261115-150304\\tests\\K\\acceptance.json --out C:\\Users\\JimBu\\source\\repos\\jimbuschman\\cozmo-stack\\cozmo-stack\\re-analysis\\acceptance\\hardware-20261115-150304\\tests\\K\\frames",
+  "StartedUtc": "2026-11-15T21:04:05.4031478Z",
+  "FinishedUtc": "2026-11-15T21:04:21.0916145Z",
+  "ElapsedSeconds": 15.6884667,
+  "Auto": "Error",
+  "Human": "Unsure",
+  "Status": "Unsure",
+  "AutoDetail": "Engine startup needs the extracted resources. Supply --resources \u003Ccozmo_resources\u003E, or this tool\u0027s --obb/--assets option.",
+  "HumanNote": "face is blank?",
+  "Attempts": 1,
+  "Captured": {},
+  "Warnings": [],
+  "Files": [
+    "console.log"
+  ]
+}

@@ -1,0 +1,4312 @@
+{
+  "head": "669ec7499a7084640b57706a7937884a6568be50",
+  "refs": [
+    "b4b05b05a1caa15d7143503115adb8a0c0149084 refs/heads/1.6-newbuild",
+    "da3daf0244e91a58d5178ee772f920f67e658191 refs/heads/2.0-screen-fixes",
+    "db6721e6888607d72d2891e5f5090076afd64f70 refs/heads/2.0-screen-hacks",
+    "a7d2975cd8ab86e21b0789db3f4f5bc5d78a3a34 refs/heads/Alexa_Hack_Playback_Trigger_Detector",
+    "3af08bc80656b75ee035970aa9deb5ca811b5887 refs/heads/BI-1149-Automate-current-Cozmo-hardware-testing",
+    "26b463b5816f34e744ac7a66d1ffebd2a801f4f4 refs/heads/BI-1474-Some-DAS-messages-are-not-showing-up-in-documentation",
+    "2ac59294f0a0e58ada30f5fa4245cc22334a63d6 refs/heads/BI-1547-Kids-beta-audio-recordings-script-to-automatically-grab-recordings",
+    "a84745c360ba3d86aa4ddf486fa5b3ccd38a7b19 refs/heads/BI-1564-update-webots-sdk-nightly-build-steps-for-teamcity",
+    "dfe6b7b7a50ff6a07a07e5efd17e06d28e2201d1 refs/heads/BI-1604-Verify-04_animation-runs-correctly",
+    "71a48e80acbc7cd7cb30ea95c0acf8384dfc06d9 refs/heads/BI-1628-Use-vector-sdk-to-run-all-the-animations",
+    "e3a82c4707000cd026475b53662d9c46445cf9e4 refs/heads/Cozmo-2.0",
+    "1e8d737f1c982bf0375ee4ff634dcac33003ad22 refs/heads/Exploring_Tuning_Mid_Oct",
+    "30582b4627ea55ebe7a536a64161b9c2b412723d refs/heads/JuanchiZ9/VIC-5923-1",
+    "db540455b23dc8f514fcb52c2a09f67e8ca21cfa refs/heads/JuanchiZ9/VIC-5923-2",
+    "3e9661226c88f857bacc5b6461c4da4e463b8929 refs/heads/LeighAusiello-patch-1",
+    "399c364a51fd617505bf1f1695fdba87fe9808f8 refs/heads/LeighAusiello-patch-2",
+    "8f5c1ebce10876b87066567faa488dafe3fdc2a9 refs/heads/LeighAusiello-patch-3",
+    "0f1dad72b6023a74dd5b16996b2eb1b802b1e432 refs/heads/MoolySegal/v3063",
+    "6f061d48804f87977dec83d679d9151de63bcd83 refs/heads/OpenCV_DNN_plus_camera",
+    "d144f962fd1544c2736ba13fba33354125ed9749 refs/heads/POC/Alexa_updated_audio_assets",
+    "a3ad32dcb1a72efa2eab84f4a7875a7e90b8d757 refs/heads/Temporary_fix_test_all_message",
+    "063a0156076cb9b1690b0fdbe65b6c8b230c4b44 refs/heads/VIC-12601-fake-hwclock-socket",
+    "067d3d6d111d5d43e9e3c43aa8881d2008672b5a refs/heads/VIC-13084-crashuploader",
+    "45ac1e7067669639831e56db1f9e1c489022b155 refs/heads/VIC-13084-crashuploader-notify",
+    "09941d532685c395927282a84e8edec23a308791 refs/heads/VIC-13313-tracelog-params",
+    "bddf6f585f914e0b24d6d5fb1c6afd7593cf3ff1 refs/heads/VIC-13382",
+    "bf589122b57b339201761c2b4a185f073390b257 refs/heads/VIC-13715-docker",
+    "20a31b69dc6427a5c0e68ef902c2dc530a5a3ab7 refs/heads/VIC-13948-spidev-gpiochip",
+    "4efb296480660293d1c5bedc02d0efa3c3cccf6f refs/heads/VIC-1572",
+    "8d436b07b90ab924681ede94eeba7645a7e66e21 refs/heads/VIC-1648",
+    "7996a9f9c6fb1a30d4cd016bd97329b6f06b3313 refs/heads/VIC-2083-Port-scan-of-Release-Build",
+    "23b757f0bcd89e689cf8fe70867b4a1280e8261d refs/heads/VIC-2280_factory-0.9",
+    "35d7a426675e8c3f0aeb1367bb09776bc4741e86 refs/heads/VIC-2410_trigger-word-testing-db-for-audio-files",
+    "f981471ef751194c66a8134ba6fb389082cf7ef7 refs/heads/VIC-3523-extending-lifetime-tests",
+    "8d7db065f0b0348de9c4d452f8c7a4d9b74c4604 refs/heads/VIC-4115-Fetch_Robot_Stats",
+    "da30bdd88c409c61fe11eb01616c440ea01ebc88 refs/heads/VIC-4431-neteworkmanager",
+    "3c8485052f39061ceb44721f6a4fbb47135c8653 refs/heads/VIC-4461-low-latency",
+    "ff90bbec7e44a3b2b058b964b2a58da7e09cb6c6 refs/heads/VIC-4610/fix-right-turn-from-animation",
+    "8cbb72e3a7a58fec25cfdd419d40f9ab47510d1d refs/heads/VIC-5271-unify-logging",
+    "9abf59617c7ae4093b4e5e4643d6b67ffe749eb8 refs/heads/VIC-5827-vector-recording-inhome",
+    "1ebe9d0806474c71a04e343aab158481d641a766 refs/heads/VIC-5946_Victor_does_not_turn_towards_me_when_I_say_hello",
+    "73cab8582959610cf21299bc36db06404ef1ae07 refs/heads/VIC-632",
+    "da11b0535230295bd31636e9d8eb369b21a5870d refs/heads/VIC-6470-diagnostics-logger",
+    "3385ebb0a780eaae8c24e4f959bb073ac9b1f805 refs/heads/VIC-897_TEMP-oelinux-support",
+    "6feebec8fc0492a40b83fb2c1b451820e315e6ba refs/heads/VIC-936_gpio-base",
+    "45a01f30227c31c4131a6e8a899d623cda3d6d76 refs/heads/VIC-9820-lttng",
+    "483c6cb49431678fc63576d745b749aeeb90d233 refs/heads/actual-picovoice",
+    "5c7305fe3ba93606eb96428d03c07673fe8f4708 refs/heads/actual-picovoice-3.0",
+    "41317c643e69eb1b5ebbeaf901469ca6cf2458a3 refs/heads/adam-spine-perf",
+    "cfe24b9da29fa00e31a53d1c215eb6164f172905 refs/heads/adam/VIC-11319_stuck_mic_spam",
+    "2ca4ed865dfbd946bfe2bce29f0f0811b1a6f422 refs/heads/adam/ccc",
+    "ff963c027ee0b2cf8025e63ce47e1b7dba5cd2ff refs/heads/adam/ccc-playpen",
+    "1815b90b9d4892da8e1fcaad1be5242bc85e1719 refs/heads/adam/charge-contacts",
+    "f4541118734f157f5d66614e2d9c05a3c47d9b50 refs/heads/adam/dfu_debug",
+    "677b2c553d0c57d31775f0b9fb883f4e20ac0302 refs/heads/adam/face-menus",
+    "d882bbc3d30c5f9cce8df37dd6676789ebf918f1 refs/heads/adam/factory_display_update",
+    "6563a43feea6b66474115c08e1b0b66054dcef28 refs/heads/adam/factory_unpackout",
+    "c506f8ebb6234ff8bc491038d5642445f3bdf7da refs/heads/adam/gpio_drain",
+    "ced758132ad54e465f224bd358d474449e6967ba refs/heads/adam/hal_microphone",
+    "4d6c6afd912d66cc7881d64b690184768b758e6e refs/heads/adam/lifetest-all",
+    "e1d482aff624556a70613aca20d709edc195ea39 refs/heads/adam/performance-debug",
+    "5fd7f7a37b824d3e0ebfc4d00f779054feca6157 refs/heads/adam/random",
+    "fb6ef07617b8f3895b6583d6243aedc0647249b2 refs/heads/adam/spine_debug",
+    "fdba8efb1856bb8d2740f2b78ba73e16960379d4 refs/heads/adam/stresstest",
+    "ae177eb5a17256b24af41e2925fa8c5cade0641b refs/heads/adam/vic-5736",
+    "d2a8b1ef3adba2abedddaf7a0caca6d8f3dfd5bd refs/heads/add-thing-accessor",
+    "7ec3da82a8a1bc6f382121c79b779c2a7c34f0f0 refs/heads/aghirmai/BI-1057-squawkbox-jenkinsfile-to-run-scripts",
+    "8b28fe5c9a7a654819d1c71a23ec1dad4f304969 refs/heads/aghirmai/BI-909-pass-VicWebsocket-as-parameter-squawkbox",
+    "0f6bd6481f3ca05e1fb5953c7b99c853dad0ec99 refs/heads/aghirmai/BI-919-vicWebsocket-parse-messages-after-first",
+    "eb4b8f637b8a3b16ef48fe21d808e79db6ba3614 refs/heads/aghirmai/BI-944-vicWebsocket-process-Cloud-Intents-dataType",
+    "fa1ce8125bd72becdd6f3975743283ecccba9091 refs/heads/al/0.9.1_selftest",
+    "1aa6d03b22c855451571694dfdaef80d9de2d26d refs/heads/al/asyncImageProcessors",
+    "8469f2e281192eec78dd57cd168e1293c22904f1 refs/heads/al/changesForDVT2",
+    "fb004b7466d63caf24130df746d178b9c2f72cf7 refs/heads/al/disableSelfTest1.6",
+    "fe0f425278577dcfa3c20a6e6d614bdde87863d1 refs/heads/al/factory-0.9.1_testing",
+    "9e38eddc8429696a4bb850a9a8e2b10c89286453 refs/heads/al/factoryBootAnim",
+    "6ffd6fc2799b79ccf7bb67dea645a28319c9b0db refs/heads/al/inlineGammaLUT",
+    "72d7df683f62ab42992a5c8c5e09e9ec2db2d22e refs/heads/al/joeFactoryTest",
+    "1a2cd06320a34f0e81756a6cd033b09daddba79d refs/heads/al/randomSSID",
+    "bce3119773111fb18ee421aa1e3112500b9fba1b refs/heads/al/removeGPIOExport",
+    "b571c7e6cd783ab2b04bfa2c07ed7eddaecc8e4c refs/heads/al/rnd",
+    "e4d08354668dc507f5678012b842b36e1d1f35e0 refs/heads/al/tof",
+    "449bfac67e9231de38f65a2589090058820a8c12 refs/heads/al/tofTemp",
+    "309db35ce3d1ee3147d8237f16ba3b878b378a16 refs/heads/al/tofUserspaceDriver",
+    "4b355706e9179e872578d7ca20e02a8dea3eb257 refs/heads/alexa",
+    "4f33645c98d84d38da88ab07024804336ff69c90 refs/heads/alexa-hack-work",
+    "73df3567ae5df0342a59066b0b7242608a5fead7 refs/heads/alexa-uk-au",
+    "84b9d6d687ec3a8ecb70db60ea9e0f074c91998e refs/heads/anant/opensource/webapp",
+    "61ebb0f74ed1482b98d64e41817b37675785843f refs/heads/andrew/AsyncRunnerInterface",
+    "db8c577a93e0b594e02ef00e9d6ccfe864563c0c refs/heads/andrew/VIC-11454_AddMoreConsoleChannels",
+    "3eaa094d9fd6beb464ad6da9cee93f0aac8a192d refs/heads/andrew/VIC-1147_RetrainMobileNetSSD",
+    "9577df6d4ab29009662fa2129555cbfb5812db17 refs/heads/andrew/VIC-13695_OffboardVisionPort",
+    "7fecde7dac4c8026d4289fde1ed3c73806a0f6c6 refs/heads/andrew/VIC-2308_standalone_forward_inference",
+    "fbe833df2e53ce44d279d982a90c1506bde2a5e7 refs/heads/andrew/VIC-3133_AddTensorFlowToCoretechExternal",
+    "0b005e08c37a34c3c21f213edac11a840d72ebfc refs/heads/andrew/VIC-3236_QuadToPolyConversion",
+    "c4f1b91b99dbc776cb526a1ca73b26acdcd029a4 refs/heads/andrew/VIC-4577_ActualPhotoCaptureIsDelayed",
+    "f9ae8572ca45d8a5bb4afa523fd8e69ac484c4d6 refs/heads/andrew/VIC-4693_SayingNewNameBeforeEnrolling",
+    "c638893d44b03431712888da76061f1c4de57044 refs/heads/andrew/VIC-615_WallAndCpuTicToc",
+    "2629182af51197941ea3ac0789d307ce05da364c refs/heads/andrew/VIC-658_TensorFlowLite",
+    "616e0099911b98da1316a3bfbadd6d6d6fd74122 refs/heads/andrew/VIC-6653_MinCameraGainBandaid",
+    "88eccae9f39cd1ac1d2282b0fa5fcf85825bdc1a refs/heads/andrew/VIC-6838_NoDefaultMarkerDetection",
+    "41bf7c1a7fed73d5068342e4ed3b08b73e7abd4d refs/heads/andrew/VIC-6873_ReduceFaceRecResolution",
+    "9598b2e39b2199b8f57084668122d2e09a70bc7a refs/heads/andrew/VIC-724_visual_obstacles_as_overhead_edges",
+    "324ed4e74bb92e9b5a6de93d83b7d7d735d19221 refs/heads/andrew/VIC-XXXX_BetterEnrollFaceSelection",
+    "de0666fc169dcf61ec8a10b2d0802e0db66ad155 refs/heads/andrew/VIC-XXXX_FaceRecPerformance",
+    "ad7eea4be851c246e401568e996fff30785b6548 refs/heads/andrew/VIC-XXXX_HighResFaceParts_WithGaze",
+    "0cc56b49b4fc5258c69c70b6ff91c6cf35089419 refs/heads/andrew/fixDevImageCaptureTurns",
+    "5d86b6d16db8a0d0f60991ec5893dd2512bd68fe refs/heads/andrew/rockPaperScissors",
+    "a067f448207c82a18b5c41422ca7d86586eedde3 refs/heads/ankialex-patch-1",
+    "039b5c0fd5e1c5e152194ccc150693f71ed1435a refs/heads/arjun/VIC-14084-RemoveChargerDeletionLogicFromBehavior",
+    "c4ce1d3d10348c24ba78b442fe38308288b5d38f refs/heads/arjun/dev/DebugChargerSearch",
+    "e6667195edfa6fe3b53a2008d82db9f53f89e0ae refs/heads/arm64-linux-build",
+    "e7376bd747b5d3d3ccbf6d14ff8d3096355a24c9 refs/heads/ben/cpp_intent_graph",
+    "6e142bcfa876d1ecec171f4c6365f8b1ff33472a refs/heads/ben/debug_weather_issues",
+    "c8ad7656bca54f4358620d80cd69011497b84b51 refs/heads/beta/marketing",
+    "c17f55c8fd2e0a7172328ac088561950102e0d71 refs/heads/box-python-server",
+    "85ca41c842c381c4d53580389c670b7595e265dc refs/heads/box-python-server-full",
+    "36d2b65018dfb88e00a53a921a0c6440570d9cc9 refs/heads/brad/temp/failed-attempt-at-bei-cond-component",
+    "083e8f725ce2cbe07b56a7d42c9b77e1da7c8305 refs/heads/brad/wip/anytime-planner",
+    "9a570245c01c81e943573edd537afa1fe4c34851 refs/heads/brad/wip/box-script",
+    "f7043641628412c23ecb9ccaedd3a71c272086b9 refs/heads/brad/wip/box-web-cleanup",
+    "ba19fc4cc0001675a788d79573555ea25e8d4515 refs/heads/brad/wip/comps-tech-debt",
+    "ba796c84ef72438604bdfe1eccac4637320d33ec refs/heads/brad/wip/engine-console-cleanup",
+    "2184b33632a70ab0a8ac04a3d003f5d140afcd53 refs/heads/brad/wip/one-off-hookup",
+    "2fff854d1d8dbc4e2a89d89c3be961495c4eb06f refs/heads/bruce/update-sdk-submodule",
+    "e839c27121603d86872ede90e3d39a38cac3544a refs/heads/bruce/update-vector-private",
+    "d528480565d0942b058f84d7b67fdfface5b3e33 refs/heads/bruce/vic-13766-stop-audio-on-disconnect",
+    "f49355b1a362881c52de456317ae15413ede4a6d refs/heads/bruce/vic-4076-audio-direction-feed",
+    "d1affb7875445b00956c6c0d6160d70625dbe0f4 refs/heads/bryan_whiskey_leds",
+    "db10f09c43e09f099fede1a0e0ea9e0cf672e4fe refs/heads/bryanhood/cube-sleep",
+    "6deeec6a0d291979efad99cd4f30fdd660741c60 refs/heads/bryon/analog-bits",
+    "2b72447d8c131f1a748d21ac98c6d783275e0102 refs/heads/bryon/analog-fixes-oct",
+    "d920f77dd5e8e31ce45e488ffe5053331198ed2c refs/heads/bryon/audio-no-decimate",
+    "d2bd5507ad3d6d18f8a5a745f7a5c87abbfd7a75 refs/heads/bryon/battery-protection",
+    "1cd26d71ecf417f7557250343e28a3f8e166f3e1 refs/heads/bryon/battery-supersample",
+    "ec8dd476b4f43fcd34d9ac3f0a246b4dae415585 refs/heads/bryon/cube-firmware",
+    "5208456c28cffcaa2795457f9c60853f478d1660 refs/heads/bryon/dvt2-bringup",
+    "e20ea043a5f968270b2fdece1c51e360b4b28cbf refs/heads/bryon/dvt2-finalization",
+    "ee08b5dba8f61648de2e6fdcf930430c6d99cf59 refs/heads/bryon/dvt2-message-compat",
+    "dc95b1a2a905a4e28fbae1871a2064ef06f8d8e5 refs/heads/bryon/dvt2-message-compat-merge-458fd9e",
+    "5f64c3ba5839623c079413361c22ffabada4b94f refs/heads/bryon/fix-discharge",
+    "13bc1f2f5e3ecce7718eddfaecd38e1bb1c4db17 refs/heads/bryon/four-mics-all-the-time",
+    "5bbff0ef202d247cec45c8b1ff6db2948e0878b7 refs/heads/bryon/led-indicator",
+    "3d3a123bd1dd80c5b9b7cacd166644df9bf3d38e refs/heads/bryon/low-power-mode",
+    "92b1a1893ea76bde92de11a94b8692a0c2530354 refs/heads/bryon/main-exec-wd",
+    "bc2132b36942a0886175675a072489fcf8c3c8a6 refs/heads/bryon/main-lsbs",
+    "9edc33ffaf9341b0fda5fd1769776a3cefeec8ac refs/heads/bryon/optimize-spine",
+    "e86fa9d705deb1c872351a682a1be091e39fb118 refs/heads/bryon/power-down-filter",
+    "a6d24a28e6145999111d10387599772090229b0a refs/heads/bryon/remove-calm-mode",
+    "c85467ffd4c10e85ebc9fbd5cab7676ece97c0ce refs/heads/bryon/temp-sensor",
+    "b0f6fc9b911a755b72bc3ba3bbe4a635f0f8a0f7 refs/heads/bryon/tof-turn-off",
+    "71813d55465c5b980c18a836dfa09b2840db4f2f refs/heads/bryon/touch-test",
+    "58433156b154dcf899c734bf093fb25b96a51a3c refs/heads/bump-version-to-2.0.0",
+    "5da504693b3f3b8377367e2fa193d34107df1793 refs/heads/chapados/robot-spine-experiments",
+    "b5c1a587d6f763bc1057bec34fe666878e08341a refs/heads/chapados/wip/vic-4331_toolchain",
+    "4edca196583ad38850ddec1ec9199f94f0a464ee refs/heads/chirpRndProject",
+    "6e2de7b3755e05d4fa47d02b41164a6b41b5ea08 refs/heads/chris-rogers-anki-patch-1",
+    "76060f088f83b5a98fa8dc3f1c8c9a3c7faf019c refs/heads/chris-rogers-anki-patch-1-1",
+    "d9fb0f1f9dd45515294d24f91a7f30ab16da9d7e refs/heads/chris-rogers/victor-1111",
+    "5d3372fd1fcb4061232294a22cd657f7f873a0a4 refs/heads/chris-rogers/victor-1111-1",
+    "127e6b8e8741a486eff6846fce64238e4edc69d9 refs/heads/craig/debug-cube-boot-led",
+    "837c12e09346432fce97caa7c5c8e379806fa5e4 refs/heads/craig/emmcdl",
+    "98ae6fdb57e3879e59b6122fac5be70d870aaf9d refs/heads/craig/factory",
+    "da8c4009fee195dcca99337693ef87e05bd6260b refs/heads/craig/factory-091",
+    "74ef760b0e8ceca4fa1f9cd37db72d0074d7e646 refs/heads/craig/logparse",
+    "7f838e22593213756a5c236df702838f003a71f3 refs/heads/craig/tof-calibration",
+    "5eef49b4190fb154c335f8ba149bab6fd0c127c1 refs/heads/dc/factory+",
+    "1df4ba62ab890467c1689c15564bcf61ef3ec39d refs/heads/dc/lcd-pin-cleanup",
+    "1be3ce67ded95ac1269f527bb59fae26031bd7de refs/heads/dc/pcm-test",
+    "2abeb07d576e4c2d7ebcbe1e87e5b54cc607ddc9 refs/heads/dc/update-engine-esn",
+    "52365bd43db9ed7d8dca7c0d56074ad42c10c7a8 refs/heads/ddl-fixture",
+    "a0bf4bf0f3d2a137e14a4f3c0dc954bf145a4f79 refs/heads/ddl/cozmo-factory",
+    "6dc2ddc3935730be399224ec121dd3d0ddfa70cc refs/heads/ddl/cozmo-main",
+    "729d1df78989c0b70e5d119f6569cec11695808c refs/heads/ddl/cube-IEC62471-leds",
+    "3dc5cfc135fec3919fb9afc9331ceffe10e2516b refs/heads/ddl/factory-fixture",
+    "f7b4beca938fc2a5f0a8e1048783d1509c02a1c3 refs/heads/ddl/factory-syscon",
+    "d2f72dc209e60ef76d579b36d9cc41fd3df0dff9 refs/heads/ddl/fcc_test_mode",
+    "4e63c020bcda952574b6cd23743d0e95c0fc9248 refs/heads/ddl/revert_to_factory",
+    "05a9094a3af173a0ffe90e9bf9e47d538b3011dd refs/heads/ddl/vector-factory",
+    "bbbebe314ce1044dd7de647e82861388038c3040 refs/heads/dev/dmudie/VIC-13223",
+    "82938c9005797d8997bfc6d86e8cdceda5bd783d refs/heads/dev/dmudie/VIC-13377",
+    "e1b1e39fc2d9dbcdb16d8857a2335b95d7969b2f refs/heads/dev/dmudie/boinc",
+    "fa000099413d5dfc6eb1ebd95a81c8a73d3a807c refs/heads/dev/dmudie/boinc-2",
+    "79075ef784db85af1f352003188e51fbde868c6b refs/heads/dev/dmudie/keep/VIC-3835",
+    "718e6f3be8c6c3824940348c7c26281645398d5d refs/heads/diggins/bi-1349_camera_feed",
+    "c3d7f17706493f4e6c10c3507553ae7195e52536 refs/heads/diggins/vic-4918-tread_testing",
+    "b6b910e54a11b0761e9290e87ead5b8c730ed707 refs/heads/docker_for_mac",
+    "3d2f1b3ae0bf350b2f5dfdeb6df0c265a9c61238 refs/heads/drew-config",
+    "279e94c355cdfb0552f1f568cfbaab749cfc3a8f refs/heads/dwoods/VIC-11753",
+    "fb3fd86373ac88c7e6a68df14756b693463ff521 refs/heads/dwoods/VIC-11753-alexa",
+    "17f0421bbc883e4a9de62a4c95f2388f5fa235fe refs/heads/dwoods/VIC-11753-master",
+    "7df00321bf4eee15550bea7acfe3c901ddd4b13b refs/heads/dwoods/alexa_build",
+    "83161e38ba6817752afef822e3c54ea3f4c1f182 refs/heads/dwoods/cleanup",
+    "5f9bc83548f5e5c0090f1c9ae41dfd6f9c6c1c68 refs/heads/dwoods/endpoint_fix",
+    "7cbc77f85d1e257b473ce40b99fa9ce8c641aa83 refs/heads/dwoods/revert_vic-5985",
+    "ad78b3bb65943ecac0585478f176aef36e08d8da refs/heads/dwoods/set_version_master",
+    "7e837a1e06aa5bc2d41b5326b0c93ede4a5b014f refs/heads/escape-pod",
+    "67568aaf0889820bbe73f56843e9a7db2920c825 refs/heads/expose-jdocs-echo",
+    "19f6a3604c78fcf3c4a81c55691900be3fbedc9c refs/heads/factory-0.9",
+    "7d04a01af777820251f0eefe341409eac6d939c5 refs/heads/factory-0.9.1",
+    "0101f29cb61e41bf8a42ff481d0491ef4ef0d6d4 refs/heads/factory-0.9_victor",
+    "21f669f8f8f1f8ab1088275e3edf4e82747b4905 refs/heads/feat/V2_and_V1_cam_support",
+    "2501f457686d91adb63656e323e99a341daff9c9 refs/heads/feat/V30PB-23-animation-fix-new-screen",
+    "5adab4c7700c716f4fc7ff3c1f3411e7e67be937 refs/heads/feat/VU-32-Implement-hue-and-sat",
+    "c0fddaa1d842bfd98bfbd6f8c2e4d3b2867a0333 refs/heads/feat/cam-calibration",
+    "2c21095d92ae139b48a048a267d6c4a31582f56c refs/heads/feat/ddl-factory-calib-tester",
+    "29cfd09df6e6dde450f44f500e277a40403b723e refs/heads/feat/full_battery_charge",
+    "3332b457c7c236da4d45b5d2b3674ee8b1cade77 refs/heads/feat/improved_tolerances",
+    "4292675fe32d0e5e21d50a7dcf58e1d926b68701 refs/heads/feat/mic-and-camera-after-packout",
+    "a62b8c96a250b1f4c4cba6312f47170d97571357 refs/heads/feat/new-camera-calibration",
+    "d7e8442be6330106ecd8ba591b618d3feec7b590 refs/heads/feat/new-screen-update",
+    "4c62cab73d9aae96da98c68a3c1ebbe5d8ef3d3d refs/heads/feat/playpen-move-in-place-only-test",
+    "48babdeb49e533e06cbc3a0d80e8e3baa27d4468 refs/heads/feat/playpen-test",
+    "d620cc10f777fdf8701f9206e03abb9eec4f4879 refs/heads/feat/vec-36-advertise-escape-pod-message",
+    "1d191e009e3dc3cb8129963c17a9133820bf6bf3 refs/heads/feat/vec-44-midas-screen",
+    "f077083b2a14f1c189c901a09f530c6210ce3a46 refs/heads/feat/vec-55-enable-temp-senseorinfo-fac",
+    "5708a34118f26e24d17602e0593a1674deb4bf2e refs/heads/feat/vec-66-test-mode-camera",
+    "e6370b6732bbd0223ea845fb9488e74bafdb2071 refs/heads/feat/xray_temp_and_documents",
+    "7effa220880ff510f38a986a7cd07a655d22f5de refs/heads/feat/xray_temps",
+    "e96b974c4e5e3b2c14c4ca2afd3e86f55c3977fb refs/heads/fix/camera-memory-issue",
+    "7e79f7e97faa50396d59428ac0b6878bcb82dfb1 refs/heads/fix/heating-issue",
+    "3c4305b384c968f8aa1b7253ad513ea914b6dd25 refs/heads/fix/pesky-ntp-delay",
+    "3bd1eb5ab2e0cd5d545b1621e222e712b2bfb9a1 refs/heads/fix/shiver",
+    "510a14814c6b563f8ac2ddcbf7bbdfce5c0f5528 refs/heads/fix/vec-62-photos-inversion",
+    "2c6c2d6ac4f29ad942e7a756ffcc561a78e2b3f5 refs/heads/fix/vec-74-alexa-screen",
+    "435d526c9bdfefce74ec6f2bfc48bc3939fba3dc refs/heads/foodini-patch-1",
+    "93dedf84f79b375dd68b0b0bb5a63fa030f2bf8d refs/heads/gb/vic-11239",
+    "89debe5fd3908f54d5b73f187375ac179d414900 refs/heads/gb/vic-14550",
+    "d760235067c820363ba0d43156d890786694ab65 refs/heads/gb/vic-14612",
+    "0d66f515a290ef748aebba45ddb751eb67932e51 refs/heads/gb/vic-3650",
+    "633d4024abda59879a826cd0ef4e9419831ad2ab refs/heads/google-style",
+    "b1c4acf3487d9655cfb97627530af11ee280a406 refs/heads/grpc-chipper-test",
+    "275a13253452870cd1b76238898f756012693dc8 refs/heads/hamzah.khan/persistence",
+    "3321663096775bb2be6966f5fd92907d610ead67 refs/heads/hamzah.khan/persistence2",
+    "725dd7215350296591a5b2fe6a142227c8527fdc refs/heads/helper-head-2.0",
+    "15c8720c2fa4e7517a0b6a0a051fc58cfc65c15a refs/heads/hk/onboarding",
+    "fd273b6433c466dd18c3bd2b30a3b39c86d22d0e refs/heads/humphrey/VIC-3297-illumination-sleep-behavior",
+    "d1a400d6e389880e82af697ad9be3ed61dc95fd9 refs/heads/humphrey/VIC-3532-night-vision",
+    "57d9fd0ef47b486b1c655fa38efe4e5af3210ac6 refs/heads/humphrey/VIC-3538-event-sequence-capture-update",
+    "5942628984bfcbdcc749becea8c10bbe1c8df8c6 refs/heads/jarboo/activefeaturedispatcher",
+    "4d34ae29beae899dbda96614403d3064d0a96ac1 refs/heads/jarboo/alexa/notifications",
+    "7d697aa312b644d0e8e818d1a10ec97b1f67fb16 refs/heads/jarboo/alexa_buttonhack",
+    "9def1c103a05d6da3d4746d8c5753a341d96e749 refs/heads/jarboo/ask_victor/behavior",
+    "466dedd5a03475031a5a26cd0d6ed1ce51a15a5a refs/heads/jarboo/bplight_priorities",
+    "6275fc2a984e40ff084a70b37560d70c643f9d14 refs/heads/jarboo/dizzy",
+    "b1a507bd5095345fec3d4064288c46b96416b77a refs/heads/jarboo/earcon_end",
+    "50472c778fa665737a060bac242b1a9c8bb4742e refs/heads/jarboo/latency/behavior_system_tick",
+    "a0ab7e68585b8ad48daabd9ba50475249afa1334 refs/heads/jarboo/playtest/SFX",
+    "b57d25276db437228fc49ab40b928a86491fa7db refs/heads/jarboo/playtest/VO",
+    "5f5866c1340bcce71ff0799764d6c61b0deb1c98 refs/heads/jarboo/react_to_negative",
+    "e9b038224d0fd9021a1e03f75f286a16bce5a9b2 refs/heads/jarboo/soundreact_proto",
+    "4c7d528f1f3c9c2f137e703326c31c4df945ad87 refs/heads/jarboo/spelling",
+    "861bcde0a5ad6b94a249fa11e98c4d8217dec4b1 refs/heads/jarboo/streaming_refactor",
+    "bc3a796c82cfced160f46621cb45c6961c4af268 refs/heads/jarboo/tts_char_limit",
+    "159df430c340eb6cc1df0e0f02c4277f215db055 refs/heads/jarboo/voice_latency",
+    "ce7ef59716baa66e3d53271ac1f1d07825505bf9 refs/heads/jarboo/workingonit",
+    "c144b87892db324d519adc2f26e098a167528c3e refs/heads/jarboo/ww/earcon_recording",
+    "821058b9084ff124c7f375b3348adb9bb8c2a7ee refs/heads/jnagel/2019-rnd-jenkins-slackbot",
+    "f7f92d9152186293b21b3c11c6c1ea985d8c8578 refs/heads/jnagel/BI-1545-socket-error-errno54",
+    "25eed9ea411fbb64a85d48ce0d35e35de5c61a3a refs/heads/jnagel/test-VIC-11532-broken-sdk",
+    "caa60c62025ad2a802f7f9b6be8bfa59d501fee2 refs/heads/kevin/VIC-13061-limit_battery_charging",
+    "f85e5e2e6833d304217aec8daa6ccb5575904c9c refs/heads/kevin/VIC733-update_camera_pose",
+    "8f139a422c7f395833f3e5a8e294872e9d57fe9b refs/heads/kevin/addBatteryTempToWebviz",
+    "92732adfab9deb845ac11cb5268392e044b39a3c refs/heads/kevin/beelineDocking",
+    "4c52511e932bbc44a10d4de980b0a1e0fb85a490 refs/heads/kevin/fix_garbage_image",
+    "faceb9670bdc0b3d4d32115ec2c8c2527720817b refs/heads/kevin/make_space_for_cliffs",
+    "469cfd481b6be75e9fcd440ada505006f079fbbb refs/heads/kevin/rnd_multiVictor",
+    "e290f79dccff0284e6700d6fc39f490c49389cf6 refs/heads/kevin/vic-14076-held_in_palm",
+    "dacb7e297ae61cef6fb6938560d3eac67b458556 refs/heads/kevin/vic5287-more_accurate_speed_accel_limits",
+    "2be9bb12155e82071df75e0170822340da857cdb refs/heads/kevin/vic7960-always_calm_on_charger",
+    "e84a735920b691752526dc6951b69be9419663b9 refs/heads/kevink/vic_5403_hack_for_dev_display",
+    "0235994aca0035103036e3c35ecf7806b169c67b refs/heads/kirkstone",
+    "b99394de30218e8f5db2dae4fa0d04f78427ae80 refs/heads/le-script-fixes",
+    "3d143d99ea5b235828b09a4fc160c980a1d420c8 refs/heads/lee/create-local-streaming-classes",
+    "d32d5f73a50491ed24dcae5ee50cfe2cc9941491 refs/heads/liptak/VIC-1843-doxygen",
+    "931b649ed8456e8074d294a415797980c4c42974 refs/heads/lorenzo/VIC-1281_Online_Training_with_Prox_Sensor",
+    "b73a7f86556e899e6c47e2641ce6e26a54dfe7ef refs/heads/lorenzo/VIC-129_Distracted_By_Motion_Behavior",
+    "6a9cbb1bd19800a1f52076e0ac294ad11a324848 refs/heads/lorenzo/VIC-1401_Visualize_Prox_Sensor_Readings_In_Ground_Plane",
+    "e8ac53de415ad217d4a920e2d8c54ddbbc9cf15b refs/heads/lorenzo/VIC-846_Test_Driving_Surface_Classifier",
+    "87fdd4c3060692fe0c1536d011ef613e38a4b93e refs/heads/lorenzo/test_react_to_motion",
+    "37a06debd3a3e04ca9cb25758428ff6facc617b3 refs/heads/master",
+    "bc0638828e24b6ccc875f5e9ed1e1ed39d9615df refs/heads/michelle/VIC-7306-SDKBehaviorFailsToTakeControl",
+    "b586ab1a1015b2268646aa43f03569d0dfc2ad81 refs/heads/mmichini/rnd_beat_detection",
+    "0f285b6d6e9b4b7c0fda6be1c4330e417e4152c8 refs/heads/mmichini/rnd_boundaries",
+    "7047f172439e2726949e084bc81e153b983b75fe refs/heads/mmichini/test_cube_pickup",
+    "5550891486f26e888e3a38e0d6c65f3128480705 refs/heads/mmichini/vic-4498_app_cube_connection",
+    "0766b40a81333d4d726a9560c04dcbb6d0a7d0d4 refs/heads/mmichini/vic-4860_charger_docking_path_planning_loop",
+    "20a31b69dc6427a5c0e68ef902c2dc530a5a3ab7 refs/heads/msm-4.9-integration-rebase",
+    "5402d2e60962c4fe93b7305f09a5df84c7abc0bb refs/heads/mwesley/CLAD_Versioning",
+    "ac5092acb6fb9c97007624d945daa78fce7310af refs/heads/mwillet/Create_LocalizationComponent",
+    "3347a0a2ab2520e5213388b2f3ba233df22ca154 refs/heads/mwillett/ESKF_RobotProcess",
+    "96df6b530567a5ed8507baefc5bcbba5f5e6e636 refs/heads/mwillett/MaybeMonad",
+    "04296e6a60c1a8b6403a657bdbb4ea64c84f5a49 refs/heads/mwillett/MaybeType-Test",
+    "ef81be8c2d96ac6530ac6138b5d0eb385828ebbd refs/heads/mwillett/QT-Fold-Improvements",
+    "4e9c44732265ee3d7da413c0fa96dcba8984c04a refs/heads/mwillett/Simulate-RangeFinder-in-Webots",
+    "ed5958ae7a7846f3bd6cfab3d88a29c0175fb033 refs/heads/mwillett/UKF_Localization2",
+    "c2b007caa9d39af9f094b3f2cb3d25638acd5e0d refs/heads/mwillett/VIC-4315-XPlanner-Should-Return-Safe-Subpaths",
+    "6ea0b839c33499cd99caf28f5edaaebd3d91ce72 refs/heads/mwillett/VIC-601-Intergrate-Surface-Classifier-to-Map",
+    "ac9ffce2a4d70b8fc562e035fe594dc23606eea9 refs/heads/mwillett/VIC-7438-FoldableRegion-Recalculates-AABB-in-Fold-checks",
+    "ac0f395912b71d0e7389e6ebdf0546be35ee5475 refs/heads/mwillett/VIC-7439-Make-RotatedRectange-a-ConvexSet",
+    "62be7474651e7f5051eb15faed886b0d74bcc203 refs/heads/mwillett/Whiskey-Testing2",
+    "02485e3ca71b7158d38353f63e78fffcd34e06e7 refs/heads/nakkapeddi/BI-1668_enable_github_notifications",
+    "f1bdda86e81805ba58a2475d7fdf2b399a8459f5 refs/heads/nakkapeddi/bi-1142_jenkins_build_master",
+    "606c8690660395bcb4e10d4fa37edac275620ca4 refs/heads/nakkapeddi/test_rebuild_trigger",
+    "a545ed3e09bacc02413f699766bb77a0c3c7b319 refs/heads/nathan/touch",
+    "07f472b43d2cffe733741fe7b554d70f876246c5 refs/heads/nimesh/BI-1231_FacialRecognitionAutomation",
+    "226736f029b3f24f575fb589df3bd7017c6b4bde refs/heads/nimesh/VIC-3523_extending_lifetime_tests",
+    "8e7bfe9436e3b502a6cb4be48221e6d837bd307d refs/heads/nimesh/VIC-3523_increase_motor_distance",
+    "2a1070d92d4bcec84dcb0915b75f99dbb9240631 refs/heads/nishkar/undor_cozmo_pr_5913",
+    "cb94d5614b42e131e64a958d3677d885dbe803bf refs/heads/nishkar/update_deps_rc160-1",
+    "931a9fb070b8d736419f2769ae271a6c649e818d refs/heads/nishkar/vic-13454",
+    "eb39f7c8d37b7b94f87d628d56d466374691a456 refs/heads/nishkar/vic-13708",
+    "6c457244adb1c45cfb5997b35890cc17e8c7244d refs/heads/nishkar/vic-2570-1",
+    "99412430ff785bb5dfbc03c58fe6fd6098ab20a0 refs/heads/nishkar/vic-2570-2",
+    "3db57c7d8641777541c8b50648a563e511497ae5 refs/heads/nishkar/vic-2570-3",
+    "c342e9cf32610649effcabd269ee13fee43061cb refs/heads/nishkar/vic-2570-4",
+    "c4134f0dc514bd8fbd582f98b9890cbdc5a54aab refs/heads/nishkar/vic-2570-5",
+    "fe4b40c98529b8eb7dd9e50ce3375b60766bc638 refs/heads/nishkar/vic-2570-6",
+    "79ef458a55a6bad782c057784f0012dcfabc8770 refs/heads/nishkar/vic-3271",
+    "4045e6c42875ff6740e03129027e1ec40f3b71de refs/heads/nishkar/vic-7976",
+    "fec8777277d790e5219cbd331358d7e0f9ec95d4 refs/heads/open-source",
+    "94daf55688042113d4c4aee32ff51571fe5ed2da refs/heads/operation_chewie",
+    "a86bef76700ad19a3daa09c642bd84361d661884 refs/heads/oskr",
+    "f0798ae9c6f0af6e8addc2a6a698e397bcb231fa refs/heads/oskr-facdev",
+    "19d4967f8244152b9e3404cc713783ef8f600392 refs/heads/oskr-unlock",
+    "f3eb08f745187cd8b9062dce807b6396358d8a40 refs/heads/paul/2019rnd",
+    "e0f5b23f4cc81aac280f7da5fc6ba452f88721a6 refs/heads/paul/3472-2",
+    "a358567fbcd7fcd09932081abdfdd9ec5b569c82 refs/heads/paul/VIC-11735",
+    "ab5d70f6508e463a79a6294e3533b28c5528d14a refs/heads/paul/VIC-14487",
+    "7dc66859296afc8e23791929e784f2404f2d3bad refs/heads/paul/avahi",
+    "4f8194788bd874285f39c474afd681975ef6b4e8 refs/heads/paul/fac-effme",
+    "ef9a3a96f07afdf18771df35318bf6a011cde589 refs/heads/paul/factory-0.9-ios-client",
+    "13674fce6c0f44732ae08878c9b82206db0619d2 refs/heads/paul/factory-0.9-pairing",
+    "36f0151fa00b9657a8f104f40aa9448ca5e86387 refs/heads/paul/factory-0.9-scan-result-ota-status-codes",
+    "22909b966228c166a38f9e29693f8c160bc89636 refs/heads/paul/mac-client-ios",
+    "2bf0e65145b27baadf3d502a9be1e63d675fa864 refs/heads/paul/node-client/progress-bar",
+    "b4e8d3fd444ff2a1cdf6cc34bea9410a828a7821 refs/heads/paul/remove-switchboard-cpplite",
+    "453b4406be2c7a57c603f1e22a7e9a9de1315b7b refs/heads/paul/revert-cherry-picks",
+    "942f9fee71a25ea258fc928d94cb146250dcc1ab refs/heads/paul/revert-five-second-timeout",
+    "22df875a0e90a3511e3bebbe9eee90afb994915c refs/heads/paul/start-using-readline",
+    "ea2b856c39183498bacad97d27532ad0a37b336b refs/heads/paul/testing-delete-wifi-config",
+    "032f3e04bfb520d92850b74cd234052b84d40a2d refs/heads/paul/update-engine-path",
+    "98fc7c58f72d7d26dafeca564e49b5c790eded5f refs/heads/paul/update-mac-client",
+    "0a038d16d748c7c6dcd62ec9db5f48336adbf382 refs/heads/pault/VIC-14012-replace-sleep-polling-cloud",
+    "d481f70ee5fa186d40e528fcbbf8847e142532dd refs/heads/pault/VIC-14162-update-profiling-docs",
+    "6be25433305af3d0faab47cdea2e519ca09945fd refs/heads/pdoran/VIC-14127-integrate-gamma-correction",
+    "86a957b1c7d71b08921c46b5199d64b0e07667b8 refs/heads/pdoran/VIC7780-bright-color-behavior",
+    "c36a06ff64630250751120fafbf5f1de3a6646a5 refs/heads/pdoran/opencl",
+    "e5b0d6907203828dc3c0eb0ac4d26ac258e43453 refs/heads/polish/friday",
+    "5341713e1965d5c1cd3732ee8611b4a2e26a3510 refs/heads/rakesh/VIC-12885",
+    "62a076beae8528b0646f917821a63782f020e10f refs/heads/randym32",
+    "c5ad7e2276cc4b97d13eda467b40e300b10dd28f refs/heads/release/beta",
+    "d94ac853c6df2fd2ef6bd180c7b8742bf3f6951f refs/heads/release/candidate",
+    "380eaa6a682a3941a6fd9dd595c315a01a36bc1c refs/heads/release/ddl-factory",
+    "18e0b9f77bab9805cb10dbe4ad8bfce5a32fefe6 refs/heads/release/ddl-factory-anki-robot",
+    "3dc5cfc135fec3919fb9afc9331ceffe10e2516b refs/heads/release/ddl-fixture",
+    "e44b8de27ce22c6340a336505e865903419e4594 refs/heads/release/demo",
+    "7bf8e1a109cceb3892310674d7455fab1723a46d refs/heads/release/demo-test",
+    "ab912552dc576f7977dacc8846acb1ac21b6a6a8 refs/heads/release/fcc-ddl",
+    "1b5107e2eccdfff3d3ec6dc5f6b63bed122f1b1a refs/heads/release/hotfix",
+    "cacc1c300cadd475c3f45ec820d71f768babf8b4 refs/heads/release/mp-unlock",
+    "b4a0f26a0de0069dfc891bde25c2de69b36e5aff refs/heads/release/ooba",
+    "a7b220f70aa7ff3522a9e099e8c0cb8a2893df56 refs/heads/release/rma",
+    "95bb24f26908dc57921a09ee84ab41e136e54aa1 refs/heads/revert-4942-revert-4929-andrew/VIC-12272_ErasedFaceWhenInterruptingReenrollment",
+    "d47eca52fcdbd291ab662c08e56809c9ca4fec46 refs/heads/revert-4958-mwillett/rnd/UKF_Localization",
+    "4e63c020bcda952574b6cd23743d0e95c0fc9248 refs/heads/revert-to-robot3",
+    "b407d540bc65723d6ede62222d61bfb0b38a3b3c refs/heads/rgale-VIC-7834",
+    "142a0247685ec392e22a22adaefca983688dfd2a refs/heads/rgale_CPP_CPPLITE_emitter",
+    "b1b346f5f921af422615f468b22b61685476499c refs/heads/rgale_VIC-12010",
+    "c28c6b074d466c78d7cf8cd03666bb68362aa0ce refs/heads/rgale_VIC-13125-vicengineanim",
+    "ebc1d8100109676a17207da07fafd99553eecd48 refs/heads/rgale_VIC-13125-webotsvicengineanim",
+    "e42edca1a2fd97592bc1a4d5005faadf35afbda8 refs/heads/rgale_VIC-13174_osx_processes",
+    "a89f54979710973f9eb749285607f718efd8af68 refs/heads/rgale_VIC-13174_osx_processes2",
+    "6146e51d5713e7792a36e21fbceb8bdf4c921025 refs/heads/rgale_VIC-13860-cpplite",
+    "b4bb26e311edeb3440bbe51ce33b348160523915 refs/heads/rgale_VIC-13860-cpplite-emitter-includes",
+    "50bc16c6681356d9362abf2badc7782b62757150 refs/heads/rgale_VIC-14085-message-buffers",
+    "a9183c2d03835fe113d95875d0d75847f1948642 refs/heads/rgale_VIC-14380-CPPHeavy_emitter.py",
+    "9d50f5519e402dee10f020c332a4b001588a5ba0 refs/heads/rgale_VIC-4587-heaptrack",
+    "fe0a0de89a4c2b77c12cd5ba002813317b520aeb refs/heads/rgale_VIC-7834",
+    "c3f6bc846b028e7fd70f51b6d677a4b81e0cf69a refs/heads/rgale_VIC-7894-behaviors_logging",
+    "f8eea9c05012984a9007d454e00017ecd5f9d35e refs/heads/rgale_asan",
+    "c492e0f13b41ebde64b3e6f56ebadc70994b3f42 refs/heads/rgale_engine+anim",
+    "7d1029a582b062833c4d7e34b66c839e8374d72a refs/heads/rgale_igprof",
+    "4961b58d715053f8f9c2337e0b1f15e21639b8a5 refs/heads/rgale_vic-c++_andfixes",
+    "8720db49978bc33d95053cfa62489e8c2eb0c12a refs/heads/rgale_vic-c++_andfixes2",
+    "674f9d57df4664365328b2c417507eb0934fdb0b refs/heads/rgale_vicanim-clad",
+    "edf84ebd29dea1a0845895bfa5be77e75472ab06 refs/heads/rnd/RealWorldSoundEmitters_AugmentedAudio",
+    "f1f8c5cc04d4a59d962aada725e413b9cf8dd89b refs/heads/rnd/theremin",
+    "c08e7c3873095219997a5ccafe476e519fac7c0d refs/heads/rnd19/gwenz/cube-remote",
+    "129c7379982ce96d6ff492796f7f3381eb7676fb refs/heads/rnd19/gwenz/cube-remote2",
+    "5e356bb921e1afd16d16a2e23c64b9fa23261587 refs/heads/rnd19/gwenz/robot-imu-selector",
+    "9d688143e8651aba6ae2ef97b58b97a838c72c52 refs/heads/robert/VIC-11275-add-voice-command-to-look-over-there",
+    "cd6416171ddf70e0d272f74f72526347202af19e refs/heads/robert/VIC-11275-gazing-v2-prototype",
+    "6ca240b0a7294334b2dcd6010242ffb8244280f6 refs/heads/robert/VIC-11275-gazing-v2-prototype-looping",
+    "913d26da4d23cb4a1f91e6e0c71a60e6e487c71c refs/heads/robert/VIC-1154-bei",
+    "666e7b8cef42b1728beaa5cedd29bd4b94b08b8c refs/heads/robert/VIC-1315-build-tests",
+    "6bb5f3f9ddf8b8c2529afe63bda0df8044198b4c refs/heads/robert/VIC-13186-prototype-visual-wake-word",
+    "28d5546f8191e33dd7405f8281ac64813459c70b refs/heads/robert/VIC-13283-fix-915-meet-vector-crash",
+    "482133b5cffe544b9ab94fbae1ae1fbad190c583 refs/heads/robert/VIC-13392-save-recognition-images-anki-dev-cheats",
+    "496f0061d0a2d04532b1f7a1597c397a39b39d31 refs/heads/robert/VIC-13696-snapper-in-isolation",
+    "2073fd4aae268180fa2e33daa4613a44bae36103 refs/heads/robert/VIC-14241-offboard-vision-model",
+    "91848ea7bafeb0d6d7b0cafea3068d9335c00db3 refs/heads/robert/VIC-14261-offboard-vision-add-vic-cloud",
+    "f20831361cdb73bf16d1f4f092baa2700fb5c772 refs/heads/robert/VIC-14261-offboard-vision-vic-cloud",
+    "69e0c3606aacf540dfbb89243ed9139dbe14a807 refs/heads/robert/VIC-3374-tensorflow-benchmarking",
+    "1e9755df8e530d075b4c6fe23822428b10e513c7 refs/heads/robert/VIC-3375-TFLite-objectness",
+    "b079a7eb15daf26797bafa3226b1f39c7d9892d2 refs/heads/robert/VIC-3375-objectness-a-b-test-v2",
+    "ec7755babfe1863b96c6703923c6a8215ecc2548 refs/heads/robert/VIC-3375-objectness-a-b-test-with-TFLite",
+    "824d11512116d577ec4d9f9dfdeac2c73df1696c refs/heads/robert/VIC-4490-remove-bonus-logs-statements",
+    "c3b5a98af61f11e47eea0822254b1623b280d3a8 refs/heads/robert/VIC-4490-test-build-webots-tests",
+    "1ad794db72c49d4d5524ac603d31191e4ca6982c refs/heads/robert/VIC-4610-bug-fixes-eye-contact-based-tracking",
+    "1e78a48fe9f30b0acbbf5f756322837b11697d32 refs/heads/robert/VIC-4610-extend-tracking-with-eye-contact",
+    "3a3a4761e677ebc050dba594bbc5591dbbdebedd refs/heads/robert/VIC-4610-fix-critical-typo-for-stop-criteria",
+    "dbd61d1c6af08a0949b6af09ab1b51c7c09bbe55 refs/heads/robert/VIC-4610-reamining-fixes-for-eye-contact-tracking",
+    "cbe253727b789630fdd80e048e1deae795945e15 refs/heads/robert/VIC-4610-stop-criteria-bugs",
+    "172bfe72b80672ca1a3f24e703892db541ba57c2 refs/heads/robert/VIC-4729-extended-eye-contact",
+    "3871f7de7970bdd0ab53fef132d1b3d62afb660a refs/heads/robert/VIC-5355-use-okao-head-rotations",
+    "5e8f794cff7aed0697b4a526f84b52775ea9124d refs/heads/robert/VIC-5884-improve-tracking-remove-heavy-handed-reset",
+    "0152a87f6f04439e1ef60a532fede64c1f202e9a refs/heads/robert/VIC-5983-extend-timeout-with-pose-matching",
+    "87106ce67a2ffb646510d0de08ec13a4d38a2de6 refs/heads/robert/VIC-5983-turn-off-is-enrollable",
+    "26b97097446e3161e260e72d408a3bfb4431f232 refs/heads/robert/VIC-6717-cropping-and-vision-mode-param",
+    "f88e8a3fb097297bfcefb563a95601bdc7b58717 refs/heads/robert/VIC-7498-pose-matching-update-timeout-enroll-faces",
+    "53f27dd51132884b17ef439dea74a46495096fd3 refs/heads/robert/VIC-7828-face-detection-recognition-test-harness",
+    "e2ec5ab90ebda63faa33d9b4f1e42a6b33878437 refs/heads/robert/VIC-7830-extend-timeouts-enroll-faces",
+    "a1a4055d65830ad9326154059cd0bcdfd2234ccd refs/heads/robert/VIC-7886-prototype-react-to-face-direction",
+    "2714fc0fab293c96c228ce35a49ead592192fef5 refs/heads/robert/test-github-merge",
+    "d1bc9e47d1969b7ad49b05cfb4c4f922d0ce2337 refs/heads/robert/test-github-merge-2",
+    "6a170fbc771694a64c6bd1b0bfdc62c94a662833 refs/heads/robot_disk_space_FAQ",
+    "3c3f69aabc723a4fd8a36c97c0f902715d8545b7 refs/heads/robotfleet",
+    "f1962cadfc50f5e67cf10dfd8c078ac838adabbb refs/heads/ron/VIC-11595_face_enrollment",
+    "0db2750e76250d8ae9626fccefa0d26ac46de632 refs/heads/ron/VIC-13379_mic_processing_refactor",
+    "3cc0008812b55592b1ecd5f332efa738bcedd840 refs/heads/ron/VIC-13756_stream_update_engine_status3",
+    "d6eb7d9116f8a27df971c17a985258306cd0f4f0 refs/heads/ron/VIC-14078_dont_restart_engine_update",
+    "4ad4ee0f9093802f13c1dd8b680d3e383be0fada refs/heads/ron/VIC-14514_CubeDrive",
+    "c209937ddffd01439233bc39329b0ea151f92236 refs/heads/ron/VIC-4464_face_enrollment_completed",
+    "b74f670fbdb37b4b485ee69e6a23c7039d0e6d59 refs/heads/ron/VIC-7566_audio2sdk_via_shared_memory",
+    "8ad815463f19465f4db7e05b8504e4dcb05ae9cd refs/heads/ron/VIC11595",
+    "acaf381b8e76904b7e45e09d2eb011138d05ac02 refs/heads/ron/VIC11595_rebase",
+    "537185dda4065c427f6bcf4a73c86666c55fd8d9 refs/heads/ron/cubeDrive",
+    "54c6de47df48575f500a37dc67ac4b04f60d3b32 refs/heads/ron/vic-13756_update_engine_progress_bar_improvements",
+    "92e11e64c729491605b6380bcbeb43b7309746e5 refs/heads/ron/vic-14259_add_phase_and_disconnect_status",
+    "fdbb43651ccc6c75ff44aa86e6d894168eec0928 refs/heads/ross/VIC-14274-eval-vad",
+    "eb7f01c31f73ead812e3cc41cf4d9c7b65218459 refs/heads/ross/VIC-14400-fix-anim-test",
+    "febbef1ee06a6325c2a2a87b1dd165d69639e56a refs/heads/ross/alexa",
+    "77e4318ae744733c752f22f8b63b4743bea9d20c refs/heads/ross/alexa-base",
+    "1f4dbd1c84629d9a2c29cac6c5e668b6bd9aa8ed refs/heads/ross/alexa-perf-testing",
+    "75220046f17c18b5cfd80900bb172540a19f241d refs/heads/ross/alexa_Jordan_output_audio",
+    "a5c33ff523dc06bc59086a82272f0f2ee50d48c5 refs/heads/ross/alexa_update_sensory_lib",
+    "559ad01a7eac2e744b6a0b2da1016f075fa14b8b refs/heads/ross/behavior-name-object",
+    "d3a3f775a7055f453a779a3616ebd4f75fadd59f refs/heads/ross/behavior-set-state",
+    "5f85a512b8f6436dfb15b13e5c64accd54e10a52 refs/heads/ross/doom-port",
+    "4fb1d162bc0d7e863776b215c40f68beeb5efdfd refs/heads/ross/new-snake",
+    "feb3eabb3581e4692c62d24058b1d8f6597c7f36 refs/heads/ross/pocketsphinx-wwe",
+    "b71cb555ec1108025e4701cf3f0f7a77b7bfc91d refs/heads/ross/radio",
+    "e61bfa50ef614ba9cd5da8039f2301cc8386e41d refs/heads/ross/reduce-noise",
+    "ab6cae309280238759910f228d3e9b1901c10930 refs/heads/ross/rnd-wwe",
+    "5791a444b62f0080221988650b5138fd857f9115 refs/heads/ross/robs-wakeword",
+    "5191db3a58434b7d1e8720922d5a92e600c6f0b9 refs/heads/ross/snake",
+    "a85127d54a57b3cc9b1b3848aadede1676b3367c refs/heads/ross/twenty-questions",
+    "83bc0d694c509d6e429f17c359a6e4548322a8f3 refs/heads/ross/two-reacts",
+    "41b1bdf4682165d9e77cc6f98f69ea5e7011810e refs/heads/separate-cvar-web",
+    "a68504c0e0042b26fb7e14430ef5dd2478d922d1 refs/heads/shawn/VIC-1391-no-merge",
+    "4b34b9170c3051fbb21bde7ef186fd4c58865af3 refs/heads/shawn/VIC-1802",
+    "ffdea677b8ffffd269eb91c0c677a2f7ce4f1455 refs/heads/shawn/VIC-4892",
+    "c9447af49616c58249bf3c1febca79df53b55e0f refs/heads/shawn/VIC-6018",
+    "b7164b39eb098c997255477e9431d62dddfd539e refs/heads/shawn/VIC-6618",
+    "2391eb718d6bc52a66b408c4c5cc9eeed6eed60d refs/heads/shawn/fix-vicos-build",
+    "9803edc9c788bfe4ff077ddcdf7f679da40bd77c refs/heads/shawn/grpc-cpp-do-not-merge",
+    "7ad0136ddbef02383753fb59fee6c9824499be2f refs/heads/shawn/rnd-viseme-eye-animation",
+    "1887c66491039f327a2a4114a272281e941d0560 refs/heads/sheldon/wip",
+    "808d3fe95937138bf26c59857b7cff56820644f6 refs/heads/small-fixes",
+    "42fb37c788adf20857bf0f966238cd6938d47867 refs/heads/snap",
+    "669ec7499a7084640b57706a7937884a6568be50 refs/heads/snowboy",
+    "9bc9f8c99228eb1319911ff41f5fc7faea60a445 refs/heads/srussell/VIC-7106_reduceCancelTimerMessageTraffic",
+    "6d38a3f448f1c02e18af79ffb95453574943fb13 refs/heads/srussell/blackjack_DAS",
+    "aec10ed3d6b1802481f295e29b41a9e5c72cc725 refs/heads/srussell/blackjack_round_two",
+    "b49d8d213f99ba405a31624366c87561b725c345 refs/heads/srussell/fix_blackjack_earcon",
+    "bbd09a9f41b1f0bba76b21eed440bbce5537c2b1 refs/heads/srussell/merge_spriteSeqTrack_updated",
+    "a6d95b7d9db559bf8a389b7f8d5363c2651d079f refs/heads/srussell/refactor_clock_and_timer",
+    "b47cf06816747888e55fe2a83e0f3036ac586d37 refs/heads/srussell/refactor_comp_image",
+    "949b9691a40064ba2540fa4e8297f9ef063a0c13 refs/heads/staging/1.7.0",
+    "3ed8fb650306cc13e25affbb0d17b949d278b8f7 refs/heads/stout/feat/eye_color_VC_VIC-13890",
+    "e754448e0a95e71f32b6e828ebc4df17940fc1c3 refs/heads/stout/feat/receptive_social_presence_proto_VIC-14163",
+    "ce8f88ed2aad9648bb411a220575c3b9ca4a59cb refs/heads/stout/feat/volume",
+    "34df95152376a1209b364724fdab073c73d22bda refs/heads/stout/feat/volume_react_to_app_VIC-10455",
+    "1bb95c25a10053e8a962e8987379b096d2bb8d01 refs/heads/stout/rnd/adaptive_behavior_coordinator",
+    "8fb9a543ad0f836af1b61621bef3efdc63a6720c refs/heads/temp_static_agent",
+    "62bc2ef286ed0b6b8672541dda4f674bffec6311 refs/heads/test/RC_1_0_Revert_Mic_Processing",
+    "dca116fd9bc156aa333f1a275ff18b3364eeb44c refs/heads/test/RC_1_0_Trigger_Detection",
+    "46654ed63cf31c8e3e31721b7fda354630f638f7 refs/heads/test/RC_1_0_Updated_Sensory_Model",
+    "f0a78188a98b03839d6e2c9ea8e9d6c1a8cfd6b2 refs/heads/thebox",
+    "6b5deacd42d42ce5814c1b29f9a512ba26aee2b7 refs/heads/umang/macos12-migration",
+    "cb7918ee84a675f5ab07ff5f829a4d76d1208032 refs/heads/umang/s3_shift",
+    "c6bc8880e6f7d15710709ea9d0b9f433e151ae51 refs/heads/umang/tof-fixture-delay-before-x-talk",
+    "850e54bf30be0393a5453833e36036d1579454b8 refs/heads/umang/tof-fixture-reading-mode",
+    "2a4e17ed139cff2140c27414631f287b1a144411 refs/heads/update/shipping-endpoints",
+    "e4aae1520f01c74d7bbe5700b1f37496351f6415 refs/heads/use-bing",
+    "8c42a83e85aa81986c8df33d37c9e94d9cae8435 refs/heads/vec-46-tof-calibration-fixture",
+    "bd70031f2790bdab7e772d50acecf1fab3b4e7cd refs/heads/vector-2.0",
+    "39389bb8f0e7eee99acbb72e8e9f9edba546e284 refs/heads/vic-13860_emitter-namespace-includes",
+    "3848567c99febeed990034c434ecc366e1b0ae7c refs/heads/victor-proto2",
+    "2165c4832780cab4761d66d09cae4f911cbc27d5 refs/heads/victor_arf",
+    "d17f8524ea4893ea12b282237a82bf9b133dd044 refs/heads/vicw-fix-1",
+    "73d6957b812a98f5adb13ac4403573162723c807 refs/heads/vitaly/VIC-1364",
+    "71ccca0970a74f62d60040b0b5e543602591c0d0 refs/heads/vitaly/factory-0.9-add-agent",
+    "ff1688c1ab29abb59de2e07b53ea9b95e2316fd6 refs/heads/vitaly/vic-5357-retry-fb",
+    "8d1c013f8111c5f91b1e766bac77e16b655d41fc refs/heads/vitaly/vic-lcd",
+    "df98621fec89b0a815ead13e9ef62659ef21eef8 refs/heads/vosk-ww",
+    "691a6330c3d9afece31845cfe991473d7232bcd1 refs/heads/wip/BenG/tts_tuning",
+    "b82feb63021a43eeb6748ed29620c3706e2cd825 refs/heads/wip/JordanR/EngineOptimizations",
+    "0079f746111d8caa9030945da0fe0c791ed1d42c refs/heads/wip/JordanR/Look_into_mic_issues",
+    "10d83a4d85dcf000cf4980c978370d2aa0393b56 refs/heads/wip/JordanR/Prototype_TtS_Audio_Meter",
+    "f1a96c45c9fcb0fb74f9fec97214e449379ba77b refs/heads/wip/JordanR/Update_Sensory_Lib",
+    "36135e406f0f10a88765c30aedb5abb66e7f0a63 refs/heads/wip/JordanR/Update_Trigger_word_detection",
+    "411983c03e05f311f04b8f83faf7c66e8e2691d2 refs/heads/wip/JordanR/VIC-9881_Alexa_Volume",
+    "1019bacb553b373ba506aaf8cd749c120d957ce0 refs/heads/wip/baustin/cloud-client",
+    "33497f632c81bf5015c14fe3c0919cb6140e001b refs/heads/wip/baustin/paul-fix",
+    "ccb64aedfde42881b25fbe80a9692397bcbf08fe refs/heads/wip/baustin/refactor",
+    "ff0d960ca55c702631ce4eed4472f1a43e506617 refs/heads/wip/baustin/voicetest-fix",
+    "adfa8691947a699da5833136be994863305ec0e3 refs/heads/wip/chapados/asan-anim",
+    "8cdbe2afc467a8d36cb7113bc229ca6a9d9d108d refs/heads/wip/chapados/vic-11307_vic-rescue",
+    "5ea2eaa6aa0bb5cb7246d28bf1fc163a974e62b4 refs/heads/wip/joep/load-test-terraform",
+    "6d989b3b62f8b0f80d8ac61f24d685cb97645afa refs/heads/wip/joep/multiple-robots",
+    "44e70be5b6e09556a7e2f5f19063e1177e4d2bf3 refs/heads/wip/joep/open-tracing",
+    "e7a4e7f52c9ee006e61be34a572164600b28fb87 refs/heads/wip/joep/refactor-testable-robot",
+    "3c3f69aabc723a4fd8a36c97c0f902715d8545b7 refs/heads/wip/joep/saip-1930-update-build-deps",
+    "1c70e4f5984aa6df48c340c5884ddd19b1e18439 refs/heads/wip/joep/saip-2170-fleet-canary-tf",
+    "2c61568653062ae12128588bbb6094879d7c5ac7 refs/heads/wip/joep/socket-name-suffix",
+    "fbea185696d450d686b1d4a7523562492bd05d07 refs/heads/wip/paul/VIC-1364",
+    "f78a82ade3e6a806aeced5a519f318b28a44474d refs/heads/wip/paul/VIC-1364_brc",
+    "201efddb0b056bd430423cdb855d4ac507bb3681 refs/heads/wip/paul/VIC-152",
+    "e282f9f4ad0c0604fca7b97541933da6ae74f4b8 refs/heads/wip/ron/VIC-11595b",
+    "8496c9ef7eba468abc63e13f7d30b229a6e2b172 refs/heads/wip/seichert/download-deps-with-s3-client",
+    "e2695ed28ff544dd984dabd69b9c2a1786c7843c refs/heads/wip/seichert/vic-629-ble-time-server",
+    "2e7c5edc69660779a1168cd0d2e9292ca8f1c8ef refs/tags/0.9.13.501",
+    "2e7c5edc69660779a1168cd0d2e9292ca8f1c8ef refs/tags/0.9.13.501d",
+    "a93e4e2a229d7a75814322bb28cf2b48204dcece refs/tags/0.9.13.502",
+    "a93e4e2a229d7a75814322bb28cf2b48204dcece refs/tags/0.9.13.502d",
+    "a0bf4bf0f3d2a137e14a4f3c0dc954bf145a4f79 refs/tags/0.9.13.503",
+    "a0bf4bf0f3d2a137e14a4f3c0dc954bf145a4f79 refs/tags/0.9.13.503d",
+    "bd58bedc089ac889e8d646696a095e75baa0c96b refs/tags/0.9.2.1000",
+    "bd58bedc089ac889e8d646696a095e75baa0c96b refs/tags/0.9.2.1001",
+    "bd58bedc089ac889e8d646696a095e75baa0c96b refs/tags/0.9.2.1003",
+    "7f29bec71859cf53cd3b77d5344dfa6e5e5c089b refs/tags/0.9.2.1004",
+    "92b330176a77032a4a25ac4d7ef40e11b30fd05b refs/tags/0.9.2.1005",
+    "8164cc0479feec91af3c1276b0838e211887b5cf refs/tags/0.9.2.1006d",
+    "245dc67559d63d799e7378ee2d91839d2f90bb7b refs/tags/0.9.2.1007",
+    "245dc67559d63d799e7378ee2d91839d2f90bb7b refs/tags/0.9.2.1008",
+    "245dc67559d63d799e7378ee2d91839d2f90bb7b refs/tags/0.9.2.1009",
+    "5acc9e45bfe2fbb55ca4b099422dff4a942e7915 refs/tags/0.9.2.1010",
+    "5acc9e45bfe2fbb55ca4b099422dff4a942e7915 refs/tags/0.9.2.1011",
+    "5acc9e45bfe2fbb55ca4b099422dff4a942e7915 refs/tags/0.9.2.1011d",
+    "380eaa6a682a3941a6fd9dd595c315a01a36bc1c refs/tags/0.9.3.1012",
+    "380eaa6a682a3941a6fd9dd595c315a01a36bc1c refs/tags/0.9.3.1012d",
+    "afd8ff6c3e78d681023439d59b34686ffcc56066 refs/tags/0.9.3.1013",
+    "afd8ff6c3e78d681023439d59b34686ffcc56066 refs/tags/0.9.3.1013d",
+    "05a9094a3af173a0ffe90e9bf9e47d538b3011dd refs/tags/0.9.3.1014",
+    "05a9094a3af173a0ffe90e9bf9e47d538b3011dd refs/tags/0.9.3.1014d",
+    "007434f14ab4a51509827a5ac425af080e7af1b5 refs/tags/1.0.0-rc2",
+    "d2a7b872a25e2af70e8cdadc54283092170100a7 refs/tags/1.7.2.6007d",
+    "5256bef88b58d62ff0bfb1cb1d797625c474dc80 refs/tags/1.7.2.6008",
+    "d2a7b872a25e2af70e8cdadc54283092170100a7 refs/tags/1.7.2.6009d",
+    "fbafe365706ed113745f57d482837a1a2a8128dd refs/tags/1.7.2.6010d",
+    "ac782b6b54f4fb65eebbb46a41308580c474bf46 refs/tags/1.7.2.6011",
+    "ac782b6b54f4fb65eebbb46a41308580c474bf46 refs/tags/1.7.2.6012ep",
+    "f261940ef96e0634c65cd949a9c38538b15c158d refs/tags/1.7.2.6013d",
+    "1043cacf0ce7acb97fcc960766de8a5002e4cd0d refs/tags/1.7.2.6014",
+    "e650b2aa9f76091494fed18408a6af33de70bce2 refs/tags/1.7.3.6015d",
+    "b4ba77e8e7ce56a98708f1b00d1be5fc628d20f7 refs/tags/1.7.3.6016",
+    "8200f368272fce6f6e12ddd5967a53c155e5c7df refs/tags/1.8.0.0",
+    "8ab6d530fb020d92da097d1a792e572d22080de4 refs/tags/1.8.0.6017d",
+    "8ab6d530fb020d92da097d1a792e572d22080de4 refs/tags/1.8.0.6018d",
+    "3bd1eb5ab2e0cd5d545b1621e222e712b2bfb9a1 refs/tags/1.8.0.6019d",
+    "16774687163d6d8f76a2f721058e2e0695bb8ff6 refs/tags/1.8.0.6020",
+    "8200f368272fce6f6e12ddd5967a53c155e5c7df refs/tags/1.8.0.6021",
+    "3bd1eb5ab2e0cd5d545b1621e222e712b2bfb9a1 refs/tags/1.8.0.6022d",
+    "c045b613a255c0dfb689d5298f6c7072abde0c68 refs/tags/1.8.1.6051",
+    "bd7c7711b946dc6e7727de8a418e8d5063461bb6 refs/tags/1.8.1.6072",
+    "39e968e5af4b0c1d5aa95c036187e751265ea7ab refs/tags/2.0.0.6052d",
+    "39e968e5af4b0c1d5aa95c036187e751265ea7ab refs/tags/2.0.0.6056d",
+    "39e968e5af4b0c1d5aa95c036187e751265ea7ab refs/tags/2.0.0.6058d",
+    "39e968e5af4b0c1d5aa95c036187e751265ea7ab refs/tags/2.0.0.6059d",
+    "ce18fc99f025d5150b9121b1a573b7f139e4ee84 refs/tags/2.0.0.6060d",
+    "1d191e009e3dc3cb8129963c17a9133820bf6bf3 refs/tags/2.0.0.6061d",
+    "4b83ac391ef7573e838b04c30032bfdba046be31 refs/tags/2.0.0.6062d",
+    "4b83ac391ef7573e838b04c30032bfdba046be31 refs/tags/2.0.0.6063d",
+    "93a871b0a10de9690a3b8cacab4cc9fe091a9a61 refs/tags/2.0.0.6064d",
+    "93a871b0a10de9690a3b8cacab4cc9fe091a9a61 refs/tags/2.0.0.6065d",
+    "78b0c9c52ebf8c629f0afbc24ba9f76cb35c0434 refs/tags/2.0.0.6066",
+    "78b0c9c52ebf8c629f0afbc24ba9f76cb35c0434 refs/tags/2.0.0.6066d",
+    "bd70031f2790bdab7e772d50acecf1fab3b4e7cd refs/tags/2.0.0.6067",
+    "bd70031f2790bdab7e772d50acecf1fab3b4e7cd refs/tags/2.0.0.6067d",
+    "caf66dba312efe7cdd739b21e5c8ed1bba235b57 refs/tags/2.0.0.6068",
+    "caf66dba312efe7cdd739b21e5c8ed1bba235b57 refs/tags/2.0.0.6068d",
+    "ef69e4e8bd96abccf02070f60c6aff662f5cc7e0 refs/tags/2.0.0.6069",
+    "ef69e4e8bd96abccf02070f60c6aff662f5cc7e0 refs/tags/2.0.0.6069d",
+    "ef0f9f9b7039c8d8bded2660dd60a639b7ddeed4 refs/tags/2.0.0.6070d",
+    "ef0f9f9b7039c8d8bded2660dd60a639b7ddeed4 refs/tags/2.0.0.6071d",
+    "bd7c7711b946dc6e7727de8a418e8d5063461bb6 refs/tags/2.0.0.6073",
+    "3634587b19e010af1953630ad1c5ba99b591076d refs/tags/2.0.0.6074",
+    "e3a82c4707000cd026475b53662d9c46445cf9e4 refs/tags/2.0.1.6075d",
+    "d94ac853c6df2fd2ef6bd180c7b8742bf3f6951f refs/tags/2.0.1.6076",
+    "4bb0de4aeb0f0b5001f2f4974745c4a1fdaa9999 refs/tags/2.1.0.1",
+    "a9acc31ea6fd6caaa8d867cb64d50b2c6e217c43 refs/tags/2.1.0.10",
+    "fc0980f7193a4c082a0914116b7d759eb298d62d refs/tags/2.1.0.11",
+    "74305c356ea3b3c380cbd96250932078296fdeeb refs/tags/2.1.0.12",
+    "87bbcc8ad99eeae693f69774054a9e02f688d516 refs/tags/2.1.0.13",
+    "5eca0593223d31af99f98914eb7204221c7e20b8 refs/tags/2.1.0.14",
+    "dfca50dd25b6fe284c134fe70f140dec135f2e64 refs/tags/2.1.0.15",
+    "e21e559eb88e7fa74bb0978053f1f9a30b790c8a refs/tags/2.1.0.16",
+    "9e7ada6edb0cc0bf37d54feda0e0029b7a1dd087 refs/tags/2.1.0.17",
+    "2f6169f4412be5a63f83ff4064e6baa41da3e772 refs/tags/2.1.0.18",
+    "79f792dcf3378a1b128c9ef98ef19fdc58099de6 refs/tags/2.1.0.2",
+    "d3a7a5efdbce1d90ff588ffc5dc9b48156eaa703 refs/tags/2.1.0.3",
+    "2461153c13ac7985e0fad3c0a80da33a07a14352 refs/tags/2.1.0.4",
+    "42b6295e6832fdbd1568bc8abc100e734f6981ba refs/tags/2.1.0.5",
+    "a2562e21f022b39975a94a801328f32c5959b9a2 refs/tags/2.1.0.6",
+    "ce6c46a224d351d46c1f583d1bfc681855647365 refs/tags/2.1.0.7",
+    "eecdccc83fc3aa159665603903fb98bba89374e6 refs/tags/2.1.0.8",
+    "7fdaad92df0c134b66fb4e28c048fa0abd84cc1e refs/tags/2.1.0.9",
+    "30fa6c430134969cde07001c8de93a73cf2755aa refs/tags/AnimationToolLastBreath",
+    "71cbe06e481632ded7267aeae3e6d84b250e88b9 refs/tags/ChallengeArchetypesLastBreath",
+    "c482720e523d02af58d2798d9b776c4ee92300de refs/tags/InternalDemo_July1",
+    "1772ad74608817489a32c5253116e1a97576638d refs/tags/MindMapHubWorldLastBreath",
+    "fc6849b7caa2ab69cf0c5233e474bd33c7e2c78a refs/tags/OldGames2016LastBreath",
+    "e662985448b38440516a410f6818cbd7106a2529 refs/tags/Release_Build67_03_21_2016",
+    "f48a7ded5a85e3b34a399617211f2c3a5afc65cb refs/tags/Stable_Espressif_2015-08-11_1300",
+    "49f820a1a0078dc7de31722c791f4d111c01fa03 refs/tags/UnityFreeRangeLastBreath",
+    "49dfdcc1106b042424dfb37d69797314ebf9e1cf refs/tags/VCLastBreath",
+    "a69b54bf28cf00cdb6fa138bc0185e9880be9d62 refs/tags/beta/alexa-1",
+    "07cbcff31c238ad1fe89a0b736cb79c271c7dcc7 refs/tags/beta/initial_pass_2.0",
+    "330d8f81bb84ed9f13b6160901aa6572cd4fd151 refs/tags/beta_external_rc1",
+    "a39c743035ede3c208396957ce7081c7fa9d3b7f refs/tags/beta_external_rc2",
+    "7697e82ab7e555dd90257eede3e7f45950d09c4c refs/tags/beta_external_rc3",
+    "f56ce8b2301e3c3ffc5e653867e9311a306ce0cb refs/tags/beta_external_rc5",
+    "57ad2cbc77bfaf0d88563a37453e9b07d17b9682 refs/tags/build1062",
+    "9d532665ddb368ee6b1f16bc7e33f153ae91aa23 refs/tags/cozmo-2.0.0.2002d",
+    "6dc2ddc3935730be399224ec121dd3d0ddfa70cc refs/tags/cozmo-2.0.0.2003d",
+    "6dc2ddc3935730be399224ec121dd3d0ddfa70cc refs/tags/cozmo-2.0.0.2004",
+    "6dc2ddc3935730be399224ec121dd3d0ddfa70cc refs/tags/cozmo-2.0.0.2004d",
+    "6dc2ddc3935730be399224ec121dd3d0ddfa70cc refs/tags/cozmo-2.0.0.2005d",
+    "6dc2ddc3935730be399224ec121dd3d0ddfa70cc refs/tags/cozmo-2.0.0.2006",
+    "6dc2ddc3935730be399224ec121dd3d0ddfa70cc refs/tags/cozmo-2.0.0.2006d",
+    "6dc2ddc3935730be399224ec121dd3d0ddfa70cc refs/tags/cozmo-2.0.0.2007",
+    "6dc2ddc3935730be399224ec121dd3d0ddfa70cc refs/tags/cozmo-2.0.0.2007d",
+    "b09d764512c9b46872ba8632ecd6192a7d5f372f refs/tags/dc-ep3-factory-upgrade",
+    "284497cd777904a530cda5d5b92109e520ffdcf6 refs/tags/dvt1_la-compat",
+    "7be93370ab6cfbef9a497a6cbbf4383aa13e081f refs/tags/dvt1_le-compat",
+    "2759949a2d21ea8eed8948cc7a3246b76f4c0773 refs/tags/dvt2-compat-ble-cli",
+    "040673f47cf61ae02aab9f78677e6d0d6595f340 refs/tags/e662985",
+    "50b5a1e0ec2713bdce4352b83ced42ef0761bd78 refs/tags/ep1-factory",
+    "f677d678a0157d089c17bf8712e0cb4aa863a9be refs/tags/ep3-bootloader-latest",
+    "7e80e4d6a9ecd09c7063f972b6cafa26719f48a7 refs/tags/f51d3c5",
+    "ea6618e0189ab4ab122e443ce89cf1a4932a6e59 refs/tags/factory/j104.7",
+    "55a005e63320f8f61eb1a4fe16ff374d176490a7 refs/tags/factory/j104.8",
+    "d898c73fda2a337f6a5fe9167952db01a9d991fc refs/tags/factory/j104.9",
+    "b21f32b8cfe734921660ce68c1a0f454617c5b52 refs/tags/factory/v100-pvt2",
+    "ba020b2af97ca1adfdfc72208a52ce21b73d16a3 refs/tags/factory/v101-mp",
+    "5ac80fa2aad0407b961ca3f919cf9d59b9b41aed refs/tags/factory/v102-mp",
+    "a4c92d548d6ed8035430e7976b269b3ed906c2c1 refs/tags/factory/v103-mp",
+    "04d2615692567dbdd8299f9537cd4be4f832133a refs/tags/factory/v104-mp",
+    "cc4dea7363fbc3eaa06de585b56f3ea8bebde0dd refs/tags/factory/v104.1-mp",
+    "4ddbb94983568b80305c786e302f6ac8ab9ba35c refs/tags/factory/v104.2-mp",
+    "ada3111cfe5ed27dd40da665f20623c7e878ce60 refs/tags/factory/v104.5",
+    "85ca5acf0ec3a9386c32bfd34bbefb31c42a9f36 refs/tags/factory/v105-mp",
+    "1e0ee5c6e47db1fb8e4735c9447e32ecb8c97d65 refs/tags/factory/v105c-mp",
+    "f0d0f790c5bf6e107fb38a587f376a555e9f1a20 refs/tags/factory/v87-ep2",
+    "bdcdd6c5391245ec0b72dd054443d8c62b12ef00 refs/tags/factory/v88-ep2",
+    "0f0e5d49693c28013e99efcc9cc2c29e9cb65da1 refs/tags/factory/v88b-ep2",
+    "8db0a93c43386544842e3c0a23c8d749de66df02 refs/tags/factory/v89-ep2",
+    "8188c87d33e6dc02d065ce0c68a6d6cae8b5286b refs/tags/factory/v90-ep2",
+    "0041193f7b616228a8af0050c1086ae18c9b4f2e refs/tags/factory/v91-ep2",
+    "308d6d08828f1e9dc02a91d09dbfa4441da5e935 refs/tags/factory/v92-ep2",
+    "4c4f5311f06f9ce05e597602c2880d9459405e8a refs/tags/factory/v93-pvt",
+    "ecacd18f577753b91a55cd3263bfc1d0cae4ad7d refs/tags/factory/v94-pvt",
+    "8cf42f95fb3a0edfa95ef5281709a854cc346878 refs/tags/factory/v95-pvt",
+    "6ceec8effe827cab137d0f8b13be6443f863c517 refs/tags/factory/v96-pvt",
+    "81c7d08cccb867f0ea86291727404a92e555b368 refs/tags/factory/v97-pvt",
+    "3bd8e8882cf8eabe2d6f77f7998903c457ce8a6f refs/tags/factory/v98-pvt2",
+    "93b6b95d5370aaf84c5cf9f7a3322f50372c9bc9 refs/tags/factory/v99-pvt2",
+    "96a585a39d0f1f973ad073aed3ca5509eec76771 refs/tags/fixture_210622",
+    "cffe662c3192a632266d8a4ed9fa60042f8075d5 refs/tags/k02-simple-camera-test",
+    "ada00edeab0fa284ba474868648ae996133eddc2 refs/tags/kill-voice-commands",
+    "9c01b6feb025be326de2af5b81fdb21bcdd54bfc refs/tags/lastHomeHubDefault",
+    "58cea8ce2c9985d94a9dca49a0d3d321b7f8005f refs/tags/lee/new-animation-audio-system-merge",
+    "72d616f1d354481bbbb62dcfd95fb6ae1fd5095f refs/tags/lee/revert-for-wifi-cfg-over-ble",
+    "9f413fb90c6bfcc44e6ecb179e54220c5d5c8ed9 refs/tags/master-pre-new-ota",
+    "e5281c148b4d2485340fe481d84ff94eb09eebfc refs/tags/nathan-3-8",
+    "6472fdc8260a0ef6fef97a48aba4acf42944eb49 refs/tags/new-bootloaders-for-v14",
+    "8bea188b4946252bcecf673959d7d393fae2c14c refs/tags/old-recovery-mode",
+    "813212d875bd0cd550a1771f757954e411650976 refs/tags/pre-merge-master",
+    "90077f7b83d79ecbdb260426e6cfab11e169e8a0 refs/tags/pre-syscon-memory-remap",
+    "d9641d30ad88d8d67f5551850db95896fb6ea4e5 refs/tags/press_demo_start",
+    "57a810a8a654b6ed5ec89875b0296dd3fa687778 refs/tags/rc_1",
+    "11eacf12694836f067b552af73eb5fc0ff74ef6e refs/tags/rc_end_1",
+    "314a57e300245933836ea4901b798597bfffcb7c refs/tags/rc_start_2",
+    "2d76f8a6e3c17bac0d8a52a1b515aa3e21f9c39e refs/tags/release/1.0.0-final",
+    "845880eb8d85711534d45eab8b8996b795e2b5d9 refs/tags/release/1.0.0-rc0",
+    "a4dee803d4be2f3e90f2b71f54eed376315afa24 refs/tags/release/1.0.0-rc1",
+    "007434f14ab4a51509827a5ac425af080e7af1b5 refs/tags/release/1.0.0-rc2",
+    "0cd69aa05479c99b70d8a6d65ae78f920be44ef5 refs/tags/release/1.0.1-final",
+    "d30e28953b1a115e41172d27b14a0f0eef65df12 refs/tags/release/1.0.2-final",
+    "1570b2bb1cacad3f409aeb71b417bc1e78685af8 refs/tags/release/1.1.0-final",
+    "d897291d708f6b2970bdbc258e6fa72fcf136a4a refs/tags/release/1.1.1-final",
+    "7e80e4d6a9ecd09c7063f972b6cafa26719f48a7 refs/tags/release/1.2.1-final",
+    "e5a9201c5d95f6d5b7fa0c94156be08d735b9c14 refs/tags/release/1.2.2-final",
+    "9ed160c2922aa757aa2402bfe539c32f99dabb0e refs/tags/release/1.2.3-final",
+    "5505059c1c86b06b6b85248bdbc2cbd4c6c00636 refs/tags/release/1.3.0-final",
+    "12b703cb39fdbbaa1f98017e850e78c9dc1115d5 refs/tags/release/1.4.1-final",
+    "90c888c5afaf14c411b974d74337ccb12e59242f refs/tags/release/1.5.0-final",
+    "76bb5d52e918bcae6eff3070564aaf8e967f950a refs/tags/release/1.6.0-final",
+    "1b3ebe0c41632ff123eee28556f419435ae69858 refs/tags/release/1.7.1-final",
+    "0c487ebe2d1ceddb8c84cb22c78d9a1b274e602c refs/tags/release/1.7.1.68-oskrbeta",
+    "44d473b47231878600aa2f45ec951baed3375733 refs/tags/release/alpha-1",
+    "a9b070ed22b788eb1f04e5ca9ba2af8193ee3ec3 refs/tags/release/final-1.2.3-final",
+    "893a07525dadac4aeb093fa4581a8be46294be24 refs/tags/release/mp",
+    "6578694bfd11fb6051fec52ebc4f3952e21b360e refs/tags/release/pvt",
+    "ea3a0e155f22d3eec46b4108d81821085a1f6724 refs/tags/sound-manager-removal",
+    "e4bab2b978cbce1e823e9516dadaced26fe4e1ba refs/tags/syscon-350kbps",
+    "f7b4beca938fc2a5f0a8e1048783d1509c02a1c3 refs/tags/syscon-DevBuild9c26f10",
+    "1ffd1330c124e5441b23fe4c51b48b13983dd47a refs/tags/syscon-Ws00000009c263e0",
+    "436a1da73b018d395551291d10474de0280ec317 refs/tags/syscon-before-ble",
+    "b32d4c1b04426df279a22859b87fb9c0d3fc1053 refs/tags/syscon-wo-ble",
+    "edda2819a3d42531bebd23301340736a3cfe220b refs/tags/tof_calibration_v1",
+    "ab10f8f9a6270158a8c2cadf667f303c778f8b27 refs/tags/unbrick-ep2-2016-02-03",
+    "fa030ee02439fef3c3346819ca53f5e27389c8b7 refs/tags/v14",
+    "76c1d7877f3cb2c7fba879f4f4d5c1f5e9d58c55 refs/tags/v35-DVT",
+    "504d6051b3319d0242c3cb79d86f5d0e412b42a7 refs/tags/v35-PVT",
+    "28a95a97ef8e7f5e693def87cfdee25baf23de49 refs/tags/v36-DVT",
+    "f5c76b98158cdb6042b1ecdf3afcff0dffd5771a refs/tags/v36-PVT",
+    "69816cef7981a3f921b0c395d5d06f0f9b4faaa0 refs/tags/v37-DVT",
+    "265890565b101bf2a24ecade3400f15db9487742 refs/tags/v37-PVT",
+    "7d766c615f4e1688ed015fb0266300161e31eddb refs/tags/v38-DVT",
+    "3dc5cfc135fec3919fb9afc9331ceffe10e2516b refs/tags/v38-PVT",
+    "9b4099a3fc7f97d792861a02158ed3ad3a121b38 refs/tags/verify",
+    "49cb570dcffdefc6c4c81a719c5e458f9bb2473d refs/tags/vic/factory-0.9_dvt3",
+    "bd5d07fee36a9582ca098628bc11a33845afa2e5 refs/tags/vic/factory-0.9_dvt4_rc",
+    "a2989f3e8f6f4ac7ddbdd426febfa71c5d439624 refs/tags/vic3.0-dvt"
+  ],
+  "commit_count": 44308,
+  "roots": [
+    "6c69ee4eb8affdebac2d07b6a9776fe7afc5b123",
+    "043f12a87b3b4f740944428d65b1da7d3abd7c25",
+    "5f1207070831f169eee48f37daf9dc67a485e2fe",
+    "494aa3c3f2a06902e0b2a09b50b1e0cea7ad34b2",
+    "6cb27bc31e5d20b8404ada2d0b332d0e8ee2e6f0",
+    "9a6ac81f743f3e0cf594ffa90d92dede6a4ee188",
+    "ad0709a451aac6c7cd014171a79ea3a4b0c07755",
+    "f971ff02eba54524d152484bb37d5c87d3dfa8f5",
+    "036acfa0dbc6a63342b44a6cd89394f1e89f7f5e",
+    "f90a42a5578a4a27026dfcc47c80f1eeba6e68b0",
+    "2e887deb88820fd35941d581ff1fe4d0b2a75813",
+    "bc0423a9ff07d7d28690aed96e985a64ce0014ff",
+    "00982d91bf16bd90fa4441d26e3524847b9a6608",
+    "2ca3adb3baed0ce4f1615a9dde4eba103a40a31b",
+    "8863d2e3d6d73ef449f75bbfa73529986dad4a05",
+    "22c7390dff5a22728bb1cb95f8b0a047dd038811",
+    "dadaa147cd30234aa2e99f5969a73101dc99a6d9",
+    "68a12870764c582e11431c08dcdcbebda21de5b2",
+    "46eb9579ecb3b96947ef5e26dbba637bc2ddc357",
+    "da2da26c5fdb1a948a9dafb74b21042547e78509",
+    "0e038ae472c1240b71db06c2bacdba0a4e9d0380",
+    "7f8f378b54cc9c4a80640d74de77c7a8e2305d21"
+  ],
+  "header_commit_membership": {
+    "6ced81297ac14067662acbed79cecac7f5eacd28": false,
+    "11a52d6a4f2c5d89cef7085b836e8d0f2525808b": false,
+    "e541e4247376d7945fd42a82a826b443effbeff2": false,
+    "44c8d8a1d3a2b09b54da0ff4b6ceee75ec66e267": false,
+    "c363ccc897bc3748d234f80c21e4c8a33757d063": false,
+    "6ef227df0d64427f95cb943e01d8ac3956646e4d": false,
+    "408d28a7f6e68cbb5b29c1dcd8c8db2b38f9c8ce": false,
+    "65bb3ca4538cff3ae0ccf6c215403b84b461b3b9": false,
+    "1f716924703f5a8167e4812ebe0fb16991f23484": false
+  },
+  "scanned_blobs": 287477,
+  "scanned_bytes": 10442482015,
+  "missing_objects": 0,
+  "missing_firmware_examples": [],
+  "submodule_urls": [
+    "../anki-gyp.git",
+    "../build-tools.git",
+    "../message-buffers.git",
+    "git@github.com:anki/DAS-Client.git",
+    "git@github.com:anki/anki-audio.git",
+    "git@github.com:anki/anki-util.git",
+    "git@github.com:anki/build-tools.git",
+    "git@github.com:anki/cozmo-python-sdk-private.git",
+    "git@github.com:anki/drive-audio.git",
+    "git@github.com:anki/message-buffers.git",
+    "git@github.com:anki/minimp3.git",
+    "git@github.com:anki/products-cozmo-assets.git",
+    "git@github.com:anki/products-cozmo.git",
+    "git@github.com:anki/vector-python-sdk-private.git",
+    "git@github.com:anki/vector-web-setup.git",
+    "git@github.com:anki/victor-proto.git",
+    "git@github.com:anki/victor-python-sdk-private.git",
+    "git@github.com:anki/voice-intent-resolution-config.git",
+    "https://github.com/Switch-modder/EXTERNALS",
+    "https://github.com/anki/voice-intent-resolution-config",
+    "https://github.com/froggitti/EXTERNALS",
+    "https://github.com/froggitti/EXTERNALS/tree/997cad797c2b0d7fa333368721df859452b6cfd2",
+    "https://github.com/kercre123/EXTERNALS",
+    "https://github.com/kercre123/wire-os"
+  ],
+  "raw_input_sha1_matches": [],
+  "historical_packages": [
+    {
+      "blob": "0020ea4d389f36e2c8a62a4b3df649e73f2a1897",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "df9e9633fc43161549b76c4c67c799ed1b3b37c5",
+      "sha256": "f4508257b0aa6b80cfdd1ff066f6e8112e7d7bcd743e1f025bda0e14f35d0181"
+    },
+    {
+      "blob": "0d26215bca5e0cd6e211aa7b1826e2e70d861669",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "0c82edd01b9f7d6221f532dfc5a07bc50961d598cbbd585465dc97e69de797ba"
+    },
+    {
+      "blob": "dea59a8e255c368d816d680491d6876531cfdc91",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "8d7d10de86031c831f532cfdcad0ea26fda67b5f320a128356ab05d0b4117fa3"
+    },
+    {
+      "blob": "0b2bbebbf3bef8018e355d2531d2289d555fe7ba",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "be3d4667ffa706169a6ef5530aa5df0432cb76f9",
+      "sha256": "46071bfe12f5375dad5700e50bfc7f125e0b23e6d26c7ad679c10bec048be2c1"
+    },
+    {
+      "blob": "6c510dfd17c29b9a8f84460e3434269ae7e0714e",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "391d4faa4ce05073a233d81369e119702a3dabe43de4131b9cff775c4ea392d8"
+    },
+    {
+      "blob": "4925cdea63ece45160cbf8773861f6e123d9f5f4",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "bc4054d6ca2338ee8e6007c7d184546eb46cfbf7",
+      "sha256": "502f0597b730af7f2bc221e94b5906a94642601c36321ee08f475f6bbf93cf69"
+    },
+    {
+      "blob": "505038ddd1ef3fd9cc00af120bc9ec176365af6f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "ff0af1d80f2f0e6e299bfe0e7fecd9bb68212bde1b53d9bc6a90f3854d1abae2"
+    },
+    {
+      "blob": "0603d1f6072f6a6d39355dfd37f30ffe50ec4665",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "971aebe272678f7efc4da3b64aa0a42f1ce034d2",
+      "sha256": "1432b3c87d5e997e67acaddab0991d317dabc3a0ae1770036f03f21620e69e7c"
+    },
+    {
+      "blob": "c3f9164d71a2f77dfa1a0b2f56926ae40b1b39c9",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 384472,
+      "version": 1470878102,
+      "sha256": "b9b060830a32d1dd7da21cc9095947c0178d048e9a1e46c2732946a81e894685"
+    },
+    {
+      "blob": "081ed09b0c9bcb71c5acdef9b31582a3110291f1",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 384472,
+      "version": 1470943861,
+      "sha256": "31f5b1b8a83ad3fdaf1700a6fb7abb369ec3ed8e25819bbba06971c89e8ba634"
+    },
+    {
+      "blob": "4e5fef1cf40db774421c74bd5fb0a1bd75fcf88f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 384472,
+      "version": 1470870689,
+      "sha256": "368e6a67fdd00835c1531fe0ce848e143112e028d020f248d93fae3c6288b066"
+    },
+    {
+      "blob": "d265c31573c598ed99b075b725cabfae90390fa1",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 384472,
+      "version": 1470852840,
+      "sha256": "66f6bd622667e11bd6d484a369691b76063ddd3054ed09faa9d23a2cb210b4d8"
+    },
+    {
+      "blob": "9a23f8f39391fda8237fd5c1ca9b50e588c42021",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 384472,
+      "version": 1470865263,
+      "sha256": "0044dd8fa9da86203a1cd81095539af70bdc1684c64610653e5964393002e76b"
+    },
+    {
+      "blob": "354a4b943cd013be7d693e7cd7826bf2a55cf895",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 384472,
+      "version": 1470852662,
+      "sha256": "50cdd28ee6d5c26035451db61deda77d70a936610ed39bd68500dad43ed8a3b3"
+    },
+    {
+      "blob": "993a0a0e8c8ae1229061c551d99b8e0ec7359637",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 384472,
+      "version": 1470789884,
+      "sha256": "dd7bd24dc3e26c270a9ffe9b735bac0793f15c6044315aa73803c901217269ec"
+    },
+    {
+      "blob": "d45f6a782ce7ddf84501078956d4ca51c0de6385",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 384472,
+      "version": 1470780440,
+      "sha256": "ac31e82ac359feb9505451d470cdd520bbacbf12445735a17bd9ae9259f6c313"
+    },
+    {
+      "blob": "f0111e3e9f8a260476fb5175298491ae2a87b53f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 384472,
+      "version": 1470708141,
+      "sha256": "648e85085b6ba8abfbc287cdf2a711c8ab1783d33338f86f9619cb876a76d00a"
+    },
+    {
+      "blob": "1a0424ac1bab72c7f24ed924fe6c8c0ccdba3f7b",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 384472,
+      "version": 1470777807,
+      "sha256": "60d1bb73a5ee1f0a08bf2025b63c0af4e40f9c9c52533746ed8c311556f2df45"
+    },
+    {
+      "blob": "b1d65311c3ded48e3b57801d4ea0bbfe290f5462",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 384472,
+      "version": 1470773761,
+      "sha256": "ea64c0556ef7c7d1e9e0f04aa3f4545b8da57da4888560844a57f81d6ab9166c"
+    },
+    {
+      "blob": "c4559afc0aaed8d2e2139d9c18d0b94ec1d63561",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 384472,
+      "version": 1470768576,
+      "sha256": "a0999cb79b6fb7a21c2c9484da47631261b12c56e4e2eaaabc45f7df0b7d95dc"
+    },
+    {
+      "blob": "2ba53b83d3b94bd43b4920e13151e922fd330c37",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 384472,
+      "version": 1470767821,
+      "sha256": "ec021e0217e8e137b3f5800627a19f6cba791d8f208d1dcf73c6a8d118ccef4c"
+    },
+    {
+      "blob": "b8c4412a1d166ed2a9e823759e46276607750f51",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 386528,
+      "version": 1470695612,
+      "sha256": "9ea12f2240dc3365627130810e21655fc92464300bad77f17e8934978f726559"
+    },
+    {
+      "blob": "c27e4d8f7bd4e5c71df06a515edb00c9c62ee3e1",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 386528,
+      "version": 1470423270,
+      "sha256": "9c6429b00eb10390cf87e20c239e1969d2589f08a8f238634e23df33227f4448"
+    },
+    {
+      "blob": "402124652ce4b1d3ceafb85a6427d1b083d3fb6b",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 386528,
+      "version": 1470701552,
+      "sha256": "29b8370c2198b53be8e0f797cc2bccdc14c9333842953fafcca405146313b4cb"
+    },
+    {
+      "blob": "767e9d03c00e0e0d37fa10c428c359da64b05ca8",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 386528,
+      "version": 1470687365,
+      "sha256": "36d58cd54c289a3cd29c8cf2768df0bfc3cccd9a29c07628f8b686037f2b8e65"
+    },
+    {
+      "blob": "9fe1a8c41183418df4c5268eca0b55de6f82476a",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 386528,
+      "version": 1470362874,
+      "sha256": "a8ce770cee3f578457a5c5d202ae2d402f2fe17cccb29bd1868d48d5a9ed9ddb"
+    },
+    {
+      "blob": "cec3239a24f188822d69ffa96627234eff5f6e37",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 382416,
+      "version": 1470347424,
+      "sha256": "129dc99df4404c192c1c51d1a078b73adcf082b74af32788bc15c1be84f6a9fd"
+    },
+    {
+      "blob": "602651ea7d369ca075cecd2f06178cba93ca6455",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 378304,
+      "version": 1470338660,
+      "sha256": "fd6f84fa418a151a842903e1e30c4d10f4427b3f85f85b4eb0cf8d213c599f47"
+    },
+    {
+      "blob": "f303ae866b2d9a631c46d2ae86371175a5e5e070",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 382416,
+      "version": 1470172134,
+      "sha256": "08e3ff6af36872ed2935c718024f0c22a3fe0465e7baeda9cdcd7e9cfb1a29e3"
+    },
+    {
+      "blob": "fd6185cc7674e9bd5430507781b5887a7217d9ec",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 382416,
+      "version": 1470265907,
+      "sha256": "69c65268b65503dc396f20fc332a085650227c2b156467fc10a81f5b47c57e77"
+    },
+    {
+      "blob": "972e22b20ce91125374616a2d298eeb4d8085354",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 380360,
+      "version": 1469912176,
+      "sha256": "e3368edf868effe9404829d6bec9736ae1b802f1ab358e21736c6bf7004d3d64"
+    },
+    {
+      "blob": "a258fd8e847c3c727395fae69f78b77d244f37c2",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 382416,
+      "version": 1470171420,
+      "sha256": "534c4074649219dd8789ed5707c9e5cb928bdb625c7bd62262e2ca8f0bf6f9d8"
+    },
+    {
+      "blob": "084f5137afb48e6eed1c2bb09514dce10d771ac4",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 382416,
+      "version": 1470164140,
+      "sha256": "f9fc4fdabdae3a22d3f9da9b40849eb94efad8d79e1e305b2cd8c4e6055b4832"
+    },
+    {
+      "blob": "d79dc7d37179d29568ea53ea2c03e5d728a990d2",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 380360,
+      "version": 1470095235,
+      "sha256": "4b272ea9faff6ba3315d6718d4f795a5643db15a28f169e08c6651b4d1027fa6"
+    },
+    {
+      "blob": "55be923afc42cf8956930bd9a414f00a1c97d435",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 378304,
+      "version": 1469838092,
+      "sha256": "ff3d13167af03b06b7d40f50e42141380cece75030e84a2804f3e56a2ccad8bf"
+    },
+    {
+      "blob": "827c69aacb0d3b838b256ebcad7d95f2662c2217",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "439a33b02af8da1bee5992111768f98e7a3a76a5c4bb72b42d20e826ab5d488a"
+    },
+    {
+      "blob": "8fbd99e7fe179f742cf51e70bda9dee4642a6c68",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "46716128317cf366fc42d2096fb146cb513768fb",
+      "sha256": "b7b05281288090c48cfe4701b45354d6a2f102c4e96e01d684cad3260f16ecfb"
+    },
+    {
+      "blob": "2e03add312a60f5c310c6ddd9e95bd9cb3110f2f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "b7d5f4e47682276312c679ca855efbbf1e994976054f9472980242846af87363"
+    },
+    {
+      "blob": "36e5a6545cf56070fa74ed11d03f95eb5724c2f7",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "f00cdbd63d8173f193ad5cb47a17d962875be8a0",
+      "sha256": "3267347c5058ba56e51e192266952fdc290242789fb7a2ed149e1e9f525f8efe"
+    },
+    {
+      "blob": "b8f5718934c59d4acb87b69f63814f8851bb761e",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "f5c7e7959cec20e9c8bbc46516d296960057cf7ceee0f0cd3ab51109123d158d"
+    },
+    {
+      "blob": "e7e09c47025b22dc6708f77c87ab2a72571e419c",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "a7b673788f33a3da17f0b51b37e80eedf50ad6d8",
+      "sha256": "391262348c5f209ea97da39e55eacf7a23eceb9f74954d1ec27fc00c79c63928"
+    },
+    {
+      "blob": "4cdb08529ff40dfa5243c2afad8c1b032b2d4cab",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "f248cb442be3fe6bf6ed59b4093fa90123a871a0432a5d5fcfd94a85c807d9e0"
+    },
+    {
+      "blob": "5718fbafdedba8f1bb08109f4739fc10fed7ed11",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "4f8fec5e27da49d0494f0a994ab891fed27f5f4f",
+      "sha256": "eeb5bf45b0622ee96d1b27127cf4342cffa82e130aa3a8e050e2d3b1e09895a2"
+    },
+    {
+      "blob": "70cb0e7a53f31720184efce6bc1fb6ea2e3bc7fd",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 378304,
+      "version": null,
+      "sha256": "1cb282ae4d95d978a68e4241c85b154330b5ae2bdef9f71b7b0609c38794bb69"
+    },
+    {
+      "blob": "3c86feb77741f6c5fd1bacb00272ff1aae1adf79",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 374192,
+      "version": "3539e16578edc6a91c68e747832110f6d14d09d4",
+      "sha256": "e4ec01ca6f74fc1fe4d85b308e10eba32a197fa06af398d1b0a1b6dbb625f660"
+    },
+    {
+      "blob": "8bf62f132abea07faf84586426b54dfbf8853124",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "309b00555a8fa6c4bc1d8f15538e6350e411ee7869bb8ad056fd618457277c7e"
+    },
+    {
+      "blob": "8b648b8cb6a270b630f40c28987ab8fa9f77230f",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "9c1f15b62438904e86b17883fb623e6bc8eb4802",
+      "sha256": "d5d273d40221183095a4be00a33c8ea5ae3dce44273dd8815583ed59b59cd62f"
+    },
+    {
+      "blob": "4887ead11e7cc1ae448f31be9dc5a5ed40745e16",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 378304,
+      "version": null,
+      "sha256": "50fe761e3a6bd7426bf30a42c9fe324a415a578d94b2dbca4b9b1ef8c3ac9ce8"
+    },
+    {
+      "blob": "aa3a8ba756dc0fb899167e9e03d3aa7cc77337c5",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 374192,
+      "version": "9a040ea1c33e45f14a501a07dc5247239fb49986",
+      "sha256": "4b959d5e52730615682a607640c7c239a8d1dbc200d4b8124237e92add169543"
+    },
+    {
+      "blob": "c91d30009dd8b0a9e92d4eed1e16826eb71ac5c5",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "cc17e63bd6b01ab841272937841e67b09a47f0c96992b9459e011a296b4c70c3"
+    },
+    {
+      "blob": "dbc2abea5fcd7d6616b8e30e79e36087c8130b98",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "760fb725f96238fe77c1fdcc953031919b4514ac",
+      "sha256": "7efe3f13e00c96c672649292f5dd0e2804e7966ed9659fae921970027d693823"
+    },
+    {
+      "blob": "40ad33801823cd87b6aa75847216a0b510df6631",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 378304,
+      "version": null,
+      "sha256": "2fad420c864d2f6633cb491b9bee3d695c850537f39f9b9a882d54f6dc18c186"
+    },
+    {
+      "blob": "879729823c19389d7cb77ac880ddcc28c82c0290",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 374192,
+      "version": "cecebd59c709cc4349e50f30893f7d917f32cf8a",
+      "sha256": "e92b0f9283e6f8bc3f23c793b0c2131a07cf813a08bcaea0f010b6a223fb74af"
+    },
+    {
+      "blob": "612b22c00aabb2d232546cc073ee878927ffb85d",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "bf8497165c6235aeefcd131d2acc52a00fbb326552aa31c316a98d849ef7c22f"
+    },
+    {
+      "blob": "d06bea7b2cbe0011e9b50fbaa0a46d37cfca3429",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "857b162a86bf2a05272bdd8a87f41ad6bdb3830e",
+      "sha256": "79769f57ea7fc40268d96def5fefb97e55d77ce197a7d1a5e5cb78406f5402a1"
+    },
+    {
+      "blob": "bd6da39c06a5cfb7b20dd02f5fbe38bed6f5420a",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "6ce23f00f92d70c13693a3f5d7aa253a86cee8f6cc2b0b958f70658ab1eea499"
+    },
+    {
+      "blob": "ecccc525b5dd4cd7892a54f886b59979a238a6fa",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "6871bfb543942fb53095ad3b9363061fc9275056",
+      "sha256": "b19d163fe997fb6eec0285d5d2428307d1aeac55d4d917d68e3d62654e1cf40c"
+    },
+    {
+      "blob": "eb8327c4fd6acb210dca076eb60d349d41c4df08",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "a2b59d136940a411ed728e16e89532a194a089e1f07d0e444bb977fa6c0af5aa"
+    },
+    {
+      "blob": "339b2e4ce4aad7847445aaa2ae83afe89cc734f0",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "2e94ab6dfa21fa354e6f97d5e2950ca95c39e2ef",
+      "sha256": "d0edeadb637259a9bf074e1daf52c1e1f004c476c1889a0695722c8443e77f0a"
+    },
+    {
+      "blob": "1d3084109dde764de431d5571c131738d1309278",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 378304,
+      "version": null,
+      "sha256": "e44454349d5aa0c9e443a2403e6b80b11c0774fec2adced8c84da27e0a058231"
+    },
+    {
+      "blob": "9606ef6adcb70267ae757f6cd678a75228df99c6",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 374192,
+      "version": "fe2b6dfae9dd579b4a5d556a01f1224fa67c0d68",
+      "sha256": "899220545b5cb2c6bb365817bcffc91b06215d0bac199b43bb9a34fceb3c063c"
+    },
+    {
+      "blob": "eb4894b683050e9a069d83f9d7726cfee6b4778f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "436f3d7421fbb020ab02a8e340426820ad51e1a38f8f23239e85411b602c4931"
+    },
+    {
+      "blob": "f7251f8c0b47f9bd852de41d5982ef3bfdc130f5",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "10514c5a6b3a3c06a92d2ac4b975ee1cece80d20",
+      "sha256": "a62dc60170911c67fcf3c898f5a8fdc3905ecafa5f532fe355174ba14fc75b45"
+    },
+    {
+      "blob": "4b4c454340701f0d9d3ec6cc8649bee797bece64",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 378304,
+      "version": null,
+      "sha256": "e4a5233de22fe78ce5392faf7f84b83b9bbf49f742e557e642fa3536d9e51cbe"
+    },
+    {
+      "blob": "d4bb34264e318ac2fc40b0f56a3f67505da1e3d1",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 374192,
+      "version": "9d514285b6db78ee08195056c89e2c3302b1aa7b",
+      "sha256": "e15e2d38cc8a0581773f5f5b2b0f0310587d07b47a6b02951c1c1083970f886e"
+    },
+    {
+      "blob": "396581c97144123073221431edc4ec0e8e1b94c2",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 378304,
+      "version": null,
+      "sha256": "e3799e561695009b48dc2cbde8177f311b11e6deda3a0901ae1aa79bec526cf3"
+    },
+    {
+      "blob": "e3b70aa1a463ec32bc98a0f5f1f76b47d25e5b92",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 374192,
+      "version": "f89f850597edb1c8e1dd0d2509da640238438dfd",
+      "sha256": "3c33366577c4e331c8b1e089ecd14e453bdd8ca82dd58c4cd46030bbcb170bca"
+    },
+    {
+      "blob": "b88385ac36bfc53cd600cbc70589b1659e62636b",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "2b770d14a4ca22932885789c110ee59a8bd7dc92c464514902a1bf9670f98a71"
+    },
+    {
+      "blob": "bc688152f20056a6cd803dadcefa0b362c118cae",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "7fc994288280179613146617d9783fb3f5e3c64a",
+      "sha256": "32363cb7dae1c36d08d5497542734cea2998f8d251e53e972ee2818fccc306e5"
+    },
+    {
+      "blob": "b0b3aaf86c80cbe08505ffe6888ff0e01d1b73b4",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "c6126d819f89d175ce309c011e64321bec77b584dd7cf8d2c6fb1d7e53b1c70e"
+    },
+    {
+      "blob": "0a8196eccfc8f8949591e114ccd2d6152d7a0abb",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "27a4e5d56849db701b347449bcd9052ecd2a6d06",
+      "sha256": "f57fdb42ed182b8448a826b436fb8653711d05437060b60a7671c80645ea18ae"
+    },
+    {
+      "blob": "d7806ec9b7c180fcf519a6b6b7f0f7b6ead1d5d3",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 378304,
+      "version": null,
+      "sha256": "bed7a9fd14a6876a004e66b601b0b56b2790b90d57dbb094bbfd8c78896d3c9e"
+    },
+    {
+      "blob": "81c8f92b5ff23599aa50a02ba5df61d117eb3d00",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 374192,
+      "version": "08e759f871bb22fc0c6938a88c9a87dd903f466b",
+      "sha256": "64eec27ae1d783596af2110c1fecdafd7e3a62252553c7791efb7da1a4217cea"
+    },
+    {
+      "blob": "9af8907cdd9835d99d64a74bd84464cc959c86c8",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "2f3aafc48ab01d36988845e8b4010c76f04ca423dd9ffb670d4aa12337c94e14"
+    },
+    {
+      "blob": "c3f595df4e2e3e0bbcd7bd73b5f05465e70f859b",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "57317146587b198ac3e3c330ca3497a607ce5922",
+      "sha256": "b050eb82a4b9d1ac3a3b020d09f969b7dd81e7b65580e3b82263b6b4ec0eb48f"
+    },
+    {
+      "blob": "27456801e2ec39e6e1b2208c59a757efe7461f30",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "31d924fc786c5c93d1566f541890ef3790dd0b87a7b8be01db8bf3a6ed3a6ed4"
+    },
+    {
+      "blob": "33e7e7d7cb8080fd4a8ecfdb61fd508baae22dcc",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "9e0b0dbc675b3ee021399a407f586eb8a168a3af",
+      "sha256": "77a6d5fb080052f2cce70b61d9d5305445103672b512065dfd5900c6c5f6de53"
+    },
+    {
+      "blob": "210c454f0fc277f6548c833b16af605837901c13",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "ba571444001d94a74783743cc57d8d5129179a51327a11d4909f6554c150e91c"
+    },
+    {
+      "blob": "e8beb1ee0b81ed1907019eeb8ff65d5744a80eb7",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "c42b2bfc887b01e031d1f9337d77e2d9878ab40b",
+      "sha256": "3e4b58f03aaed7993445905628d8b3340d3ccb2f3bb18ab0e4099503214bbe72"
+    },
+    {
+      "blob": "509768345badde0b0108bdaf9b8fef868b0e82fe",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "e6cbf7ddd39de88e1d083abcb23fdc40d57361852759bf2afd747573e972c0ab"
+    },
+    {
+      "blob": "f209d31618553d2022399fa8707976047e37446d",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "3f484450aeb04096ee6bb212a1c470b449dfcbf6",
+      "sha256": "ed307e87b5a171951c5a20018653fdd8b68a016ed922fadbbaf7d9e10ffbdbee"
+    },
+    {
+      "blob": "54d33419b5a7a8a5bbc2a0da71ab7945a31d12f9",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "72a36814dc8ef9c95e42e317483d9ff4cc4e5edacdb9e3b9ba0793d5768e06fe"
+    },
+    {
+      "blob": "863b1e71f0e1eddb48d7f92174ed92c22170d5ee",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "ef438c57804928d58ea75765487e6cfe4d2c23c6",
+      "sha256": "c896ef83fbe49e01a713ced0fd69aaab65efc78eba5e3605a828aceca50020a7"
+    },
+    {
+      "blob": "3d83cc2bf37f3d46f4f13efb567b5e0f658c507c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "12e6aae06645e74bf603e3dcec01901fb4217189d7acef44d56cc5bf676fa0c6"
+    },
+    {
+      "blob": "374576c9e44cfa8229403c3a203fea7ba0870d2f",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "f2ccf38ed6bd241a496a8d877e4ab0590b3cfa80",
+      "sha256": "2b4012af1598e3078c25b7af3fcddcf8556098ddd8e4fe6de4b49b877842db1a"
+    },
+    {
+      "blob": "72efdf06845f29ac47645bd7902e6c2e11130fb7",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "f78069e2fa4bf65c892496dc6581a46a739b313ed1bb6a2d1db349b5d16a78c4"
+    },
+    {
+      "blob": "f08e17e0aad0e973c60146afdf8a773b6c93c386",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "d4a7a6da83275d87a22571982c77adcf7758a3dd",
+      "sha256": "0f8ac91e6af476c556edd958ccd5c9a229848f7f8010e68b74f467d48ffde188"
+    },
+    {
+      "blob": "22e5795fea8999dacdaaad1c5e0802068966bd08",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "207609bc666c9fb589731792ffdb38782024c4e6b9951895fc6eb43812e31484"
+    },
+    {
+      "blob": "848742f770d01f074eba8efc58f73dfe9e240f36",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "425d1edb94d12b8580bdd3b8a033e9dcfb49023e",
+      "sha256": "f99ea109e0b05d3727399342398886503940d32dce26860e1960e33859325c49"
+    },
+    {
+      "blob": "98a75e6c56f4d705ee73f7c2fa6d7e5ab82d2533",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "b07d352c701991fe00117f63003bdf2d271f6787e9f98aa3eb1d1a58c3fb59d1"
+    },
+    {
+      "blob": "581f0acbf091c8462be3f1e6ea8cb1e797ccd15d",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "611620095cdab70d65d4a33a3e8fe2e756108457",
+      "sha256": "b7811d0678b181a5e52cdd3c71c699ffb9f5ca400eb2f71d8ec3ebe2f2cc7cd3"
+    },
+    {
+      "blob": "d819c1eb7f1654f51deab0ae936d104820f77c71",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "885106757216bb5cbac1128572a60558bc73e90308e584bdf333cabcfde1370c"
+    },
+    {
+      "blob": "f1a24898f2050f0cf724f4bba7e7c196f017a499",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "f86ee0101d7d5c8599a9b0eadcf43f1eaba9fc83",
+      "sha256": "8b3209ca01cae26d2efbadbc38aefd119025405b3c41a602216c90d1585e67cf"
+    },
+    {
+      "blob": "fa4475e9132be2fd85a228f4254d4641d9bfd4de",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "2ef99b579518805851f5ea59c9f5ff0d7a45e524adaf6c71091abe587a32eb38"
+    },
+    {
+      "blob": "91bc89b1900286c0e5a0be6fd08c523ba99a538e",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "54f8a13e2f66e67eea625c3be17b0f00cd349577",
+      "sha256": "c461f80c24edbbefb84a63155c0b1a12291147b70ecb3f14e3c6501aaeeae04e"
+    },
+    {
+      "blob": "019a76645e70c922bfe49a6ccc70527a54746090",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "112d3b8f45d0a1a02c1157243de599e57985818961c25e44ff3dd9c74553b07c"
+    },
+    {
+      "blob": "2380e4ae3c4323464d2ed572908749d32eb762ef",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "7f981e6cc15afecfe339d3193ce846400cbeb390",
+      "sha256": "65dd0eff2a9b50c179b22b6255dce71e4786dbb91938175e26d0fcb48b77e733"
+    },
+    {
+      "blob": "3bbe7798d9cf41de5c26f658dbfaa14da2f7652c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "703af8b3d759f81214fedd7583f9a6567801141f4db3a2ff3927a606b8856a5a"
+    },
+    {
+      "blob": "e81f85701ec5b1c7212ae09c2d99e70714f67774",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "15f06dda2a4ff342945a6c7071ed0c312b37fb61",
+      "sha256": "08a1fe0d7f9d16a9c489282e383080b2e123b6f226f3a01db7629e054ec1b8d8"
+    },
+    {
+      "blob": "6ed52c6a1559ba21934eeb5632df2d018e45d7fb",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "bed3e834cd15b28e3df3ec06de026a322c62e2d66cc58075e7d96b374cdaa993"
+    },
+    {
+      "blob": "5ddf61c52126f7444f7f1e14eac586b3afa20e4f",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "309a1842c0db141afaf08760aa9b21b562f30d03",
+      "sha256": "88e4c60042766d5aca24814fcc9f97c3f842662bd831d1febdd2503de90c01e5"
+    },
+    {
+      "blob": "884ec9020f4b26da7eac409ed5597367b58fc5d3",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "d32214ab2fe515589be3e6766ac683f9624f0b7b2b59e61e10d1db67a7819205"
+    },
+    {
+      "blob": "95c5dd1d8fe6ce3330d87d461cf8171bfbd5d06a",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "7b040236e94340c28c722d78a5b5461f144c34e4",
+      "sha256": "068abf9252a7812d14046b0c6a4d0613c6013267d35b70e85101a46ba09cf1d3"
+    },
+    {
+      "blob": "1bf9fbce75018d3689d950e5fb499cbc01b96350",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "4d825b775f76238c2ae7627cf6a6991b6db44fb709bb177e464e630cef7a82aa"
+    },
+    {
+      "blob": "8a59a980931ca3155398139a00874c1e374239e8",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "81d28d9f9823ac6c4dfd09ddf56d2d076b34d26a",
+      "sha256": "3e8617d2e0395f95889daa31c46ba0b7ec5be4589cd96c29f666abd8f8672f30"
+    },
+    {
+      "blob": "6babe5c0fc4aabccff6c26c30810e589bc2998b5",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "99c8bfd72e35c01739d2510a968180f9ad27a175dc9b48311e351fe3461c4c08"
+    },
+    {
+      "blob": "44a504d8fdc6328a57f351042230d42261393ef3",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "dfbe3cc9fb721dffb3d16b2bea38f778365af930",
+      "sha256": "507ccc7dfbb8cfccb1d0945fe7d56eeb483b0857b6a6c0da3627d9c0b4c4c4a4"
+    },
+    {
+      "blob": "0d6fae665a891560396e6d0b437ad13f4091a629",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "de428886ff8381516c6192f779ca2c840c09ccf4d330639aaf3f8d84e4e2ef19"
+    },
+    {
+      "blob": "26d52b9f9a72d62be862184fe2a1fc64691c537d",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "df8897c4801c9506cb8fe70baf65188717362dab",
+      "sha256": "8f2c1af7679455a819c4754332dd3dc4a246ca08d62a575291a9c997b0f225f0"
+    },
+    {
+      "blob": "58bbedd6260b90dcbf942b6d9c98e6474953beeb",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "62906b25e207cc5f4ab18a1d4afde967c8358fefcf61ec69fafad2e4aca96acb"
+    },
+    {
+      "blob": "05b7f1ddf0420fa3fcc26ee54f07d418d17b6caa",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "7a23aea9958c5be66ce205940577a78ce4692f70",
+      "sha256": "9a8bea8683ac8675a2376b5d93e4cd46f08d2ce7ee31fafff8c0d3ba1491a975"
+    },
+    {
+      "blob": "cbdf5bf79d1d38f4d1a8756e77ee4b3a4efafcb2",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 376248,
+      "version": null,
+      "sha256": "043b4ffa144143ce785f9644ea6a9cb8ef2b8f1bdeffcd6b98b7bf8b1d4d7f3a"
+    },
+    {
+      "blob": "996f28fe1e6a99ba0a0cb4c7676b4ce487518bc5",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 372136,
+      "version": "7477d251a3104a63f34956badf25ab19cc6fa464",
+      "sha256": "b90f489bcb6cf3cfc3c26e0b582f98e53ed2b8e87eca4ecba83b510a963593c0"
+    },
+    {
+      "blob": "fa2d1e797ba194e8bc89df805a399c77098089c1",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "7c689efa3a54debd72e48fc434aac4231ddf91eab70a5c5b00154a4dbd6911b5"
+    },
+    {
+      "blob": "bcb431ec3dafd73f7e8c589fc33f9341d2540fcc",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "e35c510536e4fdace6928affab6717274f267152",
+      "sha256": "f24f9bcfa8ef1df58d2eda8fca717f310555a44ec65a591656bd5732aa888081"
+    },
+    {
+      "blob": "f38d25e578d2417b648d06b1438622907ad8ad73",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "33e176d58afd95d8714cbca86b1c480b7cfbfadb2dcde83aabd668815e6f574d"
+    },
+    {
+      "blob": "a30b808998877a6613fa8bc57cfc0dfba3b65738",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "d598c7e3ab173c0cf6fc3445c7cf894ca2f5181c",
+      "sha256": "69bf06c55c4e9aa00cd2d0c0088a56ae67acf0e820aa859aaa518e9a95cb252e"
+    },
+    {
+      "blob": "4b40f660334460b39b9871540bbde38238a14acd",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "863e381f854319ccecfda18f17e8cc6f280a7bec978c343ac02c27819c081dec"
+    },
+    {
+      "blob": "1939c0f42a9f4188b9a86a97a6cb6fead872c1ad",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "80a7a7f4abaa31c474f4518ec5e28dc24db38265",
+      "sha256": "8456dffc0a589c2ba8c7b9669edb80282a867723f3058c3a6b4a2532c6a50538"
+    },
+    {
+      "blob": "48b1a3b2083444dfcf9d631c60e8cfe5a944cd71",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "d61c32f96b3a145e4f6e188b21588220abaa60545c12b62fa3db7c29bf5deb58"
+    },
+    {
+      "blob": "c81cf11b2f107cfdba24f7693b1337fd2f21062c",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "5111a69c4b0455e9a9fe7afe787b70b31109b476",
+      "sha256": "5dacddfad5fdfb1fe1db5ea80e668e495aab6607d7a060f167abae7f249f8946"
+    },
+    {
+      "blob": "c32d4e4829074f5920e8b6848387238ae46261a0",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "bfee2bf539dc7ac97e9322871af983de6a1b7490321a2f8899781097e4209ddc"
+    },
+    {
+      "blob": "eed3f5eebf5bb283d0fa8e31735bb345d0b1faca",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "0bb2699d136a4d448053a4d93065182f267c6b86",
+      "sha256": "131673ef9b285936874764a16527f806b073558fbadf9e3b1929fe3a19c92702"
+    },
+    {
+      "blob": "dfe34afbbefdb65c4c44fa7b50bc71e29eec16ee",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": null,
+      "sha256": "0551487e9213a1d748ebb2122d2abe21d902e533933118bffdcaf6fd3505f6a5"
+    },
+    {
+      "blob": "444031d0b1b64001d146d291ed44d626d40dacd6",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 370080,
+      "version": "a8d2efcf48e4643cc2da023a39324f29d10ce87e",
+      "sha256": "ed7274aa627bdac4456844b1a35fc1c21cac42fda52927aa83cee631219a57b3"
+    },
+    {
+      "blob": "c5a8c20bf4217fca3f8ad8bf62e0856a2a80719b",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "b349bc5efa960383deb965e6c699f6435f6b2282a56f7136574dd63234e50a71"
+    },
+    {
+      "blob": "2e6d6b0947339e3c7122a2281575156bdd5e50d0",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "d16159cbbf496faf821f83f297b1948fec96326d",
+      "sha256": "147348dae1ea6012ed0d17aac4c91a93f7354fcbc35ee2c613c74a4f84103c32"
+    },
+    {
+      "blob": "fd702848667341077aea3b532392cd9d18194757",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "9fc5e56f1d1e1988d8b6578ee833ac750a6484d55525be4ab3e9d322e99f98e3"
+    },
+    {
+      "blob": "44125cb6e52927adcd264e069674e0fb8d84c6a3",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "1885f2e29cd364bcd2979c703b4d1cdfb0c9624a",
+      "sha256": "6c2843c6876579c7279df11df673efacfab2f837b2134680974d718512d3d0be"
+    },
+    {
+      "blob": "e5f3fadc4474ce1f0acfaacb9178584eb418cd75",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": null,
+      "sha256": "6a0881a88281208e6e646ed01f4e82c0d0106762fddc0254ae9095024c3fddce"
+    },
+    {
+      "blob": "f53cbd05d586040cf71a3a598a20e1935cc3df2f",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 370080,
+      "version": "2f6800693dd1f6d571ec34cff666fc97b2941865",
+      "sha256": "28b6df0a6354a696d42c0816bbe9ef0527733a7c991e903dd974de695dd36888"
+    },
+    {
+      "blob": "a9e408da36a2bf3aed743f174aa20fbb31ce31b0",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": null,
+      "sha256": "07499e05764c1b26ce0510908704f3f359838843bc2e60864050d197310889eb"
+    },
+    {
+      "blob": "e07f07b27f1aff7e9961899ffde5cd8f7ad3b59f",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 370080,
+      "version": "0e1fd00a261d95d0236d47c0dfb2ba0027195483",
+      "sha256": "f8a66f5d7d78ddd9d1bd196741d5e639374e45dcfa1b09b471eacbe8f55a2196"
+    },
+    {
+      "blob": "ecc9009359743b1459a1ea85c810c621e1ef4ad4",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": null,
+      "sha256": "afaf161514a4f54f1d2b7c8fe7121294ba3e3bb54f8aa7cf8733998287a78b49"
+    },
+    {
+      "blob": "051e82b82dc0f0b01d4ce188350e3ec82458f04c",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 370080,
+      "version": "2bd332344c416eea4af5d329bc2bcbdc5f36c4ee",
+      "sha256": "4405233b4c8f487f800d443b8126bbeb5782b89ab8cd65902eb3dc03d55da6b5"
+    },
+    {
+      "blob": "aa815c089963836f531f2dbb6f81aaeaf9930aa5",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "4834d7184a110bd43bfa29a213eb3b69d8de394b576ccb7efd92556956c42627"
+    },
+    {
+      "blob": "df78d7d5cc512acb874f7f14da8d18cdc9622bb8",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "58f6cf93122ad0c0344edea3d978c6667c938447",
+      "sha256": "e70b9dcaf8df4ca6733e0306a4c82d39a057459ec720a45173cb4ffaa5ca7e65"
+    },
+    {
+      "blob": "e1958801cc59696be24cc190e440ddda062d5abe",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "7cb9ced3544af7fa4882145f12dd3a47b3d06ce36e34bd361a19a88a227401cd"
+    },
+    {
+      "blob": "17d6e0112d23707d008f7551870f4d6dc9ea4721",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "146cef9caa35c9bb5aa61e0dc487651464a9fb2a",
+      "sha256": "98c4967a64b6907bb68613e9223e37da733a62d5380cddf9f955732d2d970042"
+    },
+    {
+      "blob": "0a1fa11bda217d4192f7268dd74daf80e2f6302c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "e82072375622a52805da86c7103e80b7b41772849e4203089a558a8ef5912d7b"
+    },
+    {
+      "blob": "a3d57ac015b09d0b846d30d890de1a05645b60b9",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "92febbea1a810f7ecbc8084561c3808d09c53dce",
+      "sha256": "40c408417171d733c42ee94eebc687fb218b95838ebbf05ebc913a67bd5cd634"
+    },
+    {
+      "blob": "ee2df772ef94f5ca03683e3d3e70b367ec242432",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "90103c9807323b13ea9a521014860248fe5e94c7a72709f25946199b1efedc20"
+    },
+    {
+      "blob": "dbcc67d0912e767092b73ce498922cdd784a771b",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "9cdd8a9a6e379362e0cd223932d4f92eef70c7e0",
+      "sha256": "63e2ebd0fa1cc42f0fab5e0378ad6aa637ae922b487a68c8340c335c5c7e58b2"
+    },
+    {
+      "blob": "9c9dc627050393cd5ccc3bbf61e61b815fa8fe81",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "e103f64aaa4cd34c4e7a460ac3cfd1e4b6b14c371a77c8864340f043edbbe944"
+    },
+    {
+      "blob": "b75a9ee8cfcdf01511cd96c77e3536a8af367f45",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "361c8da98951d22384bfc2ce06e1bb3782d5e37c",
+      "sha256": "8425234f868c8fd5ee76ec1481c20242cddb76baa61fb27294c8ecbca3254ad6"
+    },
+    {
+      "blob": "022f4c552cca0166e80ac677059834fc90c9b152",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "7ee495fad97234c55f6f167a0e7ac89c75d1de8e612217b5618178ac785b6279"
+    },
+    {
+      "blob": "ab0902f6b329efa5f9e8fccfd7acc637e9781196",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "c10714638b3cf85211c6be5302061488d87bf1cc",
+      "sha256": "3d74a563ec16b71a2c2f037112e6b57b1c5ce30739c4a5a5719901ca2e42c2e8"
+    },
+    {
+      "blob": "b9431be10faa64d7aa912eed6219affce82152fe",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "dd0588de78db537f6852cebf33dab00dde10e3bcdc8cf2d6d816a4b01d82b5d9"
+    },
+    {
+      "blob": "4c00bf6ef85095b22eb56a78a3f934ba641ef504",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "ec64be356f14a77494d398b47f941d48bf549956",
+      "sha256": "ae8b4a5da4aa2dbceb15247a8cd2efc624255b1309dbafb1d87e8311fe0c8746"
+    },
+    {
+      "blob": "eaa7a73b7723b0e14ce061002e315514086aa402",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "ff968af9e327ff32430df8202970374fc8c0594cab5fc6ce120047a6e0cac2c2"
+    },
+    {
+      "blob": "1bcc17e112903a3e850dd9b0c66fb9b97b157eb7",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "6395c5507aa5ab6f17098c80f3a887cc09ad2284",
+      "sha256": "ed1182412f7fd5a7b10f56bb5859f49d0db3bedf06ba19217e0b76c5fa8f3ed1"
+    },
+    {
+      "blob": "698ea67cf88ea602b8b908353ecc2b3ae3776da1",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": null,
+      "sha256": "d76f6d84f483f45e1cf10c2c61644cf1d4b43f6e7160099c4ac029625dd3780d"
+    },
+    {
+      "blob": "d6d7831ff4dc99fc145c3fb154403a4475f5efd3",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 363912,
+      "version": "138c583ed6bd50ffa7a249f6e1916b8400005f66",
+      "sha256": "29c48080bf4beff50b25439be9831f632eaa3da1ff30ef80a33f872aa8e86d14"
+    },
+    {
+      "blob": "e7c1f9cd99476f414b3f212ce9bcd99541f124e1",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "e3bd53e036e3686a9d2563274b3d3ba9052a7b268b1020ab22370dce35895273"
+    },
+    {
+      "blob": "f3ba6b5146d471d7f831f054acbd10cf83550ca0",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "e5ea1347e52d71847f6b56ba1771ff803b6b410a",
+      "sha256": "0b8544e2330468b5d6f9defc1f6f2803ec907630589e18dad1339a432b9f993f"
+    },
+    {
+      "blob": "419a6d94026f4d154d4d0bade33b30a46322f92e",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": null,
+      "sha256": "16ca147ac26b8a62157169ba7b95be5c72d0531bf623caa0e26ed9173242a916"
+    },
+    {
+      "blob": "af7af9fb4eeb58190d95e20389ebddf983dca198",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 363912,
+      "version": "65876f4002324063214d4444b352abab219f29e2",
+      "sha256": "ab2896fa7eebd7978fe6dd5e5ae58e5ae7bebe1aa910b698e9653d30bbad0ace"
+    },
+    {
+      "blob": "6ff167ae167833d2c7a759ec96a0e1de811cc9f9",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "07eac97e5f86a33aabd5730dce385e42f5caf7256414143ca81c69aff1e4c97b"
+    },
+    {
+      "blob": "0e61d4130eb5cdc0a5aca52476d311789325489c",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "41b957b6c613b6f0c97f59e550ef5050a758c23a",
+      "sha256": "6cf576b87e76a5f104e484a5fbc70dacd954bd762ec092043c1d141da49314ab"
+    },
+    {
+      "blob": "b4a01d2ea4c0603f97ae4d7eecb23d15f84ed3fc",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "813a7f719e52d7ac8889630df7bee7108e36862d8b315f67b23d35d3a6c604f3"
+    },
+    {
+      "blob": "c486cfe7be9996cadcec03f7845fa70763bc3089",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "2885e2c2082c794a7a1b2cd65c2fab7dfebaa9ac",
+      "sha256": "f369de6b2386cc591fa1634750a8d93fcf0564e43437357d7eb9532616b85176"
+    },
+    {
+      "blob": "1d83cf42d57e3b2e2942f2aa1c73c828a2684d12",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "7176ca82347c15d2c5c438e5a500a9433a8f1c16495c7bbe2294f99fb2218ef6"
+    },
+    {
+      "blob": "c70a74be4ad4a36d86d619410a615027893067d9",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "0cf22f412559f91e7033bf0eb4d559bd317f35e0",
+      "sha256": "8d75c02206a6108f6ab6092604a2e9d2d48f6833aad282078eef07ccfddf3dd5"
+    },
+    {
+      "blob": "2bcb26cab653495427bda5de5875f88810343cb2",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "45e5136fd5f6c8f09d2c132341062db28b1bc4d9cc0b06251b728423bdfdb66d"
+    },
+    {
+      "blob": "bc0431a177d39f381c241a1a344355d336b98227",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "014b5b6de8d711d85f444fb7ba4038184cfa57fe",
+      "sha256": "e12706d48b7f0759ff500f2919edafa1aabcdf5e8f5839840dd5f2ea9e61b704"
+    },
+    {
+      "blob": "323c3918454ad40e89fdf55fdf00195d84984fe6",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "50c6901c3146acf6612e7509de11861d9c0454aacfa626d418569f5259ca9c6b"
+    },
+    {
+      "blob": "f8e0b92314ba6a38563fca128db04f731cece553",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "a4560fb349751cd86ed88a426500fcd363963a73",
+      "sha256": "2567a15a8063540f875f22921fdf31d97905777d056e7bd03d1b901392bbf3e5"
+    },
+    {
+      "blob": "38cf17d2d533cd0d4eb767bff2209e4bb1e1f59a",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "1cf49d93f479818bae2298716850ee6258cdb383f97ce5d82cf2f9ec276bde57"
+    },
+    {
+      "blob": "2a87b2bff3d178b7aacc1945223c53e0e2d09b26",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "4ba95437bb80d83c4778f4e04fcdea9f84e3b772",
+      "sha256": "f8086af841876e7e85b493ee91caf0ea946bed5dbc83b2d621321a65c6339632"
+    },
+    {
+      "blob": "d248081ceaccb1bab557b3e1326fa48aa6485ac5",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "cafc297ffad5b222a93a18fee11a6eb994c0bca4475b68ec35b7583d460dc884"
+    },
+    {
+      "blob": "2088d326a52686f2729262a97d77db06cb06d256",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "c55e947b19311362fdd678eb3de4a2a2f6e9609f",
+      "sha256": "aeedc6734cb1c724fcc09d1f7d66b05a7186b2e4c91219ee4e51c273b60e67b0"
+    },
+    {
+      "blob": "b25a2a0e95077a30a8aed2f1a036a5f57c3e868b",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": null,
+      "sha256": "da682d6dba2b2154a6e62d8185051feb1672b1750394e658314b377a5d912d04"
+    },
+    {
+      "blob": "ab8ce9c85638ed7637b32311e196ed3d2572f1dd",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 363912,
+      "version": "455f87b73488547e006b98bd531cb1c6c1868797",
+      "sha256": "9f48087e17e20c57cc16adf5f2a042bc779f84de59dd0f4369e4ef2d18f21eb9"
+    },
+    {
+      "blob": "75fa889e0a694cd0626e077fab5a111be4933323",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": null,
+      "sha256": "7e0fe0e6b0e2dd7f7c0fe1830debc080ae8328e59510a4657bf179a6e25b8269"
+    },
+    {
+      "blob": "42e77d969e6b43a4bd1f89989792a2be15b92b06",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 363912,
+      "version": "e1cfa9b58d7f79f83a4bdd352b16b6775f726f40",
+      "sha256": "b90ad00b82f0f8416dda78c4914d70b9d459bd5da4b8ea1a2206cf464a5b1ee4"
+    },
+    {
+      "blob": "85880cda91b88dfa51af2eb4334d2eeb53cc258b",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": null,
+      "sha256": "c05c40d875c2b391e071339784b46b596ef98c5b5c86ba58ca3cf7e3711f49aa"
+    },
+    {
+      "blob": "db7c20f7908c56e1a110a481909a6857bde4982f",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 363912,
+      "version": "26cc9240686258ba3d0ae0042bb2377056fba06e",
+      "sha256": "a9e3054560ee4f36697f1019bf2caa86cf273d63645768e06ec13afbf5ec015b"
+    },
+    {
+      "blob": "fcc5c55679b84255394e7bfa7c3403431bd32456",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "63561ac4c6738c251f2cc665f950385ee93472be71f0ee217d96065516c6d6ef"
+    },
+    {
+      "blob": "c10014c656d85fac41821ed2cd65081490ca3811",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "bfa1c01135131d8268e98b178d8a43b13d3b61b4",
+      "sha256": "9c286564a7553a608b21895668ea107c769b9a7a768540e2e634339f9fd580fa"
+    },
+    {
+      "blob": "81e11bc1796ed302ad22c83e03ea26ae435b7db6",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "1cf901d23dfbbb5ee697fcd1ca4af8a8532c534d6b09e6c37957137e08797678"
+    },
+    {
+      "blob": "993436900b4a36cd35df5a4fc457d0a2c2a544b8",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "9176d5a1768c4e3769ef4ee53af6aca6566ba843",
+      "sha256": "c73e480b62f88672f99365457ee0e78d69c7868c01562f6ef70d23832d5b86a4"
+    },
+    {
+      "blob": "c11d5409acf77dac20735c2878e84c21470d2346",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": null,
+      "sha256": "ac977bf503c3e224fc2b74ee00d8121028eaf3e58a402e26a2a668d36f34ba99"
+    },
+    {
+      "blob": "ccff25092eab0cac2c9a427ea5725e5c83c3895d",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 363912,
+      "version": "2e9781568ee3849078948587316f6c0ac6de08e1",
+      "sha256": "e59dcd91c2a948cdd3445599701c4bad48ef3d11c303fb7e43d6cf9215783d55"
+    },
+    {
+      "blob": "75e3e1da636a6220fe924e8165f6f700057702ad",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": null,
+      "sha256": "09cd11d99a941fcbd60a379a8bdac41262d04575059f12cdbf3c07059f1c1aa0"
+    },
+    {
+      "blob": "ce4c545437e4a9019d46ab3b91c47fc11d37e3b3",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 370080,
+      "version": "46eb044496f4d2819a86d0eff1be900e135590de",
+      "sha256": "8816e2cd8ec69226819916a023e4d67d362ef2e5d23099692eaae38ed15186ad"
+    },
+    {
+      "blob": "a015bc85c93e9a8ecb5ade94450ad51a5411cd7e",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "666d7b177b108a8e01232ec6c9faa38ef67d2e14e63573d1d0139ded07178729"
+    },
+    {
+      "blob": "4b32ef5396526e47fb79095491d556234f57fff6",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "c93c554fa8b400bfb6d4a2a387f998df1ce21bf6",
+      "sha256": "a4baf3f0fc226e1b517646acbc500d44f9f5100ce32d1667f1c8f21f338592c2"
+    },
+    {
+      "blob": "0945ce892d9f72f48fbdcaa3cb9c11c7f9cd89bf",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "199ae94ad2dff28a222d4b89987b7f9b34d537aca01b613ce93c35d717f62365"
+    },
+    {
+      "blob": "091e7ad6141677a597b38ee2a062713897c34015",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "af31b0c2c5d56d2278bacaa5d7b74fe9cb0d2558",
+      "sha256": "edb1e111a393b609a84d4fbfa424f5f271d700f6301be7db58170f2f323d1890"
+    },
+    {
+      "blob": "e7237d73d1351222427c969fca765e4844eb68e5",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "007a5667abc593f4f737f728dca601e12d0829ae22a9ac45a7d316e7bb5ec0c9"
+    },
+    {
+      "blob": "ad44f021b00fcf058a0464c4d6a84930d0172be7",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "a5acd30749be7b3e4a44da5c7e1b02a565f37ff6",
+      "sha256": "0214f80c2555bad1276673bed14ebdeaa34ea91bc25374f8ab09f406f8881712"
+    },
+    {
+      "blob": "ef7ce2a312c108a1c573d31c82e59bd96e126ceb",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": null,
+      "sha256": "987ef701c95dfd6099336256a9a0d85da23b9a96b5d3d8f60cace5e2e0000d02"
+    },
+    {
+      "blob": "8150e762dcacda60e375abf992daffd99d095ecd",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 370080,
+      "version": "41c43ceb5808ca6879c8b13f7e49db7fad1bb97c",
+      "sha256": "b5e1612bb9656b04326b0fe7fcb9a6674fc7990e6440ca3c4f6b957a98783667"
+    },
+    {
+      "blob": "b625e1327da0cfc35fafd744dd283166b73490c9",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "9950514337c9fa4c206bddde06702a733f52e705d6f963b166b847594b54a0bb"
+    },
+    {
+      "blob": "58e916bffbdf89d182c1c8d9d4b281b02f99e368",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "55782764b8250dc7685c4fc2cb2412cb6d047fa6",
+      "sha256": "41ef41f1c6c421112e6b8135023bd24afe753b754103ab236d914560240b0f8f"
+    },
+    {
+      "blob": "eba44a1739ead31ee03043b10a28ef487be5bbf9",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "62afb32650b24115df630a0e72fc13bd5a6d79451dc77ebd8d3262e61a1a95dd"
+    },
+    {
+      "blob": "b04aa127dfb94be9efe74dd7b969861151bc2d4b",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "a65972cb01187f116d70915fe608b154cc286078",
+      "sha256": "6ec4773371aba2fede41a00b263f8b97f730e8c92d35e448d3eda4099a77dd01"
+    },
+    {
+      "blob": "fb8622ac868de70d0b756825518dca3d844f3bab",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "6589e72227f9084ebd4fd290cd447608ac65098aeb32e997d5bb66520d1e9578"
+    },
+    {
+      "blob": "d5edb93e46972e93aa1f19bced3f0b48a95cd8f3",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "4425fb4f419193e43b80e248c19d133058a55587",
+      "sha256": "a842a0bc85b3b1a6bacc7f6ca4630853a1bdad831ad159af5a9c9d638fa6f6b7"
+    },
+    {
+      "blob": "aef17b55932b8b019cc040243c5448fb7265d6f0",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "42796f52adff62be521bfb174d9574de3fbc28c677a15bab3eb274add7d99613"
+    },
+    {
+      "blob": "eb2d427ef3c02974d9068f1938e97a5c1f2d0fa5",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "781c8bb196ffccb8ea7d54b336b0281eb0bbfcf6",
+      "sha256": "655a5b2121d0674fbf75a548443f59dfa9551a0963460c2af0beb50f8f1578ae"
+    },
+    {
+      "blob": "0f590a4ff3b7d54345701ea714d14caca74137a2",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": null,
+      "sha256": "98e2223cee5e447556f644eea34b0b1b013ca927619e4288518fa951cfd2cd7e"
+    },
+    {
+      "blob": "4fe0713537e70edfdc64a8cbb327dfbf688bb581",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 363912,
+      "version": "a5393c6ad8d46ae58db9d79745422b897fd2a3ef",
+      "sha256": "811ae1061c644678d6ba859c41fbd96699708d6440ef76e1772f6d45ed42d11f"
+    },
+    {
+      "blob": "b3a45a5f6e4306587f2eddaee7b955a16b659c94",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": null,
+      "sha256": "4d79e630a9a3e21f64e044498ed3e73a7102a2c17ef14593e92253a79e810c81"
+    },
+    {
+      "blob": "eb45f3cc096edd90a264241ca49f7c4540dc060b",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 363912,
+      "version": "65ad0d7f6e0b95d1823f14d4463f9732fc356d91",
+      "sha256": "b03de9700811f2d7dae60ab41ad4bfa20f19ffc0b4547315fa6ff6692a27ffc5"
+    },
+    {
+      "blob": "f23ff0bf877ab815c38466b48456142626881105",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": null,
+      "sha256": "f49937aecec0688450c58e9170577982d2785bc3f8a14f4211ab63a91f54b708"
+    },
+    {
+      "blob": "160f25ddad8ce19af94029285d4be67840f5f86d",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 363912,
+      "version": "7f9336f3f7c6f7dedb53da11b0e624d42c5addc5",
+      "sha256": "4f2e857923c2a0835b1c8b104df1cd3abe06444b52e4ecbc7d58a3aadd0b69bd"
+    },
+    {
+      "blob": "01171161a071c3418c96ab2aa81b5db2f3401fe0",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "2e5c5adbfefa8c0c631ef2f2d203786ce70cf04fc0dc5ea2a9ad9b62d87b8b22"
+    },
+    {
+      "blob": "bbcfb8a75c677b1b23ab70fd8a525847eb083386",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "47f4a51eb0a9c2f434fef5131c591b07814f11b7",
+      "sha256": "cc300c02a8923e19ea64dd3afae89d2ed2c8cd1bb58fbfd462bb0305e7239da8"
+    },
+    {
+      "blob": "c912f4f99057027b5cca93030bae7491d0c9b1cf",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "d18c158572dd875a321d9bbc93be64554bc46f7455d80f595d25b522088debba"
+    },
+    {
+      "blob": "23052efd5cc03d28986ee1149ca4e833242fbc27",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "5a28ea2112c00bc6e8a69ccce4e8e7fee57d3d36",
+      "sha256": "5253ed77221621795626c4c79faf202c9d154d427af877826e7357c4c63bb071"
+    },
+    {
+      "blob": "3284cbc059ac11c7d1be2b19965e557687a068c8",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": null,
+      "sha256": "eff3d91098f4372ca941aaab5a8477246c301189133ed1bf6d2f79fd0f34ae16"
+    },
+    {
+      "blob": "6a22d419e6fccfd60983b5bfd38f64879baf05e8",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 363912,
+      "version": "a3c6f5ea9f19140e17779fb34ead93b6a37524bc",
+      "sha256": "2800a741d3c73a84b2ec0b718bcbbb4477efd31af474a2bf6e632d042d48e795"
+    },
+    {
+      "blob": "3a0e75842cc68a49497edfa286f0d5a933e5bc45",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "447e0d0c97e670976d0635779804f47de13cd7eadcfaeb39fc9ae6a79c316bbf"
+    },
+    {
+      "blob": "25d01bdbf29f77fb65bd3a608854c5762dd6b0ad",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "86caae4cc16ed4c50f1f155d9a220a65622cc9d0",
+      "sha256": "297e88378a8bce8f649460e55c609bda1d04adcfd1943c64b8156774132af31a"
+    },
+    {
+      "blob": "06238d8a7c9751994551beead56127a276c87d16",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "57cf3c618f278715f79062e721e56b1412677b1918948b94e1ed70901cc7a2c4"
+    },
+    {
+      "blob": "8e86b37af7a289a225981745a34c289212f6160e",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "cf43b66ee4eee93fbc86ce5b32a35301dd463119",
+      "sha256": "8df69bcef2e945b1592fe0345493a70a6c0d7c8a6b4c51a0c3d5773a13176f7f"
+    },
+    {
+      "blob": "daec5747fc128c556ae34411c957952bc546b592",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "9ca0ea6186c0346f8b4e78ee8a911bfa526333a129dea2a36d5c80d519dad140"
+    },
+    {
+      "blob": "6795c2ff23e37c557801f1603fde373f107b301a",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "042dd9924a19b03e5d721b8e3a0dd6e42beaacb1",
+      "sha256": "b541e74ef820cdc350f409eae9c43d854a30a9190f02daa670a3d390ace44fda"
+    },
+    {
+      "blob": "26a72f1de249cb0d74f796e5c7f5992d496e4781",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "f76c53aa757e2145fc1314df3334d18ebe62d6e0ca1a90695b32073aa912bb99"
+    },
+    {
+      "blob": "b2b7563236e1cd46ca26b64752b2fd3b486da0af",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "3c11cd3b63b55bbd6f82cc0a6ed4e72533fb945f",
+      "sha256": "3c086bf9b1af0abad759cedaf7351bb1922ee578581b8dd6b4d74462c70d0eea"
+    },
+    {
+      "blob": "c2831709da44bf691c1a13543b5188211bf66a3e",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "db6d47d1c490b54bea60bacd199309772a30fcdf78ae6bac7d2d8e798f0a2fea"
+    },
+    {
+      "blob": "1672d1c26a4ee8f679e0a3c5ed57a46b839ab3e7",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "5c890ef53b62d106a7271952d9a70bb3c2fbbaf3",
+      "sha256": "127b0aacb49811e71d0ec84fcda454f96ba44cedbeaed8ff48eba3c0e8ff1640"
+    },
+    {
+      "blob": "f72fbf349290fcceb73421fe1221a6877f055a90",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "53d43a261b0296ba769bffea6f3454e445f725a117f09f76b297c8da658c6950"
+    },
+    {
+      "blob": "ea9a736084dfd5cf913fa657e995c4f13a179de0",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "91b1280940bbe07f2d479f7b9d28bb0c02257ae5",
+      "sha256": "38f312a3bf1904579fed7bc532bd9c3137ae9baf10c9f697df7f114303cd5a1e"
+    },
+    {
+      "blob": "b54aab2a3e58c2332cfb0cf51b85726ba83859ff",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "4191c515f6880011f67f6baba015785a506a6fd612779e13d4dcb01ccff29b28"
+    },
+    {
+      "blob": "9cbead49e59b240c49734907013e5a84a29fb2d4",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "a2a6d099944961751ae21a87b69a3086f14df36b",
+      "sha256": "d21e59c1eb51405695d0036981286ceac3d753daecfde748423635bcc44a4f43"
+    },
+    {
+      "blob": "b31d0269dba9fe540ad8421e4cc2ae6376ebf536",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "cdade8273292ee4d7dfe349b001ee7d5939fe385810bd70079df2c32fd499c69"
+    },
+    {
+      "blob": "0ad737a92d46c6b3157722529a0756e83b9f8e8e",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "575039aac964622258de64408a7e894b06fe5085",
+      "sha256": "b311b97e9b5fe1ee27f1f290ebe2bd1a189ffb03807653ea4041eb07a3f72d0a"
+    },
+    {
+      "blob": "f9d9ace9a8c679cf75f3df7d321373f247ba503d",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "e37ed5380a0bc365fbc1399f4be79c4c97e7dd7c2dbb4a6d720d5027fcfdba8d"
+    },
+    {
+      "blob": "63e2704f31cdbc899db27b4bab97780332a36d3f",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "6e31ed6b5a8900b08cf75ec26841ccdc526529a9",
+      "sha256": "359970cc06d5f11078394028cac0819f982fe06a96a18c11091a072ef4ded192"
+    },
+    {
+      "blob": "d085b6cbf5b3aa33d75e68d1f807ad08c572ffdc",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "b6efad17eb0c437c21e2b1b045f2ae1861b4958f3cc1415a0c278170d08750f0"
+    },
+    {
+      "blob": "72365ac55e6c263285e23c953ca9fb7749848c1d",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "86124aa97a69981c9b3dc287f6f8b7b18ad4b316",
+      "sha256": "0d8f388952be58728e4e4becf8f7f5fcd250e950eb20e795023c965496337711"
+    },
+    {
+      "blob": "41d9aeaf69ad3a0652a9a1f88fe5f3038f8290e0",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "bd4ad12724b604a23a2408c3cd9b36594b24ce2baa4e3560597a96017cb91eba"
+    },
+    {
+      "blob": "4e6b6d42dfd8c800c099d822123d8db8b40a7272",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "f55b7cbbfa8f20da5faeca37ad48e9a00114ba4a",
+      "sha256": "79c924f62aa4f6845ec3a00eac7efa2eccb3292a4ee92c6cf068e4111745d361"
+    },
+    {
+      "blob": "e3353fe001c1ff76bc168d340a712d66313da257",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "347fd1286a8a1d1e6afc242ce1ee071de861ec05317d3a87d9d3c2464e73299b"
+    },
+    {
+      "blob": "f8ae38bd7b0fb27bf0a629ff7f25c596e1e473e4",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "3d2e6ff13a04c57a79ebf1ee10f78169ecf5578c",
+      "sha256": "a0635608991ef32ed4ec33a237fd55891ddab7ccc499bc589f6b7148442c971a"
+    },
+    {
+      "blob": "8e7c2487249a193261176d9448c1ba6f4ca16b0b",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "4bc97c967abaf56a03fc449632a00e2237e67160bcd045dd19fb5749490c1147"
+    },
+    {
+      "blob": "04f28875b494a01b8b04997730e2b98c6f5133f9",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "57add90233bfa14b66b6f4412998076e575ed480",
+      "sha256": "187091736374603c43559d1665a0b407aa3414e98858badd8131592cadbaa551"
+    },
+    {
+      "blob": "f5efbebe6462636887844e111a6d5f8d12dec34e",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "20ef880a6f1459b19df045f61e21c3559bb384c693f66f13713f5f98ee5ef880"
+    },
+    {
+      "blob": "129c900259d8b4a2f7dac6886a494b6c94fd242e",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "4cef03ade9fa3d4c04ce6f1c38e530f8dc2a293f",
+      "sha256": "1e53410a67c869b3a9d1211eb802917bd90d9ed2da5c850b47ec2b494e10a71b"
+    },
+    {
+      "blob": "d45c184ae93288d3d0b048afe0ba9ab7a4929ac1",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "29e5ab4f73f7e75dc2878606fa341ef6cc9fd19c1e1e301ec8d44106882f274d"
+    },
+    {
+      "blob": "3dbd23a691ea5bca5f3f719e44e4f65b2fb244d3",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "1b596d48f326f33837c63f24832192d7c2c4602d",
+      "sha256": "47ba04b873da3a4361a76c56537770987737e984ddaebf005d50e3cfcc8cb1c5"
+    },
+    {
+      "blob": "e0bdbf74548e12011277f88778d2f390e3f228a2",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "6a019d6d99b6c2dd500ed0223622cf33efe85d362b77615094f1e7a9f3b161e7"
+    },
+    {
+      "blob": "5fdc5382a510ece3a84f87ca948953778eb2df90",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "89d099d907d19c8c44318f888b7e87f90126d08e",
+      "sha256": "4de0aaa00935e83a2ce7fea665f14e055be22246c2de07fd173e78e301339bb3"
+    },
+    {
+      "blob": "60a5a9d746462b68a727e210761358f96f8ba26f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "936e6917ff1dbb4ed072093b980760967af02dbd3afb81f127baf3041906f791"
+    },
+    {
+      "blob": "27656ea3d378f3c0f2553fdfcc3edef6c9c01ff1",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "45f3b7ec4da6484a87cf44907819d4b7f85e6fa9",
+      "sha256": "4267f39582830c6283651cebdbdacfb2fe1170db67088b163995d47491da07b7"
+    },
+    {
+      "blob": "ba994d5ba3c70cabd70506c47e3a42259f50cf3c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": null,
+      "sha256": "cd9f112db0216d7aed98aa88a67f0d0c50a5be1051646eaed22a8f83e21b1d17"
+    },
+    {
+      "blob": "b91ada6c9b2cc48f359999e0f5fa75acc3e949cf",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 370080,
+      "version": "d59325a9e329afda6b23ee2da6894884869f1622",
+      "sha256": "7fdc97afa973b3859d73919d15f49f70459d69f41b4ae06d569df93d226cde08"
+    },
+    {
+      "blob": "6418c70cb0330e048f1ada52b38dcf5cbe26941a",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "9a5fad991dcf812585da32aa046f754de1677060533843bf93fdb55e6549ad04"
+    },
+    {
+      "blob": "540187576f4de2817b5f96f6edbbb24dd4799e74",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "859746af31d744a54e8eda2b99917d16b055e43c",
+      "sha256": "b9dd219bc03dc781ed4f4a94cbdb2021beeabf094e1124620481ab2b9e8f6691"
+    },
+    {
+      "blob": "f9dbb99273e62971e1d5537685fae240de852bb3",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": null,
+      "sha256": "3bd1eb6fe9a8d8a1662b3a021b9098f9cda06cbb400ca93638a4c260f2b034d9"
+    },
+    {
+      "blob": "a802fc70b0429387d4bb1f21df241fd7a5bdb5e6",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 370080,
+      "version": "f5853eb0480a6be35cc90274f54c460b8b21d00d",
+      "sha256": "ff9148a8f63f0ec6864fd02b2603ea8a603c03b25b175ec7b4c488a780da7464"
+    },
+    {
+      "blob": "eb8b143956f4082389f650784aa2d504debf15af",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "24124c0c54d0ece08df55d2e9f512a4e6bec7a6e939a31d27d3231fb1f99bbe5"
+    },
+    {
+      "blob": "a90ef567cde6feec4d8e60e89e4f054be9daa9af",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "9b8288731f2f49d8e0a48b537eec81603caaa417",
+      "sha256": "9c47c06fea30e82ac6701777b22446edcb7996e07eff614243f10b97ad3f021d"
+    },
+    {
+      "blob": "bd79d332fcf7b483a0186306968fdba5c8b5afd7",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "3edb19cc310aa0568393488412afd8821e8116d430a88fb77938c6c1fec8411e"
+    },
+    {
+      "blob": "783299c40785f7abd899683a6314434561e5344a",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 365968,
+      "version": "7619621c96aed1b1b91715f752072aedbbdf7367",
+      "sha256": "39d43afaef6d0a41b472a2fb48f86d60dafcbcf209e672d3b16bd721bdf6ff61"
+    },
+    {
+      "blob": "57548a87d619dfb7e0c4eb0857d734c916975284",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": null,
+      "sha256": "e336e9ab6cf1780ea5a3413d488a08916a978d050699969e0d3cbb2299965df7"
+    },
+    {
+      "blob": "db6e15b3cba504487f4e12387fea02bca69476fd",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 370080,
+      "version": "c080d83d552dceec38deda29caf0ef4954002221",
+      "sha256": "e615a393d7795acf44eaff3037c75dffaa775cd1c7a6ebf30dfcf0c33704d6ff"
+    },
+    {
+      "blob": "0a2a1e48c8df2ed59b53ccf0c053e080e43d73ec",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "581364996382688c1ef0e84f245f970efaedb8a995fa665e9dccf8e8c79da8cb"
+    },
+    {
+      "blob": "50ef3fe18ea5f0457dc9abe4bf48254f61c125e6",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "8b56433928b58ad82a6def2d2bf2fc674352768a",
+      "sha256": "2fbc5bec778c6dd1f4f68e9490f4229b4951f7e311ab6ca8979dc57c597efcf3"
+    },
+    {
+      "blob": "823a670b4554fbf414f94957f0e7acae309291f9",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": null,
+      "sha256": "f0300110e2a05e085d3f53806dd749400159716d7d7fbeb89f21affc28cb5405"
+    },
+    {
+      "blob": "146c91189033dcf683c8a38571b94f558a80d870",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 370080,
+      "version": "2ce0f66b47d52dd14f0d17f1cffcceec53666bf4",
+      "sha256": "900df2c4ce376fe05b88699872c43c037598faf2c4da55228b653197c61508c5"
+    },
+    {
+      "blob": "a8a94c6fbf9275b287a5a845de6b16ec3b1f1498",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "f71f93cec65269ac8fdbdec1cd28ec8a388b962002331edab6a705876d3c5775"
+    },
+    {
+      "blob": "45b63d7e72e5824fa85bf9040596a7f780470cc1",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "39aeddbc6b44c74d0306dd40d840044f15c471af",
+      "sha256": "bb85c498ee666cc3b2f72f9cf3662d7be194853abda8a075b8c39b783e98d2d5"
+    },
+    {
+      "blob": "1630237a41b287aac2c39bf7145bec4dfff5db79",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 370080,
+      "version": null,
+      "sha256": "8f8b4d46b701030d59409de365f83f9bb2b364cf79e4ac4c2a5029110ef3eb10"
+    },
+    {
+      "blob": "5423ed95cbde73e832a434a6b10ca1ba17d5b409",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": null,
+      "sha256": "a50f74ad4319eb1178fe5210b262784778e9aa0412aef05cfb78fb33ba1c388d"
+    },
+    {
+      "blob": "c203024789f9c973526f986def6e06425c0b7cd2",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 370080,
+      "version": "4f4d054f0312e13329bfabfba0d0c78ba5939bc9",
+      "sha256": "ca07371a63593d69ecbd4bdedb2e904927c3ef246f9587fc87232d50f41adb6d"
+    },
+    {
+      "blob": "4c8884720046b16d3279b73c2e88b217d459a4ec",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "c23b2fc4f076c49fbf51fa39b496d272793bb604c7be788c91d2155c97fa3d56"
+    },
+    {
+      "blob": "b33db3ccd72ee23984ffe762457cdb4a59c3e9c4",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "7460fce6d1facb3f273c26372d3d5e43b0c756b7",
+      "sha256": "3218d775fdd72c6dda769b35a2f76ecd0b9b601b031a75e021f125aa3f40d8f8"
+    },
+    {
+      "blob": "0391f1f6c5a434997a0568c21de46125c1026326",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "74062883e70a728b4e056798843a4b82e57852268f60349c858cb6ff05104f59"
+    },
+    {
+      "blob": "fff8ac0de642699714773d0774ce9e83bf71c7a6",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "d6de904d7da13dbeb95e724ef48a36fcd156012b",
+      "sha256": "5a046313bff8ffdd67acb1288d88117bcfeac285821fd92e5b22c77413dda4d9"
+    },
+    {
+      "blob": "609992128aa80a44d29f283ed983cb36f1cc5e7d",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": "e3fd25170864126c6d615755721dd63aa0898490",
+      "sha256": "af97f3cbae84d8e7978fb33860a2764aaa5e75991b504b06c1a867cf5629c2a4"
+    },
+    {
+      "blob": "1953d9387090cbbd6bb9f2c66e0fe2d090f25650",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "871de91838c1f7be3562cb81be9b4f6ab38b3ad6c549b11f762a0b99332549a1"
+    },
+    {
+      "blob": "1cc6e75f1984bdbe55696e53cd9da917c1e47556",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "b215ecbd7862802f5af4dcd25930bdd965de51d1",
+      "sha256": "4280937cbc43abda80a2acc42dd868a38c41ac736e701e1515c462900923e5c4"
+    },
+    {
+      "blob": "4922cc825e43dedfdb25ee9cad16d29b65c308e6",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": null,
+      "sha256": "ffa0ce650fe309c93df425f874fb21b94dd30fba53cebaf60faafe643e54f47f"
+    },
+    {
+      "blob": "b3c5e1c7b827cb37341f3474cd36d70021d6d7da",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "26ff3ad4b077f963cdc0ff9628f03177e64073c9",
+      "sha256": "ce48aadb21b6c09019cd71e4f8338abfd02cf1c9484364c285dd217f4ac16a27"
+    },
+    {
+      "blob": "408edd8eacd604c070842cc94dc64120817efaf6",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "5156ca90ca494f6ae89f284182d3486336186cc6",
+      "sha256": "af9578633ecf64e56c7f3ef6ae13f7a4a6447dc8f98e5a73684595d1840294af"
+    },
+    {
+      "blob": "906be83c5140595472b677e0438544e938c85215",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "5156ca90ca494f6ae89f284182d3486336186cc6",
+      "sha256": "957573e5b2a31578389554471bc9398429554f3cd3eec495d1491591f3a664ea"
+    },
+    {
+      "blob": "2d2d157f6332999029fab72f4970ecee51590920",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "bafda58d34c6842bf52a9df580517449bbe66e76",
+      "sha256": "a43f0092e8337637e3cad66d765e99b5553d88ac597080d3aaaa27fe72270d59"
+    },
+    {
+      "blob": "d105f5bcf03187845d7cd9728ef954ed3863822a",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "bafda58d34c6842bf52a9df580517449bbe66e76",
+      "sha256": "42c8ad8cf6472da1b76a02f40cecab81c72d598500d47e0bf736a44522219c38"
+    },
+    {
+      "blob": "55e661d1325f4a3bd747241c68d7d6605a5b7af2",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "deeee62e2025174094f110ab5c0f6ce6245636d2",
+      "sha256": "d93d7259b672b1d2368e9c5db37dcf9b8489ce02f44cb378295d6b68dbcc7df7"
+    },
+    {
+      "blob": "a910a0c7d1ea81f8bee26cdc818075177ac60b5e",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "deeee62e2025174094f110ab5c0f6ce6245636d2",
+      "sha256": "def7b0be0f8cea57f177227538398d63c6f33db3777cb62116d1e3bb9e818ae4"
+    },
+    {
+      "blob": "da4b6d9cd1ddc75eac56f3c0de9aaa8cd0bd831d",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": "88f7df9a524cf342f5aca7d2b002dc665fd3e595",
+      "sha256": "62ab112932a66e2de5aa5be3e9d82587cd1940a849025a8641c4ab2ad1e03d33"
+    },
+    {
+      "blob": "12e73c4301c8a45450529e6c03c03ac7ab82f8f4",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "4cc1b4efc9b70702f20ccfa58954c6f511080621",
+      "sha256": "48f49df7982a9a0591a85c2c7df2c659cb6df912e5a67990df6b12cb87bac403"
+    },
+    {
+      "blob": "647b6bdc9bcefede995b4f11d3f1a49d273c0a8d",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": "1e10cb8b9d4b00244b2829d97573eb4a7b34093b",
+      "sha256": "be6338e8730015bf5aab5185daf6b6968fd1c879ebcc3bfdfe4226965e0430a0"
+    },
+    {
+      "blob": "6850a4ab07718e5ed00f16f4a45bba80b14136c9",
+      "path": "robot/releases/cozmo.unsafe",
+      "bytes": 368024,
+      "version": "4b9ab21f7d10ed0b3a9dcafba8bfdbc242c4360b",
+      "sha256": "de841f4ac3e7dd90d5cbb6d42f9ba9e266937fa7460abd65907cd60e06ac5f1a"
+    },
+    {
+      "blob": "dffbd9e7e0cfe17b1b8b43b385abe9f06280319d",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": "78c1f97df32b3a1c7d36cfd352f5e73d320b0c71",
+      "sha256": "3cb44f939be0938544899185b21c759d63b5a6332defc4bd3aefe2c3686679c9"
+    },
+    {
+      "blob": "bd924cdad6ab97f0deb68c203b840c2bc7bfbcc0",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "6eb00f3841a4bd921cf8920ea38cefd97c3c1318",
+      "sha256": "809dd222950620f11935ba863ab6a00ea1405ccbf5e9d2f7c15f071c634938fe"
+    },
+    {
+      "blob": "32cd5e127003b9454d2dd5ac976a8afac41fced2",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "f97993f7b1bc13626746fd16a2cdf80d6dc5e7c7",
+      "sha256": "3e0473ae7a4b3494cde29b6b80e90defc775be5d38950823aadee4ec12269fb3"
+    },
+    {
+      "blob": "fc87cc7c9eb477401c944daa805b0e27066b87fd",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "7a9d1047a11ddc2f21d0e88e434af84d36b5af7a",
+      "sha256": "b5ee45ea02eb1b808d39d24e7a81e65c549b7fcbbcaf8169b428ef6d803b76aa"
+    },
+    {
+      "blob": "afe7abf6094fd6fc25ba00a8a869c135ca6480af",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "9e17871b605577e0d898c8e52b9afb926aa079b5",
+      "sha256": "02c31973812277ede98bf147d827b53eb16d6705f125cdd95bcf2e1df1457854"
+    },
+    {
+      "blob": "1b58c3ee435501cd4adf94581f040c85ccf321da",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "dc01fd6675bc88d9d7e06365e94a6edbe9ae75e8",
+      "sha256": "d6a0554f12c24347f7e90996d73d9243a4e0c3ee4f54f59b53024a6332c54572"
+    },
+    {
+      "blob": "eee73dba3f7444a79f97afaeee2fef53866bebf7",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "9f763657908e691b0c7d3528188987988af80162",
+      "sha256": "833a7f2bf15733717f4cf657189894a2eeb66075589e428dbb240fda5c714716"
+    },
+    {
+      "blob": "95afbdef742058dd7cd4dd027a3c255e61e2e94f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 372136,
+      "version": "267fbb21711674594077214eb00fc35cfbe3cae2",
+      "sha256": "40a88ec005aee29e4120efe9daba333375f193739527dc5ddc358812f4668096"
+    },
+    {
+      "blob": "0c409164f6d614effae093be9b8cc6976c6f43b5",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "706899ee5fa0d0097c9b4bd85b8e3da19a6f8f2b",
+      "sha256": "017bc3ff202abf88e6e6dce8da4acc8c6578fc7a974712aedfc8f468e0b5761d"
+    },
+    {
+      "blob": "398f1fdec66e1d2efe5fb8d2b183d651768b0633",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "9f763657908e691b0c7d3528188987988af80162",
+      "sha256": "b0485c204400b50628ef81033b11c1fb92da32e497927d17b8df7c6b18dfecca"
+    },
+    {
+      "blob": "c2f495603a888fe4f248eeb32acf2e52b6c1162c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "749634ea919633637f8402830013ef1631a9224f",
+      "sha256": "e8606c4f1bd729a9b63ba89e1c1a27334a0960dcd397d28d6f38ce1ee81d157f"
+    },
+    {
+      "blob": "c55f55da598d1edf665e9f30a12b7218b9ba75b3",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "edc0dcef1ac8da67b950665a1fb9d7f47ef7cc37",
+      "sha256": "fbef2ec636f542c9ca429ca7efe4c14c8e9e608d26f4ee73dfe604ec35b7bae8"
+    },
+    {
+      "blob": "85a92ac6e1456ab6d75a33a889c2c3ff0aedec70",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": "34b43a39fd34dcfd280d03c89e462850c8b6c620",
+      "sha256": "705255ad833d1341e5e7ccab3105ad4b9ab50bc5ac64cb1acd8c716f0d7b1524"
+    },
+    {
+      "blob": "6ed4f55a471f1a8be875679f9605f4f49da581cc",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "1b7c873d2e46c5998282f89c60e0b46bf786dad7",
+      "sha256": "5d6aa5ed827826e03eb9c4ddb6f2b40d1b39e659bbe1c1cf892a4c11a63d1a6d"
+    },
+    {
+      "blob": "bd5f9effac69916e3a2ace0c6d46de3744fb9185",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "b5a26db1d65a9fce19247100accefb1124dfbcea",
+      "sha256": "f1d8314cb9cf9df3b08a5727785295c955f819704b5f7f3b22f156c14b519cc5"
+    },
+    {
+      "blob": "672ad94fb747d9f4d42c991484acf505c9d81102",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "fd24842fe8764bc6991db6bef47d461568db1b28",
+      "sha256": "30571a799abe49fc3f92bba4636531743ac0d007f56f5b313078918835894d4f"
+    },
+    {
+      "blob": "4b09ba36bf49e7d491f31cfdd22c9eb04d7a3b7c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "d48387e490195767e534107a41bdec36c4d69d6c",
+      "sha256": "ac79c0fcf3247594d96aef6354662ccfcb46f6666d0c6b7e271de036201dc102"
+    },
+    {
+      "blob": "e89119f254f2b8655301b2996b31ad4b15d931f8",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "77e9187d9492d1b526bfb811cac41431987c5c03",
+      "sha256": "c23d1f36125546b14fcacd8357cfe1f7debfebaac620e76d57d82329e5f8b086"
+    },
+    {
+      "blob": "37a722fddddb7bf6b3997cf3b9fe3a5ee7a45040",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "836611b5bf311f2f7539e6344551a2dd0b0c446e",
+      "sha256": "6ab0e6251db1db7e06a2906a6451ca4da7895ad2d526369072838e1360358503"
+    },
+    {
+      "blob": "81aaaa874625b2e2ffaa4acbf455cf45bc7671fa",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 374192,
+      "version": "6d0298853518c50f8d55f787700219c3b28277b8",
+      "sha256": "c1a8f87bc7a2082d4be17f8b19ce01bdf7149a56e9ce91fd31a8368a9c6f3dd8"
+    },
+    {
+      "blob": "9e6a7dc9254d513cde6a390b6487058aab39204e",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": null,
+      "sha256": "fc485df65d0ec203bc53c9299f9e825f637090585ef76e8fd35997fd369c2b7a"
+    },
+    {
+      "blob": "9e6e0fcacc8077db391747b466a37e1d3f34f779",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": "b0357f44d5914296641fdbe98bcd3a75aff8f96a",
+      "sha256": "07872d99ec05501e53180f382f2048062a2b8b125523428c4b79aa8a465ebf4c"
+    },
+    {
+      "blob": "35e460e77ee7ca23867494529bfdba59f1f3c7a1",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": "6a89cd4ed83425f821ad4c4ae5c0d9a1b1a3f258",
+      "sha256": "dfe8c17d61ab7aa18efa56ea9aa89da6365a8a8b8a2a0ea319cc7f75c7d64ae0"
+    },
+    {
+      "blob": "9b3d334f943a90352fbd638c1fceb25077f6cc95",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": "13c825449e72b0f3ec2c2c69df52321b3be10e15",
+      "sha256": "0a385581d54bdc5a0b05bdf0635724e6e9f4f7a6c558d74a4087c8e9b4ad6fb7"
+    },
+    {
+      "blob": "08d88d9e05b266dc13cb90980d76c99d8a99f7cc",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": "eb0234fa007dd9e1d37f395e596f10a8e690ec9a",
+      "sha256": "222e26b884ff88f7d4cc99553532f699c0ec5ba2b798a66d1ea666527ba40442"
+    },
+    {
+      "blob": "27cef528e21680c814bb4463eb030eeac804c91a",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": "27265af612f0e288f7f8799ecdde0293d041c3de",
+      "sha256": "1a29ca7786de83ab65e8fa19dde50735aa348af1e0be6a75736d63d082ffdb7e"
+    },
+    {
+      "blob": "cff9f879f87368532d07fb9b942d3cc15e053a0a",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 368024,
+      "version": "a044ac3360c4bc469f073b904d97eca70d863fad",
+      "sha256": "c0194665daafa554e56ccd20c8896d5b1ca3ffa4d79b6d25c8e041b68a273ba7"
+    },
+    {
+      "blob": "46ac975c2b1fe2e0430918ea85b802e95ba61863",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": null,
+      "sha256": "3800b310a0103b6b8fbcdb95f2a15bf36a25da47cbd6d841a627d3a9de036b68"
+    },
+    {
+      "blob": "40d2b360cdbf697e500936263f8edbac910483c0",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": null,
+      "sha256": "bd63662e3601ed2b31cb2fe06978f648ffaaf90d34af8d3ede7bc3b422e27b92"
+    },
+    {
+      "blob": "86dd7dc2df4c29d4da0e9e4cd7273d0578f9003c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 351576,
+      "version": "a5dd9d105a4d07cf9ad1ebe48c494580898087a5",
+      "sha256": "2301a77630a289f74d9212ab831385d63483d3097026ecedafd8ce085fd0d4a3"
+    },
+    {
+      "blob": "e92b9ffcd4fdf73c96d0a5748bc6c83141eda40e",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 365968,
+      "version": "397b91302bceb3c1b0170561156a13c286a14f88",
+      "sha256": "3b0d5d640dc5d8c1240bc5ccd26db4ca6cfdf5e13d71ab51a52268382dbe6ed9"
+    },
+    {
+      "blob": "bd8a2237460f00e61e6d8084448562cb3d3765b8",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 357744,
+      "version": "fd1194e5597ca636959d427534348a0cb2ac1fed",
+      "sha256": "fa65322deb6b7a0f880d45d376861bf733053b624215ac35f99d2578735a827b"
+    },
+    {
+      "blob": "8b6b93fbcacd7eadda1af9a491b06439016ebbc8",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 357744,
+      "version": "141764ef299500f56ece9eefa7f60a3edfaa251a",
+      "sha256": "e4085391e9536c31b37e13e87ae0d335e61cf7fefb7e97d47d41ec2844106312"
+    },
+    {
+      "blob": "3644572c7d4d7c3427d690b90157c295a7c6332f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": "a40ed5bde036098f517cb09f5da8a6eb361c9094",
+      "sha256": "3caa713fdc2ca27f5d26756a0b1aae72b7c9f09f97f67f9ea1d3ede088c2c1f1"
+    },
+    {
+      "blob": "7c6912f7a7cd67e30ffc67abca5836ba72d50a88",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": "aefc194d4248a8f8d032a10baf256ee1c1baf7de",
+      "sha256": "c34ffebec55e557a0305e49de60f7b5e45e8d6ab71029d3fac3631debc05bfa0"
+    },
+    {
+      "blob": "06040db608716ffbf5935384ca568bd94316e5d2",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 351576,
+      "version": "662bb2c9e43cb4edc66a279911e0949374e90ac8",
+      "sha256": "854d9f533cc8c6bd8d0c6eb61e6525f444ade42562f56f681d4d13c0c31104c3"
+    },
+    {
+      "blob": "017dafdf1573693702f9e29e3d254d985f3157ab",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 351576,
+      "version": "437a6fbae4ab871367572bc477c871a8079f03f0",
+      "sha256": "5d336c65a6fcbed9e9cea79ae5598a8c83cad383690bff151d39d6b7546e1d08"
+    },
+    {
+      "blob": "3f178291b582febdcf7223af192a20abe6b2dd6b",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 351576,
+      "version": "72e1a784f4a84cbe1da97bd9703f58404f39a04c",
+      "sha256": "27e0841e1a9a8eb320f53555d7acd9e1ae3506a042b6f96dcd0021119266a34d"
+    },
+    {
+      "blob": "b71319a146c7b937a090e715ad43e5205bc41d2e",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 359800,
+      "version": "74d6f889b5985e11d628571668161873b811d72f",
+      "sha256": "ecfa1c931623f12f5418abbb5fb147b049642a718dd4c9805b2da04a2e34f95c"
+    },
+    {
+      "blob": "566d08e47f2fd58096f4766439c6ec5993359026",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 359800,
+      "version": "3946934c705ceacd8717aad4c00e3bd594fff1c0",
+      "sha256": "26abf4b0b9ef667b393a8ac1403c3f817eaed03a88368571a28befe77a0652be"
+    },
+    {
+      "blob": "20d9b3f6ba52dfeb0edeff58531a2584ca2926ea",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 355688,
+      "version": "29165a4e72b53e0c3517a6549c904f464875c8fe",
+      "sha256": "bc1491b0a261ceb6b28c200d15f80e72fe9fa5b4c28e4323427781f643623d70"
+    },
+    {
+      "blob": "ffa0ee71c2afadf2ec0668af725b2cc9de4bf9e3",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 355688,
+      "version": "315e529466f295ee1c6131ffd38c063d5533e561",
+      "sha256": "3e29e665352efe1798c7b79a9ba7c9dc35ccffb10537747a1a60b369bc5d9dcb"
+    },
+    {
+      "blob": "fa141b42542ff2cf3877b48f2eea4fbfe3924a8d",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 355688,
+      "version": "c3d05c42b04397af2dbd8b467c55602816cb2190",
+      "sha256": "a8df832947b2317262cb600b8476083764edd538977b8d8d916bf22400c99e20"
+    },
+    {
+      "blob": "9e2c03e3cbb2c55c8a58270b4cce40c324a6c64c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 355688,
+      "version": "e53821c052a31a1cb7f0d4ab82d70bdd7fe1d8e6",
+      "sha256": "f2284400b2bd5a6b1bfedd88f926f80ad62190f4391f7f1d60763948aceff6e7"
+    },
+    {
+      "blob": "60b37ed3331b47cb3d3da2147338b0cf8ed3db86",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": null,
+      "sha256": "72ca53045c6d9014e3e0cdf97b6222d8ff13bbab2cf7cdc76bf3abefda27190a"
+    },
+    {
+      "blob": "ddf10df505513796673496bd5af09ea5f212c5e7",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 355688,
+      "version": "02e4a5e5ac5afb5f780aa3866ed0e0909a66fe3f",
+      "sha256": "fbdca217e632236775b7e31b6e71334e0c51cc774d6b288b2864af1ec95a6aaf"
+    },
+    {
+      "blob": "192e3c535c505aea1f369c3097e4fb76ea01498c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": null,
+      "sha256": "648bc7a364e72799b1f834f66b8af7212ee434b59eb6a71c7e58cd2aa0073214"
+    },
+    {
+      "blob": "2e1fde5a5fbc9bab27886632e02b90648871ba2e",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": null,
+      "sha256": "bc1d4a421e537b5c04d4507a046de4780e2685747c0193dd50d5129470707bf8"
+    },
+    {
+      "blob": "b6932684bf9ed2e9afb8a80cefdd6c0aeb5e65ba",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": null,
+      "sha256": "6391c1344bd66feff652f14ed578f3c75e69c52628924e6223829b9c2a7d2b65"
+    },
+    {
+      "blob": "df0ac605692e40e6478d5a50d95e45cfeb0d293d",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": null,
+      "sha256": "470c15bd41bcb7250f4edf8e4f11e2b6dfd1c63b34ffa988a70cf2061efdd04c"
+    },
+    {
+      "blob": "69e1b7b85f804d2b42a9ca39cfc91a2e1dc78d6f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 361856,
+      "version": "dd1e259febee93de7ccab547e6b5b57b7a31ef2c",
+      "sha256": "1a8508e0a3577a62e0ecc8a83a52b0af02646441c5314b3a47d67fabdf43f75a"
+    },
+    {
+      "blob": "4efde16fd2db90403455a09a211f1b0ff4579c30",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": null,
+      "sha256": "860f6948d5516893fe25a469b0967e88260fd3c11a946387ac3f429f08f60073"
+    },
+    {
+      "blob": "e4167ff393cbbf76f71230918a5d2c39b2f2266b",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "f56d5e405a1f4e2a88abce55d6e33b18147a730de5532507e9bcca6bd5c11b40"
+    },
+    {
+      "blob": "a359236f9914e8d2562447f64972bd78866e9fac",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 357744,
+      "version": "ba5c594bb20b4c000fbf517ebc59df7189da0b30",
+      "sha256": "1a21e55370483e252d028bf9de488844892f53cd5fa20fd168d8d2308f176c76"
+    },
+    {
+      "blob": "bbd4eea87cd40ea28fb7667be00940aad20a4128",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 355688,
+      "version": "52a432e87cb9fd672f5a65ca1d8a2c3377a0f746",
+      "sha256": "bfb27c92e2c7bde1906882931b416905df7b8f74d4303e194a423d07e600db70"
+    },
+    {
+      "blob": "2ddec9cabfca4fa258267c78a012b64bce77713b",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "a86692169e6a8a91c5b0b6a4cf6c60d8db669340b8a3480cd28878995a2b2b58"
+    },
+    {
+      "blob": "3222f6c8fa06531db4bcb865379aa99638dc3846",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "0cca026fb4e97d4ac4c43011fb81ebf31b1a3324767cb5c3805d4c7f96410efd"
+    },
+    {
+      "blob": "009ec1b247e57e43fffdbdcf1fde48927bada508",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "3c44a1ecab6513ef60f2d467aff1644f054acc59ffadb30eb64fa4a38c4ecfb9"
+    },
+    {
+      "blob": "80d776f44dc80e91128bd0d9dfa5b5672374446c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "ad15ba1c946f29b79d52139d060fc2ed7519188d9b36e0382916350a6aea9441"
+    },
+    {
+      "blob": "8acfd6b7f1c70af50c4caee2423ad8c768a471c8",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "84df9b1e9e5e6df4e1ae39369c792d7d226f6f82391e2ed151f9a8a8ebbb5030"
+    },
+    {
+      "blob": "b70610d5a83054e7e7f5405b7b082ae2cf4da9bd",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "44b25b1c1e6194ca16f74c617a4e0ea36eb08e910427cedb807d851e08d469f3"
+    },
+    {
+      "blob": "c6b854f0e6e0f65bf6e1eb48792b0838169312ea",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "889168fee3b6e34a3c4b4043e930a9f4bae386fc60cf33da296fcaa10e9b2332"
+    },
+    {
+      "blob": "2c2eda57f79c83d2498aabc0d5810583a6884086",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "ac5ee1d0b1fa926da0a83e17ab21495e4617c397b34984af335ef586dcaa81e6"
+    },
+    {
+      "blob": "eacaecc19acb32090ea53a67e0b88f84976d6b54",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "00ec7eca06db92437d7fbf73a2dbb3c07dc5f06ff90f68d62f8d558701d81e28"
+    },
+    {
+      "blob": "26039c4b64dcd17f9d47b9e0668c2b6374630867",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "0f9de4b4d1c94bc41a9fc5f25cc1f467b8af8e98807111d8d6be0c1e55bcf1f0"
+    },
+    {
+      "blob": "550bb7b93c656318a16dfaf98b20a60362dec52f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 345408,
+      "version": "10d5dba4808ea465e952a09a21c40b84b6f884b8",
+      "sha256": "096bc0c5c4b4cec9bd0e3118e4295e36575722a323f82d712b2d606bcbfac59a"
+    },
+    {
+      "blob": "b3974f8ce0d5afb01de944eab2ca32f491a3a6d6",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "88682344d40466df9b2ec28ae00aa847d367b0ab4aae1effa8fddf1fdeba812b"
+    },
+    {
+      "blob": "f72006a163d3f8c21d40673bf26a6287e2102738",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "7c407549ac0a3304eeb88738486deaee9552c97d7f5dd6c13d29e9a8618c2d5d"
+    },
+    {
+      "blob": "eba91fbf867b93ab996ff0d2ac2c71dc433d84e5",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "69a16c2f03c8ed7d2589354c3df7ac08b38d2cb3cca2a0a7c24e920c182d794c"
+    },
+    {
+      "blob": "3851d9502b3b018ee6f7052222308f71891aa4a1",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "cb437082722859c3b8f8432acb69311b23ed6fe5ab739202d3cf89fe0c0f6d89"
+    },
+    {
+      "blob": "f5a54951af09e1eb1d24e932be46fc560162a832",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "4945b4544a34d3c219ff9eeb91e35be290b5a36353d4f124ec2b0595245cd049"
+    },
+    {
+      "blob": "bdff55d0df0a7afff1c2342e9b763a7a0e4edee6",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 345408,
+      "version": null,
+      "sha256": "810f0a0643475f573565c612cdf6e4b7cdfb7e5714b141086cbeb176fbd2d154"
+    },
+    {
+      "blob": "9600ea9c1f3d657becdcef137a128bf237dce5f7",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "b0d55b7f033e6b60e4e553c115166985f3d47a004a576d68383afcb4fe1c3cb4"
+    },
+    {
+      "blob": "697240da6b4156c9eb7e0003f3ef5e87469e8b34",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 355688,
+      "version": null,
+      "sha256": "dff6b90026ef0b68e38c1008bda3aaefd90cd61338b9f9ac7b864591c87e5a73"
+    },
+    {
+      "blob": "ea72291e93634e0b07241f7be4b15b6834d347b6",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 355688,
+      "version": null,
+      "sha256": "c5f6af7d0b2479bb379b8e2047061df53e397da0b2e3a9156b0bb6a020710345"
+    },
+    {
+      "blob": "91c5b2e95256e84bba0cd52c41902579c4fa633f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "256a15205d7089886496dd2848b754d10e251c5bbc8953b1a09f012f6c10a329"
+    },
+    {
+      "blob": "4e676583570f48a1362d31aa8607c95b7491708c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": null,
+      "sha256": "5908dccfbe2fa4236574c16b9103546a684067f26764d05e3751527dad2d866a"
+    },
+    {
+      "blob": "d3c1e64d3fb9cd2d451a98a1e98a1c741da4e053",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 353632,
+      "version": null,
+      "sha256": "44cbbd0e3f6322b50d1904603e775574c15dce5a8199842957356136cff72a5d"
+    },
+    {
+      "blob": "ef6a9990d8e85228722fba77cab52ef8a22fd271",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 347464,
+      "version": null,
+      "sha256": "b155e14bdea4692c2c3a63014ceadc74e4483adf267a0c617f08413ed376e9ba"
+    },
+    {
+      "blob": "aa798975b97051b54261b26af6d9b1aefeaef0eb",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 347464,
+      "version": null,
+      "sha256": "c3b69e8813c5fe51e2ba3550233ba1b98b10805e8e02efa881cbe1a9893ddbc5"
+    },
+    {
+      "blob": "f1bdc7084f406bb3f09c4db8352921bd8488e320",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 347464,
+      "version": null,
+      "sha256": "c20eaa5f15ca4036405bc4c04633bd70f2ac3e4c42e103a6cf5dcfc584835cff"
+    },
+    {
+      "blob": "08ed15abdb35c2625212a55efde7aa2e14f61c5c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 347464,
+      "version": null,
+      "sha256": "1df764c7b110caccf1ea11cc7d913436b65b8c19dcc5d9d0a47d1a44361f508a"
+    },
+    {
+      "blob": "67ddb14536a077f71a8bfd4199dd3bc240e9f99e",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 343352,
+      "version": null,
+      "sha256": "06e8da2c111de8462cf9c16c15266be1e843d6bc954fb3eb0d12a028a2d0241f"
+    },
+    {
+      "blob": "5cacab7cd3d062536bbc35580401683b36694389",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 345408,
+      "version": "5c42892d84f4649b9eb489a6a0a980f1291d95b5",
+      "sha256": "f8c88ea6e90aa9c834f29a17c035f9412f130f943731e7b5822536e835ad10b1"
+    },
+    {
+      "blob": "233958f6637589f262d2cc0b79ed7362ec833967",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 345408,
+      "version": null,
+      "sha256": "93232bfd273e1a66ae9b2f40e42d46fb7b7b4cfe2211cc251a9e02238cfca8d9"
+    },
+    {
+      "blob": "7f69be12e5374f13b4732c44665137aedfec7e89",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 351576,
+      "version": "eef181dcbf75bbddc9a3f87484e51d1826fa11f1",
+      "sha256": "7eb1eb24eaa30c5554859cf0c840580aa3f6216987ea3184fe49fdd98f756c67"
+    },
+    {
+      "blob": "95a2c3c5ea74e1c258c1687aeb302056dc1e4e56",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 351576,
+      "version": "529eed224e8296be0661fcd18c8f25d01fa54715",
+      "sha256": "c1049436552c4c1d81b199c4b2ccd841f00143f0cf1ff8d5dc6700d6afa75878"
+    },
+    {
+      "blob": "b29af3c0fa7d69168c9bb80a481ba4a77dbe2884",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 345408,
+      "version": "e2e8dbe08e1bfa003fd8ab9cb4a3d8f1f0ad4a18",
+      "sha256": "a8dd99094744115e8d4aab19d1fa5b01e337432b247ba5b02c5e3666407e1513"
+    },
+    {
+      "blob": "4e11d79f3b911b6f6380fafbe5cddbffdd2c3700",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 347464,
+      "version": null,
+      "sha256": "6ef8aab7891be29515c821146b2cfa031af8f3b3b1211b3d06d2399ea9f53155"
+    },
+    {
+      "blob": "30d4a7174673479ce02b24486719c9c0b26b3cc8",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 345408,
+      "version": "a08e0bb23cc29cc82590fae97d138029e435c828",
+      "sha256": "98cbfc3377faee052d1fc39bb70e2f7764b1ddddf686316c2c29045447ca90c3"
+    },
+    {
+      "blob": "4b8c6f091ff775605529a53c1b6a7a3af808946d",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": "11fb09cca4200405c5e4b05ff9b79fcd3d84efb5",
+      "sha256": "08d7352b3c50b1277d7383f278881712d23bbc78d5e98eccbd7c07221cb2afc2"
+    },
+    {
+      "blob": "b42296fc823abd278a78f0d0ddf988c08cdae2e5",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 347464,
+      "version": null,
+      "sha256": "cb60aebe34f5a04bb64a1bd1d4f9e9c92b3c590f5733ed7a92c034424844e7d3"
+    },
+    {
+      "blob": "33c6b1adb319fb6afd3aaba88eccf703f13dda39",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": "df5b4ea0d7daae4eeb7604e26ce76b618850c8ba",
+      "sha256": "d6d6daa71f40f99ddcb3a56b2af0e1c0d49783fe6152169998e8b39edae246af"
+    },
+    {
+      "blob": "8644d8a6687c07ccc98f8a1e9b6b0de63b1cace8",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": "4cec4dde2d30f6ea95b35b6d8acc084a7589adb8",
+      "sha256": "889e47b698d5805f5ffe5fb7fb589330d2440298a6e2543da44adeaa31cf5994"
+    },
+    {
+      "blob": "7f7e084b578a2c8de2da93acab69dbc267b0a035",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": "da639398940ce36e38b636f7742b741d174555aa",
+      "sha256": "c83f6c5a6f71850881a5b46808cc916de2b604333e2f10d913d04ccacfdc233f"
+    },
+    {
+      "blob": "c4b674d3bc41a182d7e035a54442f9dc4be6a44d",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 351576,
+      "version": "92e60499fa617ae3c8d45d73fede6dee6359e633",
+      "sha256": "b08727cecf1ed88d24a002e6cb1f2365253f3512f105c61a7f5aa35d20120bd7"
+    },
+    {
+      "blob": "75f9664667353a9f2f3314566139409f81edf7da",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 351576,
+      "version": "c1c92261c80c19375aace3edd81668a0c23ed0b0",
+      "sha256": "f487e1aa681f16194f91ada900c363c1cddde2922005ebb5c037c570c8a9fb8c"
+    },
+    {
+      "blob": "a1c1a349168a681e0c9b7b83f1b9471360fd8b4f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": "b92a5c72b4b076ea6bf203ed0923b2e8b58ca153",
+      "sha256": "a415edcbe9d0abccc7591b58edd62559ec662f97c5a98d1860c0ee782dea3f97"
+    },
+    {
+      "blob": "6c4411330cbbeb773ca8402dd3b06f54855c596c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": "751cba36ed0f951c0c2be5efc6f9d580f6313cb0",
+      "sha256": "9f8093caf75ddcffd6e15ebdac85c9dbd94615efc99708ea7f70bd76ef9f57db"
+    },
+    {
+      "blob": "933b6152affd6407ea6d1b96162313d6ce732a73",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 355688,
+      "version": "0b8568d6c83b10f5ffbe6824bf0d917bc6dc30e1",
+      "sha256": "675ce1e8a96cd9f51461d8020f7534620a39c0456e553756e8f451cdbdbef6fd"
+    },
+    {
+      "blob": "5696709c513e811f2ef4db2dd9329c7e3e92cd36",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 351576,
+      "version": "bf409a4a6b74e2be5e958ae4e8e5dd9ba03c8a06",
+      "sha256": "98306bdf4374f619f3390d744f07d72c30d2ee3008ecf5be4b49d8e0790c782b"
+    },
+    {
+      "blob": "9327269446925bcc0c5136e30dcf470e6c78b2cc",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 351576,
+      "version": "c7fbbfed9c68213ed3fac8e2b5835e0f89ce78fa",
+      "sha256": "599233c1d30681fed0904a80f5e4f42af02f40ad1fbb79322ba4898c593a67e6"
+    },
+    {
+      "blob": "122a1c276c55686ab6bc1df71359f2cc48e98015",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 351576,
+      "version": "5f7e9005a9b668e887507d87547c81069dc9c571",
+      "sha256": "42bf37327abcf418c3544911ad842db71b91a3578c13e8b66657b50068b9894c"
+    },
+    {
+      "blob": "a33ef2bbd8311720a8a78271dd68a24a7737bdaa",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": null,
+      "sha256": "7dda54c5ebd31380e290fd98b98c67efa1e22a0198c9d401b39b37f1bc5b8dd0"
+    },
+    {
+      "blob": "ed2b3017e95e6dc838bc90712a291a955c71e29e",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 347464,
+      "version": null,
+      "sha256": "0dac63d2512aaa2fb037dcbf280b078a1f4b8a9d695a19fbf6b791529339d4f5"
+    },
+    {
+      "blob": "612744fe8838bce07bd3c22399e2c3d7e650eb2f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 347464,
+      "version": null,
+      "sha256": "bdc90fe44c7e2a47a6738d8e9edfac195d628d685f49663e73ab66df2fc54fe1"
+    },
+    {
+      "blob": "4f422a66791928e0c2ff510d912d147a0c419e2b",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 347464,
+      "version": null,
+      "sha256": "956beb932498ecd40461e6db07c8926a98713c9bc783fcb79815741dcbd6e152"
+    },
+    {
+      "blob": "1bc7ac08a4b04cb11566ab87098b15097bc5bb57",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 347464,
+      "version": null,
+      "sha256": "4a91a9516d854c3ceeaafbeebee3ecdf292545559f542ab72dfb5e9a70328bbd"
+    },
+    {
+      "blob": "fbea47e4f9aa5729d0d9bf80402e8ecde1a66130",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 355688,
+      "version": "760b7d11560ad8b0ae8760aeee21687ddc7e4055",
+      "sha256": "603dbb56b476e74a71930c3aedaac9ad6479ab607e5bf67ebe5704f44828f59a"
+    },
+    {
+      "blob": "9ce6a6f734160f97bf3775d61749daf275310d51",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 349520,
+      "version": null,
+      "sha256": "63c1536b543efe1a7cc9f7e37460ffa71a9ac5e2445200c87d960c49e741a562"
+    },
+    {
+      "blob": "d1c85404ad4f665625ad209dd2d83ff77e08c5a6",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 88408,
+      "version": null,
+      "sha256": "9bf64ecd449ab0d0c622cda7e33c8e50aa9351bb831d183e04ed2c636e151356"
+    },
+    {
+      "blob": "05d7906ec1dbec300b083f1efb46ff062b247a59",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 88408,
+      "version": null,
+      "sha256": "286a8215263a4ce0bd4c802bc86c650130a03c601af4760da300de2e178caa41"
+    },
+    {
+      "blob": "5e7aeae8174ee9e26b27774381d47bd40a4965d9",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 86352,
+      "version": null,
+      "sha256": "696561ba9f8a674ea93f40ce30a5e52bf454a731863b0f70fb08ce5e418d94ea"
+    },
+    {
+      "blob": "d84ac9ccd1eed54a504247e9aa8a2e12d4ff1a44",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 88408,
+      "version": null,
+      "sha256": "5517ada8214a24f93658e66882f8d65c81c8fb95f0fdd472ec75b3b74d6a39ea"
+    },
+    {
+      "blob": "9f1be5a26aef0f052fa73f53104a5fde91ec4e97",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 88408,
+      "version": null,
+      "sha256": "ce1435e30f49e0527b1946b16d14f96b50d6e28f4644e4867501440db39b7ccc"
+    },
+    {
+      "blob": "980523a0f28d24c3f2917cacc8b5e8a13d764805",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 84296,
+      "version": null,
+      "sha256": "d3e164943f2a8578a3564dabda4177d9a4e1c79c30e1ed9eac1169ef6f192766"
+    },
+    {
+      "blob": "ce95c4680b24ed9e5e60922585e8dab795a464e6",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 88408,
+      "version": null,
+      "sha256": "4586bcae66c049f0aaca267908f26e3f0fd576caddb2cd6d1a832fa82fd0f7b5"
+    },
+    {
+      "blob": "41d603013f527af2afb2de49cacdc25e2d1d57e3",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 88408,
+      "version": null,
+      "sha256": "602d04c1f4ae143cd654f1b096f837edc29fbf0f7b0f8fac27bb50bc859791ea"
+    },
+    {
+      "blob": "4981b811e2be79a5be713adb3d5e46c9dc0c27d5",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 88408,
+      "version": null,
+      "sha256": "d20b985eb2dd8f7443a51ee43bc5eb8149e9f13126b3ce68093ab0ba3cd0018d"
+    },
+    {
+      "blob": "998d60bd5743a56dfdb5627d94713b18c781e123",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 86352,
+      "version": null,
+      "sha256": "55c5817786b5b86325e636c7b9f57823c0cdcb05c2a8dc388365534bd2adf9eb"
+    },
+    {
+      "blob": "0edd6ee09cf9a38a27c426ced5cdecbae24bc15f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 86352,
+      "version": null,
+      "sha256": "35fbb445f850c4e940ec0ef3ee4ae57fd8f4985cb033cf8c411d6ec13df117d0"
+    },
+    {
+      "blob": "247cca51be9bd4a9172981a9def8a78e41fb4b9c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 84296,
+      "version": null,
+      "sha256": "2122b78a5aed5aa2a9081db61adcd1adb467f450e581055d8cd995b38fb5ca2b"
+    },
+    {
+      "blob": "f878dd73848bb14b83a4dc3368127670f07696ed",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 84296,
+      "version": null,
+      "sha256": "694b4d69954a6807a35ef71eb3d285f6ddcc7e76bc6240edbcd9e967b09302b6"
+    },
+    {
+      "blob": "d721c2a0b79a76f6512cd43b26e546cf8e87017c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 88408,
+      "version": null,
+      "sha256": "022bbe4a97fe581a4abe1100018af238e23d01189376a6d72fa3f5f4521054c6"
+    },
+    {
+      "blob": "7d0d7d5f4f9750f5c38f244973eda90a7acee6c5",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 88408,
+      "version": null,
+      "sha256": "326c2888dd72c9d43f01fa1969b625a0c2172ec4453a02dae9dc734f2ae678a5"
+    },
+    {
+      "blob": "fe6344aae4c43cc4c4b0fbfce3b029b22a61ddf2",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 86352,
+      "version": null,
+      "sha256": "7b5c512a2d47d88267f17d7a7bbc75281fd65875104944c22c28a0461ee7320b"
+    },
+    {
+      "blob": "720d8de7e0f7652336533d47fcbd6f7dfad96efe",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 88408,
+      "version": null,
+      "sha256": "f96250f05e9c8091254300ac1a921f2df8c3a8db57279dcc828b76434593bc91"
+    },
+    {
+      "blob": "118c8ac3006a1dcbe83fe9c4e4239ff33e1f432c",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 86352,
+      "version": null,
+      "sha256": "423c8deae9229226030e24f270eba4192b4b9fa7006d2245f15ec517b085ee09"
+    },
+    {
+      "blob": "146ac3de6e87d4592e6d3e3316fdb25b1a93e9b0",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 86352,
+      "version": null,
+      "sha256": "45f78cdc64f4b6b58595d2482a8830dfee7f7b3bfb6b201a4a0f7351e304f28c"
+    },
+    {
+      "blob": "3e48cac88f80e01db3178acafabc789f8e7c03b1",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 82240,
+      "version": null,
+      "sha256": "3ba9ed3a50e5fe47b8757cfcb634aa5ec8477cba040516881f376b867e0a6f28"
+    },
+    {
+      "blob": "522161f5a5e370802254983b74834f776f41213f",
+      "path": "robot/releases/cozmo.safe",
+      "bytes": 340644,
+      "version": null,
+      "sha256": "f9380bfeafa501d655a6d7b745a843eef0d9b1353ff914af9d393cd2d6e2c684"
+    }
+  ],
+  "elf_revisions_by_representative_path": {
+    "robot/binaries/robot.axf": 161,
+    "robot/binaries/syscon.axf": 150,
+    "robot/build/robot.axf": 21,
+    "robot/build/syscon.axf": 13,
+    "robot/releases/syscon.axf": 23,
+    "robot/releases/robot.axf": 30,
+    "block/build/20/robot20.axf": 1,
+    "block/build/robot.axf": 1,
+    "block/syscon/build/syscon.axf": 1,
+    "project/myriad1/benchmarks/output/coretech-vision-benchmarks.elf": 1,
+    "project/myriad1/benchmarks/output/coretech-vision-benchmarks_leon.elf": 1,
+    "project/myriad1/unitTests/output/coretech-vision-unit-tests.elf": 1,
+    "project/myriad1/unitTests/output/coretech-vision-unit-tests_leon.elf": 1
+  },
+  "terms": {
+    "cozmo-one": {
+      "distinct_matching_blobs": 748,
+      "examples": [
+        [
+          "291f8e52015e923cc399ffd08e83d7c43467f601",
+          "README-orig.md"
+        ],
+        [
+          "ec568d61b4ca576d44383f0902e0d4d4a4605733",
+          "cannedAnimLib/baseTypes/audioKeyFrameTypes.cpp"
+        ],
+        [
+          "8a5bab9e4b35fdd27def2940fa19d8eb87187191",
+          "engine/blockWorld/blockWorld.cpp"
+        ],
+        [
+          "4b021b71c5567b0783e7d7faf44658a8ca9fb2df",
+          "engine/robotToEngineImplMessaging.cpp"
+        ]
+      ],
+      "matching_commit_messages": 143,
+      "representative_paths_with_name": 0
+    },
+    "cozmo.safe": {
+      "distinct_matching_blobs": 242,
+      "examples": [
+        [
+          "3c7279e2606349319a5d731884267912378048f8",
+          "basestation/src/anki/cozmo/basestation/firmwareUpdater/firmwareUpdater.cpp"
+        ],
+        [
+          "af3eaba803d3c13a0d501c87a21effc5a08a3dd3",
+          "robot/Makefile"
+        ],
+        [
+          "56e7df3fae3d79f6be910e3dacf2aafeabd68c65",
+          "robot/tools/fota.py"
+        ],
+        [
+          "fa3cee85d1faad337def4eb607f7c843d9cee537",
+          "robot/tools/setup-factory-upgrade.py"
+        ]
+      ],
+      "matching_commit_messages": 4,
+      "representative_paths_with_name": 1
+    },
+    "cboot": {
+      "distinct_matching_blobs": 171,
+      "examples": [
+        [
+          "4aca7da75727253de09705e4d2a704f7ce3be90d",
+          "project/buildScripts/create_boot_strings.py"
+        ],
+        [
+          "1af4ab2b6f3dd3777bd1e15246d909ba37bdc82b",
+          "robot/fixture/emmcdl/inc/dload.h"
+        ],
+        [
+          "b60f575cc2d7df8b9aac5323b1f8e1fec8ec0e20",
+          "apps/Scratch/extra/images/framing_cardMyProject_basic.svg"
+        ],
+        [
+          "448268cb1dba13287d723f31741ef2faed4dbc01",
+          "unity/Cozmo/Assets/Scripts/SharedScripts/Startup/StartupManager.cs"
+        ]
+      ],
+      "matching_commit_messages": 1,
+      "representative_paths_with_name": 6
+    },
+    "wifiSig": {
+      "distinct_matching_blobs": 27,
+      "examples": [
+        [
+          "c3f9164d71a2f77dfa1a0b2f56926ae40b1b39c9",
+          "robot/releases/cozmo.safe"
+        ],
+        [
+          "081ed09b0c9bcb71c5acdef9b31582a3110291f1",
+          "robot/releases/cozmo.safe"
+        ],
+        [
+          "4e5fef1cf40db774421c74bd5fb0a1bd75fcf88f",
+          "robot/releases/cozmo.safe"
+        ],
+        [
+          "d265c31573c598ed99b075b725cabfae90390fa1",
+          "robot/releases/cozmo.safe"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "rtipSig": {
+      "distinct_matching_blobs": 27,
+      "examples": [
+        [
+          "c3f9164d71a2f77dfa1a0b2f56926ae40b1b39c9",
+          "robot/releases/cozmo.safe"
+        ],
+        [
+          "081ed09b0c9bcb71c5acdef9b31582a3110291f1",
+          "robot/releases/cozmo.safe"
+        ],
+        [
+          "4e5fef1cf40db774421c74bd5fb0a1bd75fcf88f",
+          "robot/releases/cozmo.safe"
+        ],
+        [
+          "d265c31573c598ed99b075b725cabfae90390fa1",
+          "robot/releases/cozmo.safe"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "bodySig": {
+      "distinct_matching_blobs": 74,
+      "examples": [
+        [
+          "bd1c206753dbadc0e55b9c4cb7764e3a3e96a5fb",
+          "robot/boot/recovery.cpp"
+        ],
+        [
+          "35c5c497fb44c7bce62e9e61b72a359b541b9e97",
+          "robot/boot/recovery.cpp"
+        ],
+        [
+          "14e9b141e165e94dbdb811856744a5a5f231fe3f",
+          "robot/boot/recovery.cpp"
+        ],
+        [
+          "c3f9164d71a2f77dfa1a0b2f56926ae40b1b39c9",
+          "robot/releases/cozmo.safe"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "ESP8266": {
+      "distinct_matching_blobs": 799,
+      "examples": [
+        [
+          "000a6328f2ca70f8b0b969b79c29b126967fd2d4",
+          "python/testbench/serRadio.py"
+        ],
+        [
+          "ed4c98effc9f2c6e001b7e33bb4063ec5babea78",
+          "robot/fixture/arduino/libraries/Adafruit_GFX_Library/Adafruit_GFX.cpp"
+        ],
+        [
+          "b78d5ce5d306d38e5b6ced8ddc0996dcdfa2ad24",
+          "robot/fixture/arduino/libraries/Adafruit_GFX_Library/Adafruit_SPITFT.cpp"
+        ],
+        [
+          "7f5d80f329035aa888993b85db86e759734d2a4d",
+          "robot/fixture/arduino/libraries/Adafruit_GFX_Library/Adafruit_SPITFT.h"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "Xtensa": {
+      "distinct_matching_blobs": 839,
+      "examples": [
+        [
+          "60b4eee0f8abbaec9ea0b85d2be30925e27dbe3c",
+          "Vagrantfile"
+        ],
+        [
+          "d622a44e551f209d5e8c5462b3fe53a162f7b330",
+          "lib/das-client/testing/gtest/build-aux/config.guess"
+        ],
+        [
+          "c894da45500c4af1bf5688e713a8895622d18182",
+          "lib/das-client/testing/gtest/build-aux/config.sub"
+        ],
+        [
+          "cadd6fcb6b7b81cbdd4a1c7313dbc0a105974392",
+          "Vagrantfile.dev"
+        ]
+      ],
+      "matching_commit_messages": 2,
+      "representative_paths_with_name": 1
+    },
+    "KL02": {
+      "distinct_matching_blobs": 4,
+      "examples": [
+        [
+          "a2465390c91d79a8cade8dd15c767e1d87d49e3d",
+          "unity/Cozmo/Assets/StreamingAssets/Scratch/extra/images/featured/framing_cardTinyOrchestra_feat.svg"
+        ],
+        [
+          "e7b7052f1f81797b4919ec40f919e0b393c09368",
+          "robot/k02_hal/lib/device/fsl_device_registers.h"
+        ],
+        [
+          "f7ba48170fb3251372e12cd8fbb39a16c380956c",
+          "robot/k02_hal/lib/hal/fsl_clock_manager.h"
+        ],
+        [
+          "b2f98ba3a4c8700356c069603bec82e8183d7c1a",
+          "robot/k02_hal/lib/hal/fsl_sim_hal.h"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "MK02": {
+      "distinct_matching_blobs": 1615,
+      "examples": [
+        [
+          "2695896c8076e7c13de6871bbcb60aef550a1932",
+          "lib/util/tools/simpleperf/doc/report.html"
+        ],
+        [
+          "0684a71f00ba1a38d1cd9e2237a6001300a82eef",
+          "lib/util/tools/simpleperf/doc/report_bottleneck.html"
+        ],
+        [
+          "9679c1382b889911547c61363cdb61d3c6e89b7e",
+          "lib/util/tools/simpleperf/inferno/inferno.b64"
+        ],
+        [
+          "13ca5143cee62c871409db2a045937b3021e351a",
+          "cloud/go/src/golang.org/x/crypto/openpgp/packet/userattribute_test.go"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 22
+    },
+    "nRF51822": {
+      "distinct_matching_blobs": 625,
+      "examples": [
+        [
+          "8c2c63f944a34178ce04b1d9bbf53fa1fabcddc7",
+          "robot/fixture/flash_stubs/nrf51.uvproj"
+        ],
+        [
+          "4c83dba29a49a595c1a124aa3f30bb0a6930b679",
+          "robot/fixture/releases/s110_softdevice.bin"
+        ],
+        [
+          "c8fbc3f1b3b3bab5e5244e31782945a6ea658ea4",
+          "robot/syscon/boot/timer.cpp"
+        ],
+        [
+          "d214d951ba13ed45147b3561b60a159301993792",
+          "robot/syscon/components/drivers_nrf/twi_master/incubated/twi_hw_master.c"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 16
+    },
+    "AppConnectConfigString": {
+      "distinct_matching_blobs": 680,
+      "examples": [
+        [
+          "12d3f10e68e522f9d6fa70c3b54b906f2b50b3e2",
+          "tools/cozmo-ble-ios/CozmoWifiPOC/AppDelegate.mm"
+        ],
+        [
+          "2434bc04e8697a805823adac8285ffac9f3dde02",
+          "robot/clad/src/clad/robotInterface/appConnectMessage.clad"
+        ],
+        [
+          "5c1a09ce54f32ede8cd6264c4ffe70791178d940",
+          "robot/clad/src/clad/robotInterface/messageEngineToRobot.clad"
+        ],
+        [
+          "8c7ac20d6c580ca98339c26207bad2731bcda761",
+          "robot/espressif/app/hal/wifi_configuration.cpp"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "AppConnectConfigFlags": {
+      "distinct_matching_blobs": 678,
+      "examples": [
+        [
+          "12d3f10e68e522f9d6fa70c3b54b906f2b50b3e2",
+          "tools/cozmo-ble-ios/CozmoWifiPOC/AppDelegate.mm"
+        ],
+        [
+          "2434bc04e8697a805823adac8285ffac9f3dde02",
+          "robot/clad/src/clad/robotInterface/appConnectMessage.clad"
+        ],
+        [
+          "5c1a09ce54f32ede8cd6264c4ffe70791178d940",
+          "robot/clad/src/clad/robotInterface/messageEngineToRobot.clad"
+        ],
+        [
+          "8c7ac20d6c580ca98339c26207bad2731bcda761",
+          "robot/espressif/app/hal/wifi_configuration.cpp"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "AppConnectGetRobotIP": {
+      "distinct_matching_blobs": 649,
+      "examples": [
+        [
+          "2434bc04e8697a805823adac8285ffac9f3dde02",
+          "robot/clad/src/clad/robotInterface/appConnectMessage.clad"
+        ],
+        [
+          "5c1a09ce54f32ede8cd6264c4ffe70791178d940",
+          "robot/clad/src/clad/robotInterface/messageEngineToRobot.clad"
+        ],
+        [
+          "16e56d360f59ac9bd3b56bdb9666eb0ffe5f13c1",
+          "robot/supervisor/src/messages.cpp"
+        ],
+        [
+          "ad656a4a310694e817c9aecf2eb7bfdd71a76f0e",
+          "robot/syscon/radio_read/clad/robotInterface/appConnectMessage.h"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "factory firmware": {
+      "distinct_matching_blobs": 737,
+      "examples": [
+        [
+          "da3e6f1db8184be1ebf1ed38f223cff674f320cb",
+          "animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp"
+        ],
+        [
+          "29a044c4cc74404e0ede89c137707c539dd847fd",
+          "engine/robotInitialConnection.cpp"
+        ],
+        [
+          "483427adbdbacd7396de9ee26447380f4619f4dc",
+          "animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp"
+        ],
+        [
+          "706ce8fc7117b5cdc16f0cbb4cfd4f0679efcf45",
+          "animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp"
+        ]
+      ],
+      "matching_commit_messages": 33,
+      "representative_paths_with_name": 0
+    },
+    "recovery firmware": {
+      "distinct_matching_blobs": 429,
+      "examples": [
+        [
+          "cf9e01ae7e0445ab463f2d4af60f8f7974e82eba",
+          "robot/espressif/app/application/upgradeController.cpp"
+        ],
+        [
+          "925b3c016035a04526e0f22984b0640f6d1bbc95",
+          "robot/fixture/releases/esp.factory.bin"
+        ],
+        [
+          "ea6d3c7721a9ffdddb5a53bf5b13b26bdc2a3061",
+          "robot/espressif/app/application/upgradeController.cpp"
+        ],
+        [
+          "31932eee1c0193ce5ce6e48d312952209169bc93",
+          "robot/fixture/releases/esp.factory.bin"
+        ]
+      ],
+      "matching_commit_messages": 2,
+      "representative_paths_with_name": 0
+    },
+    "firmware update": {
+      "distinct_matching_blobs": 267,
+      "examples": [
+        [
+          "a46833da0f2a4401c2ed4704ad396eae1e53f43b",
+          "robot/fixture/stm/app/fixture.h"
+        ],
+        [
+          "07749176f10b1b54abb1eea1e4ddf9da64b445d2",
+          "robot/fixture/stm/tests/TestCommon.cpp"
+        ],
+        [
+          "9084f333c7da28e69cd17edbddc4d7bce9a44d74",
+          "cloud/go/src/github.com/aws/aws-sdk-go/models/apis/iot-jobs-data/2017-09-29/docs-2.json"
+        ],
+        [
+          "85f37cc06ad283f95e3c9866a9bda613de8973d4",
+          "cloud/go/src/github.com/aws/aws-sdk-go/service/iotjobsdataplane/doc.go"
+        ]
+      ],
+      "matching_commit_messages": 37,
+      "representative_paths_with_name": 0
+    },
+    "firmware packaging": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 1,
+      "representative_paths_with_name": 0
+    },
+    "bootloader": {
+      "distinct_matching_blobs": 3525,
+      "examples": [
+        [
+          "b3c78807366a2542c83bbdc69b1079e121eb5e8f",
+          "crypto/aes.cpp"
+        ],
+        [
+          "9971e07e278e54b64527cb96613d1f78a18a2f48",
+          "engine/aiComponent/behaviorComponent/behaviorComponent.cpp"
+        ],
+        [
+          "38de10b36c614fd42928b31895564183ef16a5ae",
+          "engine/aiComponent/behaviorComponent/behaviorComponentMessageHandler.cpp"
+        ],
+        [
+          "aeb9da487f34137d0271291f25344f3b6e8b6d58",
+          "engine/aiComponent/behaviorComponent/behaviorComponentMessageHandler.h"
+        ]
+      ],
+      "matching_commit_messages": 142,
+      "representative_paths_with_name": 90
+    },
+    "manufacturing": {
+      "distinct_matching_blobs": 1006,
+      "examples": [
+        [
+          "a673db5078a5b460f71572fbbeabdb38fd581dd3",
+          "lib/audio/plugins/krotosVocoder/Vocoder/Vocoder.VC.db"
+        ],
+        [
+          "cd5836a71443015e5b76ec15b8305a59fbab4720",
+          "robot/cube_firmware/src/config/da1458x_config_advanced.h"
+        ],
+        [
+          "efdb130dd3c9a52b07504a3a163e585c7c2d1daf",
+          "robot/fixture/cube/sdk_da1458x/5.0.4/projects/target_apps/ble_examples/ble_app_all_in_one/src/config/da1458x_config_advanced.h"
+        ],
+        [
+          "5dbed35655e51ccd56e6c0fdbf489d76a10a32ca",
+          "robot/fixture/cube/sdk_da1458x/5.0.4/projects/target_apps/ble_examples/ble_app_barebone/src/config/da1458x_config_advanced.h"
+        ]
+      ],
+      "matching_commit_messages": 6,
+      "representative_paths_with_name": 0
+    },
+    "diagnostic": {
+      "distinct_matching_blobs": 3249,
+      "examples": [
+        [
+          "dcd6c6c6eba88705f172f1748aed3bc4633555d4",
+          "3rd/avs-device-sdk/mac/include/ADSL/DirectiveProcessor.h"
+        ],
+        [
+          "5c83008145a7da2f7e8d2b6c69a489d67e68b6b4",
+          "3rd/avs-device-sdk/mac/include/Alerts/Alert.h"
+        ],
+        [
+          "053b2ce43f9f3cada6c78b76626169a95e99d996",
+          "3rd/avs-device-sdk/mac/include/rapidjson/rapidjson.h"
+        ],
+        [
+          "46a3800f377fdeb195a84bbb203c3a703051919a",
+          "3rd/libsodium/mac/include/sodium/crypto_aead_aes256gcm.h"
+        ]
+      ],
+      "matching_commit_messages": 45,
+      "representative_paths_with_name": 16
+    },
+    "aes_cfb_decode": {
+      "distinct_matching_blobs": 185,
+      "examples": [
+        [
+          "b3c78807366a2542c83bbdc69b1079e121eb5e8f",
+          "crypto/aes.cpp"
+        ],
+        [
+          "4bb49cce758e53526e3d666abc966f6c64ced8fa",
+          "crypto/aes.h"
+        ],
+        [
+          "7ddc825b33d90e63bf13f514b833aa1a03b26b2a",
+          "crypto/packet.cpp"
+        ],
+        [
+          "9a1fef54222b097f51685d41bee301d17822e63f",
+          "crypto/aes.cpp"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "verify_cert": {
+      "distinct_matching_blobs": 107,
+      "examples": [
+        [
+          "a673db5078a5b460f71572fbbeabdb38fd581dd3",
+          "lib/audio/plugins/krotosVocoder/Vocoder/Vocoder.VC.db"
+        ],
+        [
+          "0b6eb7b405710f5bb59e481590720f215d885c17",
+          "ota/ota-server/lib64/libbrillo-stream.so"
+        ],
+        [
+          "11b0488d823cc254fdddf8a873c24c262b8c1cad",
+          "ota/ota-server/lib64/libcrypto-host.so"
+        ],
+        [
+          "0666554bf12516b1c60053bb4f615406e5b44f28",
+          "ota/ota-server/lib64/libssl-host.so"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "factory_upgrade": {
+      "distinct_matching_blobs": 87,
+      "examples": [
+        [
+          "af3eaba803d3c13a0d501c87a21effc5a08a3dd3",
+          "robot/Makefile"
+        ],
+        [
+          "de09ae3da3d36e0746a4af35fe66545af8de6f56",
+          "robot/README.md"
+        ],
+        [
+          "cf9e01ae7e0445ab463f2d4af60f8f7974e82eba",
+          "robot/espressif/app/application/upgradeController.cpp"
+        ],
+        [
+          "cdc476c04d3d95122c752b1a76bc71711e628a91",
+          "robot/espressif/app/driver/i2spi.c"
+        ]
+      ],
+      "matching_commit_messages": 2,
+      "representative_paths_with_name": 6
+    },
+    "syscon.dfu": {
+      "distinct_matching_blobs": 36,
+      "examples": [
+        [
+          "8a050929e2fabde28f73e3360efa11ef7bc9bf4f",
+          "robot/dfu.sh"
+        ],
+        [
+          "4444b70a03c7dfc0c1902e34ed420c888af2027f",
+          "robot/syscon/syscon.uvprojx"
+        ],
+        [
+          "c7a27d6f0a204ac6cadd7b34744e1cfbd5ace298",
+          "robot/syscon/tools/extract_version.py"
+        ],
+        [
+          "58b4d7f0eb203562b94d44c7b049915227db1c86",
+          "robot/syscon/tools/sign.py"
+        ]
+      ],
+      "matching_commit_messages": 6,
+      "representative_paths_with_name": 3
+    }
+  }
+}

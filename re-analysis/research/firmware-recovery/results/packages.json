@@ -1,0 +1,1235 @@
+[
+  {
+    "metadata": {
+      "wifiSig": "6cd4d9263e7a5b5da9eedc33e32c8baeb04a0ea6",
+      "git-rev": "6ced81297ac14067662acbed79cecac7f5eacd28",
+      "bodySig": "412ce6fc22f7407cb2e87eaacee3e9c4d7ca47ea",
+      "messageRobotToEngineHash": "5914fda0b97c7aadaf0e4d97fc72610f",
+      "time": 1479770758,
+      "rtipSig": "24591dd715955eef0c1c7f0d89b4b41c122cbb26",
+      "version": 1299,
+      "messageEngineToRobotHash": "61879d8808f0308cd8ae6340ddfe06e6",
+      "date": "Mon Nov 21 15:25:58 2016"
+    },
+    "sha256": "edbcc3fa4be3fbe4ef341e2af5cd87e89bf79192e7d5f72e4c6510687d1dcb9f",
+    "size": 384472,
+    "records": 187,
+    "nul_offset": 421,
+    "iv": "ba48ca6c08d48738d474b49693153210",
+    "format_version": 1,
+    "model": null,
+    "hash_oid_der": "0609608648016503040203",
+    "public_modulus_sha256_le": "69c4ac1064f175b74e40dc99f1e73a82fee893c834c30b4fb7f9018a8c3571c5",
+    "rsa_e": 65537,
+    "certificates_verified": 2,
+    "runs": [
+      {
+        "name": "body",
+        "tag": "0x80018000",
+        "first_record": 3,
+        "file_offset": 6168,
+        "pages": 13,
+        "stored_sha256": "02fde38d3a3017c8792029d9b2fae9503392a067bd9074e15c2f229a1ed347e5",
+        "load": "0x18000",
+        "reset_thumb": "0x18835",
+        "vector_address": "0x1801c",
+        "crc32_after_header": "0x6f106ccd",
+        "vector_candidate_offsets": [
+          28
+        ],
+        "image_bytes": 25768,
+        "image_sha256": "8198167fb93bb660c680462cd774e08898c27622eeb9532735820e4d83cf6365"
+      },
+      {
+        "name": "rtip",
+        "tag": "0x1000",
+        "first_record": 16,
+        "file_offset": 32896,
+        "pages": 30,
+        "stored_sha256": "d19c15a49438119e5cf9063ffa9c0cd5a84226cbcaa16d17c4870e4bea27a7bb",
+        "load": "0x1000",
+        "reset_thumb": "0x1035",
+        "vector_address": "0x1fffe600",
+        "crc32_after_header": "0x6403e5e",
+        "vector_candidate_offsets": [
+          58848
+        ],
+        "image_bytes": 59912,
+        "image_sha256": "851fae419944c23b2fdc125c121bd534e674441a81ae40a514b8a300b94915ab"
+      },
+      {
+        "name": "wifi",
+        "tag": "0x40000000",
+        "first_record": 46,
+        "file_offset": 94576,
+        "pages": 139,
+        "stored_sha256": "146b7ff353996c7732f341a522ba44d1031e2275be3d5596b5b764f270872e89",
+        "inner_sha1": "35161e6fff429168d1e47587999e208249cab862",
+        "image_sha1": "6cd4d9263e7a5b5da9eedc33e32c8baeb04a0ea6",
+        "irom_file_offset": 16,
+        "irom_length": 243008,
+        "inner": {
+          "header_offset": 243024,
+          "entry": "0x40100004",
+          "segments": [
+            {
+              "offset": 243040,
+              "load": "0x40100000",
+              "bytes": 29768
+            },
+            {
+              "offset": 272816,
+              "load": "0x3ffe8000",
+              "bytes": 1964
+            },
+            {
+              "offset": 274788,
+              "load": "0x3ffe87b0",
+              "bytes": 9316
+            }
+          ],
+          "checksum_offset": 284111
+        },
+        "image_bytes": 284144,
+        "image_sha256": "dd998bd113f6aae5f0a85b3e2a12ba3422ba4ac762946eb7ce79073818d7161a"
+      },
+      {
+        "name": "wifi_comment",
+        "tag": "0x4007b800",
+        "first_record": 185,
+        "file_offset": 380360,
+        "pages": 1,
+        "stored_sha256": "6f370d9a7a1aadae65c3b776bdb52ef2237a9425b4999b524431919f2226950f"
+      }
+    ],
+    "stored_scan": {
+      "coordinate": "concatenated encrypted data pages including wifi_comment",
+      "compression_magic_offsets": {
+        "gzip": [],
+        "bzip2": [],
+        "xz": [],
+        "zip": [],
+        "zstd": [],
+        "lz4": []
+      },
+      "valid_legacy_esp_headers": [],
+      "arm_vector_candidates": [],
+      "aligned_16byte_duplicate_occurrences": 0,
+      "printable_runs_ge8": 88,
+      "longest_printable_samples": [
+        [
+          83935,
+          "HO[-]<?cDJ5;3/`F5"
+        ],
+        [
+          121500,
+          "Yf}b6wb(7uo4?6"
+        ],
+        [
+          25703,
+          "X_'Im15*m]_"
+        ]
+      ]
+    },
+    "inputs": [
+      "firmware_1299/cozmo.safe"
+    ]
+  },
+  {
+    "metadata": {
+      "git-rev": "11a52d6a4f2c5d89cef7085b836e8d0f2525808b",
+      "messageEngineToRobotHash": "54195812be0de998a4ebde795364d62b",
+      "wifiSig": "79dca08e85f21311e5551e38ecf0d3dab6ce006f",
+      "rtipSig": "72519cd2bfb11bc799915dd8506a67b0ae5186da",
+      "version": 1859,
+      "messageRobotToEngineHash": "90d8f3273055624b8444fbcbef555ee8",
+      "time": 1490077796,
+      "date": "Mon Mar 20 23:29:56 2017",
+      "bodySig": "8746362ebc89e6235e3da103b9e9c0133cc3d1c1",
+      "build": "DEVELOPMENT"
+    },
+    "sha256": "a4e3f6e02e339c5aa68c62c33a83e243ada479dcdeced624b8f54d1e6cd00f65",
+    "size": 386528,
+    "records": 188,
+    "nul_offset": 445,
+    "iv": "700e71a467ddb6be4219e0e0596a4f94",
+    "format_version": 2,
+    "model": 5,
+    "hash_oid_der": "0609608648016503040203",
+    "public_modulus_sha256_le": "69c4ac1064f175b74e40dc99f1e73a82fee893c834c30b4fb7f9018a8c3571c5",
+    "rsa_e": 65537,
+    "certificates_verified": 2,
+    "runs": [
+      {
+        "name": "body",
+        "tag": "0x80018000",
+        "first_record": 3,
+        "file_offset": 6168,
+        "pages": 13,
+        "stored_sha256": "c89ad79e78e773c667671d3364ec4448b2b91cafb7b0dfc33739b05abb709e1f",
+        "load": "0x18000",
+        "reset_thumb": "0x18831",
+        "vector_address": "0x1801c",
+        "crc32_after_header": "0xdcc1c0b3",
+        "vector_candidate_offsets": [
+          28
+        ],
+        "image_bytes": 25920,
+        "image_sha256": "470f8d8df776fb32eb5b8567ef66061486d003237e2a59cc6bcff234aa3dbba2"
+      },
+      {
+        "name": "rtip",
+        "tag": "0x1000",
+        "first_record": 16,
+        "file_offset": 32896,
+        "pages": 30,
+        "stored_sha256": "109ad21091f2841f08490702b0b7ee3b35bba7f706e7618b78887bfb00012bf5",
+        "load": "0x1000",
+        "reset_thumb": "0x1035",
+        "vector_address": "0x1fffe600",
+        "crc32_after_header": "0xcaace711",
+        "vector_candidate_offsets": [
+          59552
+        ],
+        "image_bytes": 60624,
+        "image_sha256": "1e3fbf28689323df63d32c764c8971b90efd52176d50a806a89c0d0e51e74678"
+      },
+      {
+        "name": "wifi",
+        "tag": "0x40000000",
+        "first_record": 46,
+        "file_offset": 94576,
+        "pages": 140,
+        "stored_sha256": "9f6564bf979af9e033dffc0001d189d2b32663d376cdf724f1a65799eab7887f",
+        "inner_sha1": "298ce4d0f159fed7255eefecb46904c91a088059",
+        "image_sha1": "79dca08e85f21311e5551e38ecf0d3dab6ce006f",
+        "irom_file_offset": 16,
+        "irom_length": 244672,
+        "inner": {
+          "header_offset": 244688,
+          "entry": "0x40100004",
+          "segments": [
+            {
+              "offset": 244704,
+              "load": "0x40100000",
+              "bytes": 29896
+            },
+            {
+              "offset": 274608,
+              "load": "0x3ffe8000",
+              "bytes": 1964
+            },
+            {
+              "offset": 276580,
+              "load": "0x3ffe87b0",
+              "bytes": 9928
+            }
+          ],
+          "checksum_offset": 286511
+        },
+        "image_bytes": 286576,
+        "image_sha256": "f5addf38aec888ed5ea2e407a987452022b34cbb8ad48feb5f83428cfabb95df"
+      },
+      {
+        "name": "wifi_comment",
+        "tag": "0x4007b800",
+        "first_record": 186,
+        "file_offset": 382416,
+        "pages": 1,
+        "stored_sha256": "d443da56575b48a0fa568d03696b782b0dae1f4c9e7b445dc773d685827ee1e7"
+      }
+    ],
+    "stored_scan": {
+      "coordinate": "concatenated encrypted data pages including wifi_comment",
+      "compression_magic_offsets": {
+        "gzip": [],
+        "bzip2": [],
+        "xz": [],
+        "zip": [],
+        "zstd": [],
+        "lz4": []
+      },
+      "valid_legacy_esp_headers": [],
+      "arm_vector_candidates": [],
+      "aligned_16byte_duplicate_occurrences": 0,
+      "printable_runs_ge8": 72,
+      "longest_printable_samples": [
+        [
+          177381,
+          ">GZf[!*_nNWJv"
+        ],
+        [
+          56316,
+          "*rwebQ%Q6@Tg"
+        ],
+        [
+          52877,
+          "0904f,y?jw"
+        ]
+      ]
+    },
+    "inputs": [
+      "firmware_1859/cozmo.safe"
+    ]
+  },
+  {
+    "metadata": {
+      "time": 1490314550,
+      "messageEngineToRobotHash": "7098b4a266c0ccc2102a61fda53b8999",
+      "wifiSig": "266d1d4f91c5ee069e628550a0331e8b0eb90f2b",
+      "rtipSig": "bc90e2949be66851fb7ac035f5de9b52ff69fd14",
+      "date": "Thu Mar 23 17:15:50 2017",
+      "version": 1889,
+      "git-rev": "e541e4247376d7945fd42a82a826b443effbeff2",
+      "build": "DEVELOPMENT",
+      "bodySig": "ccbb209db374f21ef233945f1515a70b8fe43114",
+      "messageRobotToEngineHash": "9b83f21da9120fdeebfeabe84af81c32"
+    },
+    "sha256": "d4652c68a33b6c9da53c33a0a18e7cbce027b369f170414e35dd4d773ab5c41c",
+    "size": 378304,
+    "records": 184,
+    "nul_offset": 445,
+    "iv": "f7d61baae301e89af7893a1be06b300f",
+    "format_version": 2,
+    "model": 5,
+    "hash_oid_der": "0609608648016503040203",
+    "public_modulus_sha256_le": "69c4ac1064f175b74e40dc99f1e73a82fee893c834c30b4fb7f9018a8c3571c5",
+    "rsa_e": 65537,
+    "certificates_verified": 2,
+    "runs": [
+      {
+        "name": "body",
+        "tag": "0x80018000",
+        "first_record": 3,
+        "file_offset": 6168,
+        "pages": 11,
+        "stored_sha256": "34ae9b5115987bb940315702b7f87cb1cf5c37d663bc05c96c8fa6643d278b13",
+        "load": "0x18000",
+        "reset_thumb": "0x18819",
+        "vector_address": "0x1801c",
+        "crc32_after_header": "0x4cc8bfab",
+        "vector_candidate_offsets": [
+          28
+        ],
+        "image_bytes": 21104,
+        "image_sha256": "ab77000263756bb17b5d5fdb4688f6abe40409ebbcfcc975ce58a823ff499550"
+      },
+      {
+        "name": "rtip",
+        "tag": "0x1000",
+        "first_record": 14,
+        "file_offset": 28784,
+        "pages": 30,
+        "stored_sha256": "12a981ae6518d0d52b2060f1ae175ed1aedc10e4dee9b9b302f9e7455d171002",
+        "load": "0x1000",
+        "reset_thumb": "0x1035",
+        "vector_address": "0x1fffe600",
+        "crc32_after_header": "0x698f5078",
+        "vector_candidate_offsets": [
+          59900
+        ],
+        "image_bytes": 60976,
+        "image_sha256": "33c041cc78400392c9b61a127d6d3b57c86c00686f949ff55582adcf4377661d"
+      },
+      {
+        "name": "wifi",
+        "tag": "0x40000000",
+        "first_record": 44,
+        "file_offset": 90464,
+        "pages": 138,
+        "stored_sha256": "1e30d54e0c1756138a73fad5f4198c6b4817d6afd83e82b8f34d37c6bab5a4c1",
+        "inner_sha1": "641c72418ef32bb520a812565c00cf857e85919d",
+        "image_sha1": "266d1d4f91c5ee069e628550a0331e8b0eb90f2b",
+        "irom_file_offset": 16,
+        "irom_length": 240560,
+        "inner": {
+          "header_offset": 240576,
+          "entry": "0x40100004",
+          "segments": [
+            {
+              "offset": 240592,
+              "load": "0x40100000",
+              "bytes": 29896
+            },
+            {
+              "offset": 270496,
+              "load": "0x3ffe8000",
+              "bytes": 1964
+            },
+            {
+              "offset": 272468,
+              "load": "0x3ffe87b0",
+              "bytes": 9732
+            }
+          ],
+          "checksum_offset": 282207
+        },
+        "image_bytes": 282224,
+        "image_sha256": "9e1156db06f4eb4b774bc67b49b4c1618280eaea0d4362189a236f19dd78a5ba"
+      },
+      {
+        "name": "wifi_comment",
+        "tag": "0x4007b800",
+        "first_record": 182,
+        "file_offset": 374192,
+        "pages": 1,
+        "stored_sha256": "45ebe0c2cc1c0a6bde6fc28ae57bd82ce13b2b92f765e7c54ee5e0b997499b94"
+      }
+    ],
+    "stored_scan": {
+      "coordinate": "concatenated encrypted data pages including wifi_comment",
+      "compression_magic_offsets": {
+        "gzip": [],
+        "bzip2": [],
+        "xz": [],
+        "zip": [],
+        "zstd": [],
+        "lz4": []
+      },
+      "valid_legacy_esp_headers": [],
+      "arm_vector_candidates": [],
+      "aligned_16byte_duplicate_occurrences": 0,
+      "printable_runs_ge8": 91,
+      "longest_printable_samples": [
+        [
+          123150,
+          "hwN2+=N>RX;"
+        ],
+        [
+          311135,
+          "~8:UOfW$eUN"
+        ],
+        [
+          360329,
+          "(B\\e[LK\"BG="
+        ]
+      ]
+    },
+    "inputs": [
+      "firmware_1889/cozmo.safe"
+    ]
+  },
+  {
+    "metadata": {
+      "version": 2158,
+      "git-rev": "44c8d8a1d3a2b09b54da0ff4b6ceee75ec66e267",
+      "date": "Thu Jun 15 10:00:23 2017",
+      "time": 1497546023,
+      "messageEngineToRobotHash": "71beec8d11144f3a3718d2cc5ea602f3",
+      "messageRobotToEngineHash": "4018b2e764ec08f5fcacdb6358847cb0",
+      "build": "DEVELOPMENT",
+      "wifiSig": "e3f4a7e29b76321e3563f50e0b09c89378b5dc97",
+      "rtipSig": "64efe94218e8eaac3576f2405bc5f01f020b0b7a",
+      "bodySig": "d0c34ed006c71abe45ac735e4bb68bf1153b082b"
+    },
+    "sha256": "cae7a6366e50f6b5d6711f814a6dee3a6605a6cf560f138ced68c2ae915fcdd8",
+    "size": 378304,
+    "records": 184,
+    "nul_offset": 445,
+    "iv": "a82228dc101387acc82149d2d607ee89",
+    "format_version": 2,
+    "model": 5,
+    "hash_oid_der": "0609608648016503040203",
+    "public_modulus_sha256_le": "69c4ac1064f175b74e40dc99f1e73a82fee893c834c30b4fb7f9018a8c3571c5",
+    "rsa_e": 65537,
+    "certificates_verified": 2,
+    "runs": [
+      {
+        "name": "body",
+        "tag": "0x80018000",
+        "first_record": 3,
+        "file_offset": 6168,
+        "pages": 10,
+        "stored_sha256": "f638da3aefb1d828d649197f28ebd0d8c236467b84e18006e7896bfac41bbd4d",
+        "load": "0x18000",
+        "reset_thumb": "0x18819",
+        "vector_address": "0x1801c",
+        "crc32_after_header": "0xa2aab60c",
+        "vector_candidate_offsets": [
+          28
+        ],
+        "image_bytes": 19108,
+        "image_sha256": "4994b4b0aadbe33869f8baeb55e28477a39987c6eb6019985d3e38d09cbb446f"
+      },
+      {
+        "name": "rtip",
+        "tag": "0x1000",
+        "first_record": 13,
+        "file_offset": 26728,
+        "pages": 30,
+        "stored_sha256": "c7a591cf4c207031c1f06287811c24bf39cc7412154f8b3cac2abd492e4dc547",
+        "load": "0x1000",
+        "reset_thumb": "0x1035",
+        "vector_address": "0x1fffe600",
+        "crc32_after_header": "0xc981aee",
+        "vector_candidate_offsets": [
+          59992
+        ],
+        "image_bytes": 61064,
+        "image_sha256": "69bec80e837d04987a070da9811876578766d9a68667616029692a12294c1b7b"
+      },
+      {
+        "name": "wifi",
+        "tag": "0x40000000",
+        "first_record": 43,
+        "file_offset": 88408,
+        "pages": 139,
+        "stored_sha256": "ba8afb3f21125fd8a97b598957409b7d44ca1d4ce162cbbc3c9e0be1d3b10aaf",
+        "inner_sha1": "c021e4988c7e97afe8e1b39389d6f0b299af30ee",
+        "image_sha1": "e3f4a7e29b76321e3563f50e0b09c89378b5dc97",
+        "irom_file_offset": 16,
+        "irom_length": 241616,
+        "inner": {
+          "header_offset": 241632,
+          "entry": "0x40100004",
+          "segments": [
+            {
+              "offset": 241648,
+              "load": "0x40100000",
+              "bytes": 29872
+            },
+            {
+              "offset": 271528,
+              "load": "0x3ffe8000",
+              "bytes": 1964
+            },
+            {
+              "offset": 273500,
+              "load": "0x3ffe87b0",
+              "bytes": 10992
+            }
+          ],
+          "checksum_offset": 284495
+        },
+        "image_bytes": 284528,
+        "image_sha256": "a087da9b739d90087dade8ff5eec0b80f8b1f5db31888886ecc71aab34a248cf"
+      },
+      {
+        "name": "wifi_comment",
+        "tag": "0x4007b800",
+        "first_record": 182,
+        "file_offset": 374192,
+        "pages": 1,
+        "stored_sha256": "5c01bf259c69e9c0507bcfb0695801c07a838778ed10d97a0dd05268a505e901"
+      }
+    ],
+    "stored_scan": {
+      "coordinate": "concatenated encrypted data pages including wifi_comment",
+      "compression_magic_offsets": {
+        "gzip": [],
+        "bzip2": [],
+        "xz": [],
+        "zip": [],
+        "zstd": [],
+        "lz4": []
+      },
+      "valid_legacy_esp_headers": [],
+      "arm_vector_candidates": [],
+      "aligned_16byte_duplicate_occurrences": 0,
+      "printable_runs_ge8": 86,
+      "longest_printable_samples": [
+        [
+          79131,
+          "t=\"A(e39[K>Q"
+        ],
+        [
+          68730,
+          "g\"7bNLJZd6d"
+        ],
+        [
+          92988,
+          ",kI_=i&0Ei}"
+        ]
+      ]
+    },
+    "inputs": [
+      "firmware_2158/cozmo.safe"
+    ]
+  },
+  {
+    "metadata": {
+      "version": 2214,
+      "git-rev": "c363ccc897bc3748d234f80c21e4c8a33757d063",
+      "date": "Wed Aug  9 11:01:32 2017",
+      "time": 1502301692,
+      "messageEngineToRobotHash": "861bbc71828456c0f073c4464bdcb21e",
+      "messageRobotToEngineHash": "2dc8419f768f6f3fd4843cbb0a86f7f7",
+      "build": "DEVELOPMENT",
+      "wifiSig": "da7eb444c13475eb67b0c13336b24021b8cf540f",
+      "rtipSig": "4cba42517073e77967ce8c7340376713001b4d0a",
+      "bodySig": "74a1776d1c6a4213ccfbb0ad2c4099eafdf7ad0c"
+    },
+    "sha256": "f674fa7cf71050ae326720eb0ed11a35c994d2921d3d56304c2023154a60e47c",
+    "size": 378304,
+    "records": 184,
+    "nul_offset": 445,
+    "iv": "488f902d1e70b3553ee3632b82e45720",
+    "format_version": 2,
+    "model": 5,
+    "hash_oid_der": "0609608648016503040203",
+    "public_modulus_sha256_le": "69c4ac1064f175b74e40dc99f1e73a82fee893c834c30b4fb7f9018a8c3571c5",
+    "rsa_e": 65537,
+    "certificates_verified": 2,
+    "runs": [
+      {
+        "name": "body",
+        "tag": "0x80018000",
+        "first_record": 3,
+        "file_offset": 6168,
+        "pages": 10,
+        "stored_sha256": "3b6ee0c77e29c3106270b71cb1f0a3675fe888a6a59300d7b127020aa9638667",
+        "load": "0x18000",
+        "reset_thumb": "0x18819",
+        "vector_address": "0x1801c",
+        "crc32_after_header": "0x577d64cf",
+        "vector_candidate_offsets": [
+          28
+        ],
+        "image_bytes": 19108,
+        "image_sha256": "ec8cf2250ee26318713cb7fdf87f801ce98219a501c004db47506ebfceea247a"
+      },
+      {
+        "name": "rtip",
+        "tag": "0x1000",
+        "first_record": 13,
+        "file_offset": 26728,
+        "pages": 30,
+        "stored_sha256": "6c00f1aba135c55367354618c821f858e15356a84f1eb31c1369303b97a7f5ab",
+        "load": "0x1000",
+        "reset_thumb": "0x1035",
+        "vector_address": "0x1fffe600",
+        "crc32_after_header": "0x4eef78b0",
+        "vector_candidate_offsets": [
+          60360
+        ],
+        "image_bytes": 61428,
+        "image_sha256": "3ad7ec3c1f14ed009f9ed53d2fd132e8ee46f54a2fedbdc5f8b59e221e45509a"
+      },
+      {
+        "name": "wifi",
+        "tag": "0x40000000",
+        "first_record": 43,
+        "file_offset": 88408,
+        "pages": 139,
+        "stored_sha256": "5cba07ae67b83784bfdb7bbaefaffe10cd366bb8493b9f1d592c36ccd1f58610",
+        "inner_sha1": "c6ca53f6c22d9382b85959dac722a0641aafcb6b",
+        "image_sha1": "da7eb444c13475eb67b0c13336b24021b8cf540f",
+        "irom_file_offset": 16,
+        "irom_length": 241616,
+        "inner": {
+          "header_offset": 241632,
+          "entry": "0x40100004",
+          "segments": [
+            {
+              "offset": 241648,
+              "load": "0x40100000",
+              "bytes": 29872
+            },
+            {
+              "offset": 271528,
+              "load": "0x3ffe8000",
+              "bytes": 1964
+            },
+            {
+              "offset": 273500,
+              "load": "0x3ffe87b0",
+              "bytes": 10992
+            }
+          ],
+          "checksum_offset": 284495
+        },
+        "image_bytes": 284528,
+        "image_sha256": "3cdd24488c6e9299c1643e1ce954e0ab897dcfb3383fdda4a44cd0e724631163"
+      },
+      {
+        "name": "wifi_comment",
+        "tag": "0x4007b800",
+        "first_record": 182,
+        "file_offset": 374192,
+        "pages": 1,
+        "stored_sha256": "9e93c9a99275639842b38b818d9ca1985f3a786a087066e257bcb8bb69d0f456"
+      }
+    ],
+    "stored_scan": {
+      "coordinate": "concatenated encrypted data pages including wifi_comment",
+      "compression_magic_offsets": {
+        "gzip": [],
+        "bzip2": [],
+        "xz": [],
+        "zip": [],
+        "zstd": [],
+        "lz4": []
+      },
+      "valid_legacy_esp_headers": [],
+      "arm_vector_candidates": [],
+      "aligned_16byte_duplicate_occurrences": 0,
+      "printable_runs_ge8": 81,
+      "longest_printable_samples": [
+        [
+          160786,
+          "n9ox/3+#Z{CY"
+        ],
+        [
+          37511,
+          "QeI*nU%%Wo-"
+        ],
+        [
+          122103,
+          "z 6pO0&O)xC"
+        ]
+      ]
+    },
+    "inputs": [
+      "firmware_2214/cozmo.safe",
+      "old_firmware/cozmo.safe"
+    ]
+  },
+  {
+    "metadata": {
+      "version": 2380,
+      "git-rev": "6ef227df0d64427f95cb943e01d8ac3956646e4d",
+      "date": "Thu Dec 20 17:33:45 2018",
+      "time": 1545356025,
+      "messageEngineToRobotHash": "3aed3b94dbf19e11b2775ff980874213",
+      "messageRobotToEngineHash": "c5a95cb6f44c1b89a42784d0c637fda8",
+      "build": "DEVELOPMENT",
+      "wifiSig": "8694122d7de45ee085c488274d28b69b7b1f2f44",
+      "rtipSig": "8acba259c7b440dc0a3467ae73f262a224f036db",
+      "bodySig": "14d4420c42432211ae4cda4f78a41841b03a6b40"
+    },
+    "sha256": "24dfa4fb0496bedacb1f86c10af804b19592c6838d5dde724d9b7a8d496d5f8b",
+    "size": 382416,
+    "records": 186,
+    "nul_offset": 445,
+    "iv": "ab3335cc2ddbf742ce0ca9c0b132358e",
+    "format_version": 2,
+    "model": 5,
+    "hash_oid_der": "0609608648016503040203",
+    "public_modulus_sha256_le": "69c4ac1064f175b74e40dc99f1e73a82fee893c834c30b4fb7f9018a8c3571c5",
+    "rsa_e": 65537,
+    "certificates_verified": 2,
+    "runs": [
+      {
+        "name": "body",
+        "tag": "0x80018000",
+        "first_record": 3,
+        "file_offset": 6168,
+        "pages": 10,
+        "stored_sha256": "c949699afcaaed83ae9400c744d18a4ec55c06482fdc120545ac9b3c9aab9c29",
+        "load": "0x18000",
+        "reset_thumb": "0x18819",
+        "vector_address": "0x1801c",
+        "crc32_after_header": "0xf78ef465",
+        "vector_candidate_offsets": [
+          28
+        ],
+        "image_bytes": 19072,
+        "image_sha256": "a964c4a51da6944cbe997876e22612b54e4b6654bd8b16b8094f3e6fdb462c2f"
+      },
+      {
+        "name": "rtip",
+        "tag": "0x1000",
+        "first_record": 13,
+        "file_offset": 26728,
+        "pages": 30,
+        "stored_sha256": "77089cddd4c3f6b37a6d9ac633d4208b3590388a36b740820ec1c6cf3711fff5",
+        "load": "0x1000",
+        "reset_thumb": "0x1035",
+        "vector_address": "0x1fffe600",
+        "crc32_after_header": "0xa91178fc",
+        "vector_candidate_offsets": [
+          59436
+        ],
+        "image_bytes": 60504,
+        "image_sha256": "4081d5c007b4b8bb86937abe655fb13e8b29a4b38fc4e90fb3c45ba5ba097a8a"
+      },
+      {
+        "name": "wifi",
+        "tag": "0x40000000",
+        "first_record": 43,
+        "file_offset": 88408,
+        "pages": 141,
+        "stored_sha256": "c0e9e169d0909297f935f22938bc97302fdf21013d89bc5ee6b7f8a5c92dfb9c",
+        "inner_sha1": "e1d22f36ce49548b5f8a323befe9d0b3e99a60cb",
+        "image_sha1": "8694122d7de45ee085c488274d28b69b7b1f2f44",
+        "irom_file_offset": 16,
+        "irom_length": 244384,
+        "inner": {
+          "header_offset": 244400,
+          "entry": "0x40100004",
+          "segments": [
+            {
+              "offset": 244416,
+              "load": "0x40100000",
+              "bytes": 30108
+            },
+            {
+              "offset": 274532,
+              "load": "0x3ffe8000",
+              "bytes": 1964
+            },
+            {
+              "offset": 276504,
+              "load": "0x3ffe87b0",
+              "bytes": 11244
+            }
+          ],
+          "checksum_offset": 287759
+        },
+        "image_bytes": 287792,
+        "image_sha256": "fd3a178647a4c518aa930dc4468448a3e5b42137bb05e8a0b76a6059721b3573"
+      },
+      {
+        "name": "wifi_comment",
+        "tag": "0x4007b800",
+        "first_record": 184,
+        "file_offset": 378304,
+        "pages": 1,
+        "stored_sha256": "5a9283262455e3595bfa8f25dfaa749a481d1108235722eb5e6616d150b564ac"
+      }
+    ],
+    "stored_scan": {
+      "coordinate": "concatenated encrypted data pages including wifi_comment",
+      "compression_magic_offsets": {
+        "gzip": [],
+        "bzip2": [],
+        "xz": [],
+        "zip": [],
+        "zstd": [],
+        "lz4": []
+      },
+      "valid_legacy_esp_headers": [],
+      "arm_vector_candidates": [],
+      "aligned_16byte_duplicate_occurrences": 0,
+      "printable_runs_ge8": 80,
+      "longest_printable_samples": [
+        [
+          265446,
+          "1aXb2oX563;"
+        ],
+        [
+          346580,
+          "T6}3jif?=\\{"
+        ],
+        [
+          8926,
+          "'!Wv(OA1@3"
+        ]
+      ]
+    },
+    "inputs": [
+      "archived-2380.safe"
+    ]
+  },
+  {
+    "metadata": {
+      "version": 2381,
+      "git-rev": "408d28a7f6e68cbb5b29c1dcd8c8db2b38f9c8ce",
+      "date": "Tue Jan  8 10:27:05 2019",
+      "time": 1546972025,
+      "messageEngineToRobotHash": "9e4a965ace4e09d86997b87ba14235d5",
+      "messageRobotToEngineHash": "a259247f16231db440957215baba12ab",
+      "build": "DEVELOPMENT",
+      "wifiSig": "69ca03352e42143d340f0f7fac02ed8ff96ef10b",
+      "rtipSig": "36574986d76144a70e9252ab633be4617a4bc661",
+      "bodySig": "695b59eff43664acd1a5a956d08c682b3f8bd2c8"
+    },
+    "sha256": "a4e266cfaaa95e1895fb48729603a732c24f4808a19e14677792137d63a449c0",
+    "size": 382416,
+    "records": 186,
+    "nul_offset": 445,
+    "iv": "e3df40cf2ae31972c906a0640acd1bf9",
+    "format_version": 2,
+    "model": 5,
+    "hash_oid_der": "0609608648016503040203",
+    "public_modulus_sha256_le": "69c4ac1064f175b74e40dc99f1e73a82fee893c834c30b4fb7f9018a8c3571c5",
+    "rsa_e": 65537,
+    "certificates_verified": 2,
+    "runs": [
+      {
+        "name": "body",
+        "tag": "0x80018000",
+        "first_record": 3,
+        "file_offset": 6168,
+        "pages": 10,
+        "stored_sha256": "a6cbcb80c51444154d2efcf6d30543859702fecc558b2e9bde970c30f4a02cda",
+        "load": "0x18000",
+        "reset_thumb": "0x18819",
+        "vector_address": "0x1801c",
+        "crc32_after_header": "0xf78ef465",
+        "vector_candidate_offsets": [
+          28
+        ],
+        "image_bytes": 19072,
+        "image_sha256": "a964c4a51da6944cbe997876e22612b54e4b6654bd8b16b8094f3e6fdb462c2f"
+      },
+      {
+        "name": "rtip",
+        "tag": "0x1000",
+        "first_record": 13,
+        "file_offset": 26728,
+        "pages": 30,
+        "stored_sha256": "31e50cef7d43adef1e7cfa39c0e619aaa317006e009b6db8617cb311a3cb35a1",
+        "load": "0x1000",
+        "reset_thumb": "0x1035",
+        "vector_address": "0x1fffe600",
+        "crc32_after_header": "0xa91178fc",
+        "vector_candidate_offsets": [
+          59436
+        ],
+        "image_bytes": 60504,
+        "image_sha256": "4081d5c007b4b8bb86937abe655fb13e8b29a4b38fc4e90fb3c45ba5ba097a8a"
+      },
+      {
+        "name": "wifi",
+        "tag": "0x40000000",
+        "first_record": 43,
+        "file_offset": 88408,
+        "pages": 141,
+        "stored_sha256": "96aac0c698190657a56042e20cc13d868234c52b85f979a66aa5c74bfd2cb6e9",
+        "inner_sha1": "b639bb5465e367ebf618071fa63e2b548f7ae35b",
+        "image_sha1": "69ca03352e42143d340f0f7fac02ed8ff96ef10b",
+        "irom_file_offset": 16,
+        "irom_length": 244368,
+        "inner": {
+          "header_offset": 244384,
+          "entry": "0x40100004",
+          "segments": [
+            {
+              "offset": 244400,
+              "load": "0x40100000",
+              "bytes": 30108
+            },
+            {
+              "offset": 274516,
+              "load": "0x3ffe8000",
+              "bytes": 1964
+            },
+            {
+              "offset": 276488,
+              "load": "0x3ffe87b0",
+              "bytes": 11244
+            }
+          ],
+          "checksum_offset": 287743
+        },
+        "image_bytes": 287792,
+        "image_sha256": "a40fc9a3299424757c844f48d510fa63da012cd206f8d9bfa0a5061d1cf12916"
+      },
+      {
+        "name": "wifi_comment",
+        "tag": "0x4007b800",
+        "first_record": 184,
+        "file_offset": 378304,
+        "pages": 1,
+        "stored_sha256": "11f784fc60ea8f8c6a01cb916df3f4e0d0c55e85f0dcfbf6858dfe5536b5776d"
+      }
+    ],
+    "stored_scan": {
+      "coordinate": "concatenated encrypted data pages including wifi_comment",
+      "compression_magic_offsets": {
+        "gzip": [],
+        "bzip2": [],
+        "xz": [],
+        "zip": [],
+        "zstd": [],
+        "lz4": []
+      },
+      "valid_legacy_esp_headers": [],
+      "arm_vector_candidates": [],
+      "aligned_16byte_duplicate_occurrences": 0,
+      "printable_runs_ge8": 92,
+      "longest_printable_samples": [
+        [
+          151446,
+          "7[4Tz0?$)93w`^&-3;oHoc"
+        ],
+        [
+          127092,
+          "7)hS5FYs55_.2w"
+        ],
+        [
+          224766,
+          "q']#bZD]<o#x"
+        ]
+      ]
+    },
+    "inputs": [
+      "firmware/cozmo.safe"
+    ]
+  },
+  {
+    "metadata": {
+      "version": 2444,
+      "git-rev": "65bb3ca4538cff3ae0ccf6c215403b84b461b3b9",
+      "date": "Tue Apr 16 16:40:17 2019",
+      "time": 1555458017,
+      "messageEngineToRobotHash": "d22a89bf93dd536a917c28565e5359f0",
+      "messageRobotToEngineHash": "ef80cc1a9d2a71461bc57b514a95926f",
+      "build": "DEVELOPMENT",
+      "wifiSig": "8694122d7de45ee085c488274d28b69b7b1f2f44",
+      "rtipSig": "2891c2f25e3afd2c3be6750f40c1f78b2508de88",
+      "bodySig": "32d1903533faf12411dac6ad6d393660ab489d68"
+    },
+    "sha256": "70b15019e1387dfb765077d43688e498ff0b77ef73ebebb9ab75bd178ea391ae",
+    "size": 382416,
+    "records": 186,
+    "nul_offset": 445,
+    "iv": "5dff53cbd4a8afb7ab997990ef1a4398",
+    "format_version": 2,
+    "model": 5,
+    "hash_oid_der": "0609608648016503040203",
+    "public_modulus_sha256_le": "69c4ac1064f175b74e40dc99f1e73a82fee893c834c30b4fb7f9018a8c3571c5",
+    "rsa_e": 65537,
+    "certificates_verified": 2,
+    "runs": [
+      {
+        "name": "body",
+        "tag": "0x80018000",
+        "first_record": 3,
+        "file_offset": 6168,
+        "pages": 10,
+        "stored_sha256": "f9fe29426bfae7ba328b96c0a503e7188dae782121fe0be08bb5efbd881444a4",
+        "load": "0x18000",
+        "reset_thumb": "0x18819",
+        "vector_address": "0x1801c",
+        "crc32_after_header": "0xf78ef465",
+        "vector_candidate_offsets": [
+          28
+        ],
+        "image_bytes": 19072,
+        "image_sha256": "a964c4a51da6944cbe997876e22612b54e4b6654bd8b16b8094f3e6fdb462c2f"
+      },
+      {
+        "name": "rtip",
+        "tag": "0x1000",
+        "first_record": 13,
+        "file_offset": 26728,
+        "pages": 30,
+        "stored_sha256": "810ac94d9a4fac4a1c057e47bd3815148fc983cf8e3290742ad4aec05a2eff69",
+        "load": "0x1000",
+        "reset_thumb": "0x1035",
+        "vector_address": "0x1fffe600",
+        "crc32_after_header": "0x88f7ab72",
+        "vector_candidate_offsets": [
+          59516
+        ],
+        "image_bytes": 60584,
+        "image_sha256": "4aa665983f04f51257fcd26d80bbe81fe9e5e36e0a31a48de691d4171601baf2"
+      },
+      {
+        "name": "wifi",
+        "tag": "0x40000000",
+        "first_record": 43,
+        "file_offset": 88408,
+        "pages": 141,
+        "stored_sha256": "57d6249b698812789b8aca63bfa7bb8f61573c0a87e7263c9e9d0fcf1a066b9e",
+        "inner_sha1": "e1d22f36ce49548b5f8a323befe9d0b3e99a60cb",
+        "image_sha1": "8694122d7de45ee085c488274d28b69b7b1f2f44",
+        "irom_file_offset": 16,
+        "irom_length": 244384,
+        "inner": {
+          "header_offset": 244400,
+          "entry": "0x40100004",
+          "segments": [
+            {
+              "offset": 244416,
+              "load": "0x40100000",
+              "bytes": 30108
+            },
+            {
+              "offset": 274532,
+              "load": "0x3ffe8000",
+              "bytes": 1964
+            },
+            {
+              "offset": 276504,
+              "load": "0x3ffe87b0",
+              "bytes": 11244
+            }
+          ],
+          "checksum_offset": 287759
+        },
+        "image_bytes": 287792,
+        "image_sha256": "fd3a178647a4c518aa930dc4468448a3e5b42137bb05e8a0b76a6059721b3573"
+      },
+      {
+        "name": "wifi_comment",
+        "tag": "0x4007b800",
+        "first_record": 184,
+        "file_offset": 378304,
+        "pages": 1,
+        "stored_sha256": "1085ffaa58663ad48af087d0f006424d57cdd343e89fbdb15dc4c98b2ab14776"
+      }
+    ],
+    "stored_scan": {
+      "coordinate": "concatenated encrypted data pages including wifi_comment",
+      "compression_magic_offsets": {
+        "gzip": [],
+        "bzip2": [],
+        "xz": [],
+        "zip": [],
+        "zstd": [],
+        "lz4": []
+      },
+      "valid_legacy_esp_headers": [],
+      "arm_vector_candidates": [],
+      "aligned_16byte_duplicate_occurrences": 0,
+      "printable_runs_ge8": 91,
+      "longest_printable_samples": [
+        [
+          84271,
+          "S\\t&#1qY>kD"
+        ],
+        [
+          146344,
+          "-I`6fvOt~d/"
+        ],
+        [
+          346724,
+          "+54mO;AqisS"
+        ]
+      ]
+    },
+    "inputs": [
+      "archived-2444.safe"
+    ]
+  },
+  {
+    "metadata": {
+      "version": 2457,
+      "git-rev": "1f716924703f5a8167e4812ebe0fb16991f23484",
+      "date": "Tue Feb 11 22:06:25 2025",
+      "time": 1739333185,
+      "messageEngineToRobotHash": "fedb4b12f1b5b45456aec1629cd0b8cc",
+      "messageRobotToEngineHash": "5a7211095fc4961407e96b9126658317",
+      "build": "DEVELOPMENT",
+      "wifiSig": "ee53ce9bb618a29420dcc1c0be14f3707aa562d2",
+      "rtipSig": "fbd455486f438f959b229ffe95bf5f326646dab3",
+      "bodySig": "fbb9ffb8e3d2cab28ff1df21529c11a80a7c5269"
+    },
+    "sha256": "39e25dff9fc6afe5b527833cd10546b92458c26c5989a91ad3d9e6671d6f5e68",
+    "size": 382416,
+    "records": 186,
+    "nul_offset": 445,
+    "iv": "5114f9e04b768ab30cf661f0f2f6dfe1",
+    "format_version": 2,
+    "model": 7,
+    "hash_oid_der": "0609608648016503040203",
+    "public_modulus_sha256_le": "69c4ac1064f175b74e40dc99f1e73a82fee893c834c30b4fb7f9018a8c3571c5",
+    "rsa_e": 65537,
+    "certificates_verified": 2,
+    "runs": [
+      {
+        "name": "body",
+        "tag": "0x80018000",
+        "first_record": 3,
+        "file_offset": 6168,
+        "pages": 10,
+        "stored_sha256": "c0a51306d4f5b5756ce13b9e18b08bc5592fca4854a6c62eea4ca2e7e4f487ee",
+        "load": "0x18000",
+        "reset_thumb": "0x18825",
+        "vector_address": "0x18020",
+        "crc32_after_header": "0x95d6045",
+        "vector_candidate_offsets": [
+          32
+        ],
+        "image_bytes": 19724,
+        "image_sha256": "ed9014eee9ee595ecc9d69cbc7654c077932c4c76e1aaea3013b41ed4ed3c792"
+      },
+      {
+        "name": "rtip",
+        "tag": "0x1000",
+        "first_record": 13,
+        "file_offset": 26728,
+        "pages": 30,
+        "stored_sha256": "a50ae760bca1c3c4f54a2375bff90c963cb958f09b9d3a9e834bce3d8be73f78",
+        "load": "0x1000",
+        "reset_thumb": "0x1039",
+        "vector_address": "0x1fffe600",
+        "crc32_after_header": "0xe5b6f058",
+        "vector_candidate_offsets": [
+          59732
+        ],
+        "image_bytes": 60800,
+        "image_sha256": "52973f711f5837ba52d0097d72abc91220da1df8fc45e570b1c36c1b067be317"
+      },
+      {
+        "name": "wifi",
+        "tag": "0x40000000",
+        "first_record": 43,
+        "file_offset": 88408,
+        "pages": 141,
+        "stored_sha256": "c4c6def6eec9f90f9aef24b98d0aa220966f58b680432b474c3f3b72228e8141",
+        "inner_sha1": "8702b55364d731cf96da9a022becb7d1698d80cd",
+        "image_sha1": "ee53ce9bb618a29420dcc1c0be14f3707aa562d2",
+        "irom_file_offset": 16,
+        "irom_length": 245104,
+        "inner": {
+          "header_offset": 245120,
+          "entry": "0x40100004",
+          "segments": [
+            {
+              "offset": 245136,
+              "load": "0x40100000",
+              "bytes": 30172
+            },
+            {
+              "offset": 275316,
+              "load": "0x3ffe8000",
+              "bytes": 1960
+            },
+            {
+              "offset": 277284,
+              "load": "0x3ffe87b0",
+              "bytes": 10184
+            }
+          ],
+          "checksum_offset": 287471
+        },
+        "image_bytes": 287536,
+        "image_sha256": "96c411b5892ccefb055961d58f541db91084a2b9c9a3743779e00e898072f8ce"
+      },
+      {
+        "name": "wifi_comment",
+        "tag": "0x4007b800",
+        "first_record": 184,
+        "file_offset": 378304,
+        "pages": 1,
+        "stored_sha256": "181ddbeb9f93cf8ce1bf6074fb9de6480f0687bea762e00935b60719f0b86d64"
+      }
+    ],
+    "stored_scan": {
+      "coordinate": "concatenated encrypted data pages including wifi_comment",
+      "compression_magic_offsets": {
+        "gzip": [],
+        "bzip2": [],
+        "xz": [],
+        "zip": [],
+        "zstd": [],
+        "lz4": []
+      },
+      "valid_legacy_esp_headers": [],
+      "arm_vector_candidates": [],
+      "aligned_16byte_duplicate_occurrences": 0,
+      "printable_runs_ge8": 93,
+      "longest_printable_samples": [
+        [
+          212505,
+          "tRD>[_QQnE@r4"
+        ],
+        [
+          246016,
+          "x/R]=3CR,fr]`"
+        ],
+        [
+          136278,
+          "BYJ59|;>Qv\\/"
+        ]
+      ]
+    },
+    "inputs": [
+      "archived-2457.safe"
+    ]
+  }
+]

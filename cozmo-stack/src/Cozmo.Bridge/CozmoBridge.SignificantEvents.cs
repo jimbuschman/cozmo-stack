@@ -45,6 +45,17 @@ public sealed partial class CozmoBridge
     private DateTimeOffset recognitionSweep;
     private bool batteryLow;
     private bool onCharger;
+    // Robot session 2026-12-16: on the contacts the reading is the charger's (4.6-4.7 V) whatever the battery holds;
+    // 4.7 was taken for "full" while he was really at 4.0 V, and a robot that was not charging looked charged. Keep his
+    // last reading off the contacts, still, a few seconds after leaving them (4.71 fell to 4.01 within that).
+    private DateTimeOffset offContactsSince = DateTimeOffset.MinValue;
+    private (float Volts, DateTimeOffset At)? lastRestingVolts;
+    internal static readonly TimeSpan RestingAfterContacts = TimeSpan.FromSeconds(3);
+    // Robot session 2026-12-17: set on the charger by hand, his last "resting" reading was 4.68 V (he was at 3.86): the
+    // voltage rises before the on-charger flag does, and he was held in the air. A reading counts only once it is this
+    // old with no contacts since, and never while he is picked up.
+    internal static readonly TimeSpan RestingConfirmAfter = TimeSpan.FromSeconds(5);
+    private readonly Queue<(float Volts, DateTimeOffset At)> pendingResting = new();
 
     // Called with the feed lock so the sighting and its recognition stay adjacent.
     private bool FirstRecognitionThisMinute(int id)
@@ -62,6 +73,18 @@ public sealed partial class CozmoBridge
         return true;
     }
 
+    /// <summary>What the battery reading means right now, and his last resting reading off the charger.</summary>
+    internal object BatteryReading(bool connected, RobotState? raw)
+    {
+        (float Volts, DateTimeOffset At)? rest; lock (eventGate) rest = lastRestingVolts;
+        var now = timeProvider.GetUtcNow();
+        string? reading = !connected || raw is null ? null
+            : raw.Has(RobotStatusFlag.IsOnCharger) ? "on the charger: this is the charger's voltage, not how full the battery is; see lastRestingOffCharger"
+            : raw.Has(RobotStatusFlag.AreWheelsMoving) ? "driving: the battery sags under load; read it again when he is still"
+            : "off the charger: the battery's own voltage";
+        return new { reading, lastRestingOffCharger = rest is { } r ? new { volts = Math.Round(r.Volts, 3), ageSeconds = Math.Round((now - r.At).TotalSeconds) } : null };
+    }
+
     private void CliffDetected(CliffReport report) =>
         Add(report.Sensors == CliffSensors.None ? "cliff-cleared" : "cliff-detected", report, report.Timestamp);
     private void UnexpectedMovement(UnexpectedMovementReport report) => Add("unexpected-movement", report, report.Timestamp);
@@ -77,6 +100,14 @@ public sealed partial class CozmoBridge
             outcomeStateTime = timeProvider.GetUtcNow();
             if (contacts != onCharger)
                 Add(contacts ? "on-charger" : "off-charger", new { isOnCharger = contacts }, state.Timestamp);
+            if (contacts) { offContactsSince = DateTimeOffset.MaxValue; pendingResting.Clear(); }
+            else if (onCharger || offContactsSince == DateTimeOffset.MaxValue) offContactsSince = outcomeStateTime;
+            if (!contacts && float.IsFinite(state.BatteryVoltage) && !state.Has(RobotStatusFlag.AreWheelsMoving) &&
+                !state.Has(RobotStatusFlag.IsPickedUp) && outcomeStateTime - offContactsSince >= RestingAfterContacts)
+                pendingResting.Enqueue((state.BatteryVoltage, outcomeStateTime));
+            while (pendingResting.TryPeek(out var r) && outcomeStateTime - r.At >= RestingConfirmAfter)
+                lastRestingVolts = pendingResting.Dequeue();
+            while (pendingResting.Count > 400) pendingResting.Dequeue();
             onCharger = contacts;
             if (low && !batteryLow) Add("low-battery", new { batteryVolts = state.BatteryVoltage }, state.Timestamp);
             batteryLow = low;

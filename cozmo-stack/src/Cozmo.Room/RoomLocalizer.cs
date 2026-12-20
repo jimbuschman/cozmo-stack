@@ -32,12 +32,20 @@ public sealed class RoomLocalizer
     // --- uncertainty model (host policy; tune from floor runs) ---
     // Robot session 2026-12-15 (run 23): at 3% a look-around added 11 deg and a relocalize 22, so with no evidence at all he
     // went from seated on the charger to "lost" (1.9 m / 103 deg) by looking around. Measured keyframe corrections
-    // (12-13..12-15, ~1900 fixes): median 0.6 deg, p90 6 deg. His heading is gyro-based; 1.2% of every turn.
-    internal const double YawPerRad = 0.012;
+    // (12-13..12-15, ~1900 fixes): median 0.6 deg, p90 6 deg. His heading is gyro-based.
+    // Recalibrated 2026-12-19 from charger fixes with no other fix between (12-17..12-19, 19 pairs): after 400-716 deg
+    // of turning his heading was off 0.1-2.2 deg, where 1.2% per turn claimed 13-19 deg. Keyframe corrections are noisier
+    // than charger fixes. Position stays: the worst real errors ran 14-20% of distance driven, which the model matches
+    // (0.8-1.6x); the excess came from the heading term growing with every turn. 0.6% of every turn.
+    internal const double YawPerRad = 0.006;
     internal const double YawPerMm = 0.00002;          // heading creep while driving straight, rad per mm
     internal const double PosPerMm = 0.02;             // wheel slip: 2% of distance driven
     internal const double DelocPosMm = 80, DelocYawRad = 15 * Math.PI / 180;   // delocalized on the treads (tip, frame mismatch)
     internal const double LiftedPosMm = 300, LiftedYawRad = 30 * Math.PI / 180; // lifted and put back without a new origin
+    // Picked up and carried (seconds in the air): set down anywhere in the room, facing anywhere. docs/docking-design.md
+    // rule 7: his room pose is never discarded, only widened; where he was picked up stays the best guess and a look
+    // (charger, a known view) corrects it.
+    internal const double CarriedPosMm = 1000, CarriedYawRad = Math.PI;
 
     // --- state thresholds ---
     internal const double LocalizedPosMm = 60, LocalizedYawRad = 6 * Math.PI / 180;
@@ -55,6 +63,21 @@ public sealed class RoomLocalizer
     internal const double TightGateFloorMm = 40;
 
     private readonly object _gate = new();
+
+    /// <summary>
+    /// Runs <paramref name="work"/> holding the localizer's lock, only if no other thread holds it now: false, and nothing run,
+    /// when it is busy. For a thread that must never wait (the engine's): the lock is held for seconds while the map is
+    /// re-optimized after a fix (<see cref="Settle"/>). <paramref name="work"/> may call the localizer (the lock is re-entrant).
+    /// </summary>
+    public bool TryRun(Action work)
+    {
+        if (!Monitor.TryEnter(_gate)) return false;
+        try { work(); return true; }
+        finally { Monitor.Exit(_gate); }
+    }
+
+    /// <summary>Runs <paramref name="work"/> holding the localizer's lock, waiting for it as long as it takes.</summary>
+    public void Run(Action work) { lock (_gate) work(); }
     private readonly Dictionary<uint, Pose2> _links = new(); // engine origin -> room
     private readonly Queue<RoomEvidence> _recent = new();
     private readonly Dictionary<string, DateTimeOffset> _lastLogged = new();
@@ -64,6 +87,15 @@ public sealed class RoomLocalizer
     private Pose2? _engine;
     private double _sp = double.PositiveInfinity, _sy = double.PositiveInfinity;
     private bool _lifted, _wasOnTreads = true;
+    private DateTimeOffset _offTreadsAt = DateTimeOffset.MinValue;
+    /// <summary>Off his treads this briefly he tipped where he stood rather than being carried: robot trials 2026-12-19 tipped
+    /// forward on the charger ramp, 0.33 s off the treads, and lost his room pose as if picked up. Lifting and setting him
+    /// down by hand takes seconds.</summary>
+    internal static readonly TimeSpan TipMaxOffTreads = TimeSpan.FromSeconds(1.5);
+    private bool TippedLocked(DateTimeOffset at) => at - _offTreadsAt <= TipMaxOffTreads;
+    /// <summary>Where he was in the room, and how sure, as he left his treads: a short time in the air (a tread off a rug
+    /// edge, a tip) puts him back there, widened, whatever engine origins came and went meanwhile.</summary>
+    private (Pose2 Room, double Sp, double Sy)? _beforeLift;
     private Pose2? _hint; private string? _hintReason;
     private DateTimeOffset? _onChargerSince; private bool _onChargerApplied;
     private readonly List<Candidate> _candidates = new();
@@ -130,23 +162,36 @@ public sealed class RoomLocalizer
         lock (_gate)
         {
             _lastTickAt = t.At;
-            if (!t.OnTreads) { _lifted = true; _chainBroken = true; _trackAt = DateTimeOffset.MinValue; }
+            if (!t.OnTreads)
+            {
+                if (_wasOnTreads && !_lifted)
+                {
+                    _offTreadsAt = t.At;
+                    _beforeLift = _haveOrigin && _links.TryGetValue(_origin, out var liftLink) && _engine is { } liftEngine && double.IsFinite(_sp)
+                        ? (liftLink.Compose(liftEngine), _sp, _sy) : null;
+                }
+                _lifted = true; _chainBroken = true; _trackAt = DateTimeOffset.MinValue;
+            }
             if (!_haveOrigin) { _origin = t.OriginId; _haveOrigin = true; _engine = t.EnginePose; if (_room is not null && t.OnTreads) StartFloating(t.EnginePose, t.At); }
             else if (t.OriginId != _origin) OriginChanged(t);
+            else if (t.OnTreads && !_wasOnTreads && _lifted && Landed(t)) { }
             else if (_engine is { } last && _links.ContainsKey(_origin))
             {
                 if (t.OnTreads && _wasOnTreads)
                 {
                     double d = last.DistanceTo(t.EnginePose), turn = last.HeadingTo(t.EnginePose);
                     _distSinceNode += d; _turnSinceNode += turn;
+                    _distSinceCharger += d; _turnSinceCharger += turn;
+                    _loggedDist += d; _loggedTurn += turn;
                     _sy += YawPerRad * turn + YawPerMm * d;
                     _sp += PosPerMm * d + d * Math.Sin(Math.Min(_sy, Math.PI / 2));
                 }
                 else if (t.OnTreads && !_wasOnTreads)
                 {
-                    // Back on the treads in the same origin: where he was set down is a guess.
-                    _sp += LiftedPosMm; _sy += LiftedYawRad;
-                    Log(new(t.At, "put-down-same-origin", true, $"widened to {_sp:F0} mm / {Deg(_sy):F0} deg"));
+                    // Back on the treads in the same origin: where he was set down is a guess; after a tip, a near one.
+                    bool tipped = TippedLocked(t.At);
+                    _sp += tipped ? DelocPosMm : LiftedPosMm; _sy += tipped ? DelocYawRad : LiftedYawRad;
+                    Log(new(t.At, tipped ? "tipped" : "put-down-same-origin", true, $"{(tipped ? "tipped where he stood; " : "")}widened to {_sp:F0} mm / {Deg(_sy):F0} deg"));
                 }
             }
             _engine = t.EnginePose;
@@ -166,11 +211,79 @@ public sealed class RoomLocalizer
         if (changed is not null) RoomChanged?.Invoke(changed);
     }
 
+    /// <summary>
+    /// His wheels turned for <paramref name="wheelMm"/> while his body did not follow (a bump, a stall at the charger's
+    /// ramp lip). Odometry counted ground he never covered, so his certainty drops by that much. Robot trial 2026-12-17:
+    /// treads slipping at the ramp lip walked his estimate 54 mm past the seat while he stayed 15 mm sure, so three correct
+    /// charger sightings (73-124 mm off) were thrown away as disagreeing and he seated 103 mm from where he believed.
+    /// <para>Calibrated on the robot (sessions 2026-12-18/19, 9 stretches between charger fixes with 40-368 mm of slip):
+    /// when the engine's unexpected-movement response rewinds his pose to before the stall (<paramref name="rewound"/>:
+    /// the reaction is on and the side is known), the slip left no error worth the name (100 mm of slip: 3 mm off at the
+    /// next charger fix; 368 mm: 27 mm; 40 mm: 26 mm over a 1.5 m drive). Not rewound (a stall backing up the ramp, the
+    /// reaction held off while docking), the error was most of the slip (44 to 42 mm, 80 to 47, 88 to 42, 173 to 193,
+    /// 193 to 169). Seed 291 (2026-12-19): a rewound 194 mm bump on an away drive took him from 64 mm to 258 mm, "lost"
+    /// before go-home, and the next charger fix moved him 0.4 mm.</para>
+    /// </summary>
+    internal const double RewoundSlipFraction = 0.1;
+
+    public void Slipped(DateTimeOffset at, double wheelMm, bool rewound = false)
+    {
+        if (!(wheelMm > 0)) return;
+        lock (_gate)
+        {
+            if (!double.IsFinite(_sp)) return;
+            double add = rewound ? RewoundSlipFraction * wheelMm : wheelMm;
+            string since = SinceLoggedLocked();
+            _sp += add; _sy += YawPerMm * add; _slipSinceNode += add;
+            Log(new(at, "slipped", true, rewound
+                ? FormattableString.Invariant($"wheels turned {wheelMm:F0} mm without him moving; the engine put his pose back to before the stall, so +{add:F0} mm{since}; now {_sp:F0} mm / {Deg(_sy):F1} deg")
+                : FormattableString.Invariant($"wheels turned {wheelMm:F0} mm without him moving (pose not rewound): +{add:F0} mm{since}; now {_sp:F0} mm / {Deg(_sy):F1} deg")));
+        }
+    }
+
+
+    /// <summary>
+    /// Back on his treads after leaving them with a room pose: put him back where he left them, widened, whatever engine
+    /// origins came and went meanwhile (docs/docking-design.md rule 7: never discarded, only widened and corrected).
+    /// Robot trial 2026-12-19 (seed 281): 0.2 s in the air as a tread dropped off a rug edge; the engine made a new origin
+    /// as he left the treads and another as he landed, his room pose was wiped and every later trip was lost. Back within
+    /// <see cref="TipMaxOffTreads"/> he tipped or bounced where he stood (widened as for any delocalization); longer, he
+    /// may have been carried anywhere (widened to <see cref="CarriedPosMm"/>, heading unknown), and the pose where he left
+    /// the treads stays his best guess until a look places him.
+    /// </summary>
+    private bool Landed(RobotTick t)
+    {
+        if (_beforeLift is not { } b) return false;
+        _beforeLift = null; _lifted = false;
+        bool brief = TippedLocked(t.At);
+        if (brief)
+        {
+            _links[_origin] = b.Room.Compose(t.EnginePose.Inverse());
+            if (!_floating) { _hint = null; _hintReason = null; }
+        }
+        else
+        {
+            // Carried: what he sees next is mapped in a segment of its own around the guess (joined to the room when he
+            // recognises a place), and the guess itself stays his best estimate, widened.
+            _hint = b.Room; _hintReason = "where he was picked up";
+            StartFloating(t.EnginePose, t.At);
+        }
+        _sp = b.Sp + (brief ? DelocPosMm : CarriedPosMm); _sy = b.Sy + (brief ? DelocYawRad : CarriedYawRad); _delocSinceNode = true;
+        double seconds = (t.At - _offTreadsAt).TotalSeconds;
+        Log(new(t.At, brief ? "tipped" : "put-down", true, brief
+            ? FormattableString.Invariant($"back on his treads after {seconds:F1} s in the air (origin {_origin}): put back at {Fmt(b.Room)}; now {_sp:F0} mm / {Deg(_sy):F0} deg")
+            : FormattableString.Invariant($"set down after {seconds:F1} s off his treads (origin {_origin}): best guess is where he was picked up, {Fmt(b.Room)}, widened to {_sp:F0} mm / {Deg(_sy):F0} deg until a look places him")));
+        return true;
+    }
+
     private void OriginChanged(RobotTick t)
     {
         uint old = _origin;
         _origin = t.OriginId;
         _candidates.Clear(); _onChargerSince = null; _onChargerApplied = false;
+        if (t.OnTreads && _lifted && Landed(t)) return;
+        // In the air the engine may change origins more than once; where he lands decides (Landed).
+        if (!t.OnTreads && _lifted && _beforeLift is not null) return;
         if (_links.ContainsKey(_origin))
         {
             _sp += DelocPosMm; _sy += DelocYawRad;
@@ -181,9 +294,16 @@ public sealed class RoomLocalizer
             var lastRoom = oldLink.Compose(lastEngine);
             if (_lifted)
             {
-                _hint = lastRoom; _hintReason = "last room pose before he was picked up";
-                _sp = _sy = double.PositiveInfinity;
-                Log(new(t.At, "lost-after-pickup", true, $"origin {old}->{_origin}; hint {Fmt(lastRoom)}"));
+                // A tip in place (back on the treads within TipMaxOffTreads) did not move him (docs/docking-design.md rule 1:
+                // keep the best info): carry the pose across, widened as for any delocalization. Picked up and set down is a
+                // guess only, as before.
+                bool tipped = t.OnTreads && TippedLocked(t.At);
+                if (!tipped) { _hint = lastRoom; _hintReason = "last room pose before he was picked up"; }
+                if (tipped) { _links[_origin] = lastRoom.Compose(t.EnginePose.Inverse()); _sp += DelocPosMm; _sy += DelocYawRad; _delocSinceNode = true; }
+                else _sp = _sy = double.PositiveInfinity;
+                Log(new(t.At, tipped ? "tipped" : "lost-after-pickup", true, tipped
+                    ? $"origin {old}->{_origin}; tipped where he stood at {Fmt(lastRoom)}; now {_sp:F0} mm / {Deg(_sy):F0} deg"
+                    : $"origin {old}->{_origin}; hint {Fmt(lastRoom)}"));
             }
             else
             {
@@ -219,7 +339,7 @@ public sealed class RoomLocalizer
         _sp = OnChargerPosMm; _sy = OnChargerYawRad;
         _hint = null; _candidates.Clear();
         SetFix("on-charger", t.At);
-        Log(new(t.At, "on-charger", true, $"seated: {Fmt(robotRoom)}{before}"));
+        Log(new(t.At, "on-charger", true, $"seated: {Fmt(robotRoom)}{before}{SinceCharger()}"));
         return created;
     }
 
@@ -269,7 +389,7 @@ public sealed class RoomLocalizer
                 }
                 double moved = have.DistanceTo(_links[_origin].Compose(s.RobotInOrigin)), turned = Deg(have.HeadingTo(_links[_origin].Compose(s.RobotInOrigin)));
                 SetFix("charger", s.At);
-                LogLimited(new(s.At, "charger-fix", true, $"range {range:F0} mm; moved {moved:F1} mm, {turned:F1} deg; now {_sp:F0} mm / {Deg(_sy):F1} deg"));
+                LogLimited(new(s.At, "charger-fix", true, $"range {range:F0} mm; moved {moved:F1} mm, {turned:F1} deg; now {_sp:F0} mm / {Deg(_sy):F1} deg{SinceCharger()}"));
                 return;
             }
 
@@ -393,7 +513,7 @@ public sealed class RoomLocalizer
     public Pose2? ToRoom(uint origin, Pose2 engine) { lock (_gate) return origin == _origin && !_floating && _links.TryGetValue(origin, out var l) ? l.Compose(engine) : null; }
 
     /// <summary>The engine pose in the current origin for a room pose (null without a link).</summary>
-    public Pose2? ToEngine(Pose2 room) { lock (_gate) return _haveOrigin && !_floating && _links.TryGetValue(_origin, out var l) ? l.Inverse().Compose(room) : null; }
+    public Pose2? ToEngine(Pose2 room) { lock (_gate) return _haveOrigin && (!_floating || double.IsFinite(_sp)) && _links.TryGetValue(_origin, out var l) ? l.Inverse().Compose(room) : null; }
 
     /// <summary>
     /// A visual measurement of his room pose at a frame. <paramref name="sigmaPos"/> = infinity for a heading-only
@@ -472,7 +592,11 @@ public sealed class RoomLocalizer
     private KeyframeStore? _store;
     private int _nextFrameNode = FrameNodeBase;
     private int? _node; private Pose2 _engineAtNode; private uint _nodeOrigin;
-    private double _distSinceNode, _turnSinceNode;
+    private double _distSinceNode, _turnSinceNode, _slipSinceNode;
+    // Robot trials 2026-12-16: the uncertainty model said 21 deg after a search where charger sightings then corrected
+    // 0-3 deg. To set YawPerRad / PosPerMm from data, every charger fix reports the motion since the previous one.
+    private double _distSinceCharger, _turnSinceCharger;
+    private string SinceCharger() { var t = FormattableString.Invariant($"; since last charger fix: drove {_distSinceCharger:F0} mm, turned {Deg(_turnSinceCharger):F0} deg"); _distSinceCharger = _turnSinceCharger = 0; return t; }
     private bool _chainBroken, _delocSinceNode;
     private bool _floating;
     private readonly HashSet<int> _floatIds = new();
@@ -536,13 +660,13 @@ public sealed class RoomLocalizer
         if (_node is { } prev && _graph.Contains(prev) && prev != id && !_chainBroken)
         {
             var z = _nodeOrigin == origin ? _engineAtNode.Inverse().Compose(engineAtFrame) : _graph[prev].Inverse().Compose(guess);
-            double sp = OdoFloorMm + PosPerMm * _distSinceNode + (_delocSinceNode ? DelocPosMm : 0);
+            double sp = OdoFloorMm + PosPerMm * _distSinceNode + _slipSinceNode + (_delocSinceNode ? DelocPosMm : 0);
             double sy = OdoFloorRad + YawPerRad * _turnSinceNode + YawPerMm * _distSinceNode + (_delocSinceNode ? DelocYawRad : 0);
             _graph.AddEdge(new GraphEdge(prev, id, z, sp, sy, "odometry"));
         }
         if (_floating) _floatIds.Add(id);
         _node = id; _engineAtNode = engineAtFrame; _nodeOrigin = origin;
-        _distSinceNode = _turnSinceNode = 0; _chainBroken = _delocSinceNode = false;
+        _distSinceNode = _turnSinceNode = _slipSinceNode = 0; _chainBroken = _delocSinceNode = false;
     }
 
     /// <summary>
@@ -558,10 +682,11 @@ public sealed class RoomLocalizer
         if (relink && _node is { } n && _nodeOrigin == _origin && u.TryGetValue(n, out var nu) && _engine is { } e)
         {
             _links[_origin] = _graph[n].Compose(_engineAtNode.Inverse());
-            _sp = nu.SigmaPosMm + PosPerMm * _distSinceNode;
+            _sp = nu.SigmaPosMm + PosPerMm * _distSinceNode + _slipSinceNode;
             _sy = nu.SigmaYawRad + YawPerRad * _turnSinceNode;
             if (_floating) { _floating = false; _floatIds.Clear(); Log(new(at, "segment-joined", true, "what he mapped while lost joined the room")); }
         }
+        if (!_floating) DropUnplacedViews(at, u);
         return added is null || !dropped.Contains(added);
     }
 
@@ -660,8 +785,26 @@ public sealed class RoomLocalizer
             // Views the graph lost (thinned while the bridge was down) are not kept as nodes.
             var views = (_store?.All() ?? []).Select(k => k.Id).ToHashSet();
             foreach (var id in _graph.Nodes.Keys.Where(id => id != PoseGraph.Anchor && id < FrameNodeBase && !views.Contains(id)).ToList()) _graph.RemoveNode(id);
-            _store?.Update(_graph.Nodes, _graph.Uncertainty());
+            var u = _graph.Uncertainty();
+            DropUnplacedViews(DateTimeOffset.UtcNow, u);
+            _store?.Update(_graph.Nodes, u);
         }
+    }
+
+    /// <summary>
+    /// Robot session 2026-12-17: lost across the room, he saved 12 views; carried to the charger (a pickup breaks the
+    /// odometry chain), his segment was declared joined though nothing tied those views to the room. They stayed in his
+    /// map beside the charger with no room pose. A view with no chain to the room (and not in a live floating segment)
+    /// can never be placed: drop it.
+    /// </summary>
+    private void DropUnplacedViews(DateTimeOffset at, IReadOnlyDictionary<int, (double SigmaPosMm, double SigmaYawRad)> u)
+    {
+        if (_store is null) return;
+        var gone = _store.All().Select(k => k.Id).Where(id => !u.ContainsKey(id) && !(_floating && _floatIds.Contains(id))).ToHashSet();
+        if (gone.Count == 0) return;
+        foreach (var id in gone) { _graph.RemoveNode(id); if (_node == id) { _node = null; _chainBroken = true; } }
+        _store.RemoveAll(k => gone.Contains(k.Id));
+        Log(new(at, "views-dropped", true, $"{gone.Count} view(s) saved while lost had nothing tying them to the room; removed"));
     }
 
     public static string GraphPathFor(string filesPath, uint serial) => Path.Combine(filesPath, "room", $"{serial:X8}.graph.bin");
@@ -726,8 +869,18 @@ public sealed class RoomLocalizer
         Log(e);
     }
 
+    // What his doubt grew by from driving and turning since the last piece of evidence was logged: the growth itself is
+    // never logged (every tick), so a slip line used to look as if a 9 mm slip had doubled him (seed 291: 204 -> 409 mm).
+    private double _loggedSp = double.NaN, _loggedDist, _loggedTurn;
+    private string SinceLoggedLocked()
+    {
+        if (!double.IsFinite(_loggedSp) || !double.IsFinite(_sp) || _sp - _loggedSp < 1) return "";
+        return FormattableString.Invariant($" (and +{_sp - _loggedSp:F0} mm from {_loggedDist:F0} mm driven, {Deg(_loggedTurn):F0} deg turned since {_loggedSp:F0} mm)");
+    }
+
     private void Log(RoomEvidence e)
     {
+        _loggedSp = _sp; _loggedDist = 0; _loggedTurn = 0;
         _recent.Enqueue(e);
         while (_recent.Count > 16) _recent.Dequeue();
         Evidence?.Invoke(e);

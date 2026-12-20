@@ -1,0 +1,376 @@
+{
+  "head": "dfba5f6e96a121ec2cd440c7db0e78e8dd4c5d9f",
+  "refs": [
+    "dfba5f6e96a121ec2cd440c7db0e78e8dd4c5d9f refs/heads/main"
+  ],
+  "commit_count": 1,
+  "roots": [
+    "dfba5f6e96a121ec2cd440c7db0e78e8dd4c5d9f"
+  ],
+  "header_commit_membership": {
+    "6ced81297ac14067662acbed79cecac7f5eacd28": false,
+    "11a52d6a4f2c5d89cef7085b836e8d0f2525808b": false,
+    "e541e4247376d7945fd42a82a826b443effbeff2": false,
+    "44c8d8a1d3a2b09b54da0ff4b6ceee75ec66e267": false,
+    "c363ccc897bc3748d234f80c21e4c8a33757d063": false,
+    "6ef227df0d64427f95cb943e01d8ac3956646e4d": false,
+    "408d28a7f6e68cbb5b29c1dcd8c8db2b38f9c8ce": false,
+    "65bb3ca4538cff3ae0ccf6c215403b84b461b3b9": false,
+    "1f716924703f5a8167e4812ebe0fb16991f23484": false
+  },
+  "scanned_blobs": 20623,
+  "scanned_bytes": 596905181,
+  "missing_objects": 0,
+  "missing_firmware_examples": [],
+  "submodule_urls": [
+    "git@github.com:anki/DAS-Client.git",
+    "git@github.com:anki/anki-audio.git",
+    "git@github.com:anki/victor-python-sdk-private.git"
+  ],
+  "raw_input_sha1_matches": [],
+  "historical_packages": [],
+  "elf_revisions_by_representative_path": {},
+  "terms": {
+    "cozmo-one": {
+      "distinct_matching_blobs": 31,
+      "examples": [
+        [
+          "9ea49fb4f7f932146d6ce84afb0a55d4689a1d1d",
+          "README.md"
+        ],
+        [
+          "6507f10afb73fd59585ff8c840830bd1d91d78cd",
+          "apps/Scratch/index.html"
+        ],
+        [
+          "f3e9c6742ffd64d7608f60500784b64e0da628e6",
+          "apps/Scratch/lib/vm/dist/web/scratch-vm.js"
+        ],
+        [
+          "6569214149c2d555ebf71516bf41756a8a628d92",
+          "apps/Scratch/lib/vm/dist/web/scratch-vm.min.js"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "cozmo.safe": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "cboot": {
+      "distinct_matching_blobs": 3,
+      "examples": [
+        [
+          "b60f575cc2d7df8b9aac5323b1f8e1fec8ec0e20",
+          "apps/Scratch/extra/images/framing_cardMyProject_basic.svg"
+        ],
+        [
+          "4aca7da75727253de09705e4d2a704f7ce3be90d",
+          "project/buildScripts/create_boot_strings.py"
+        ],
+        [
+          "448268cb1dba13287d723f31741ef2faed4dbc01",
+          "unity/Cozmo/Assets/Scripts/SharedScripts/Startup/StartupManager.cs"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "wifiSig": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "rtipSig": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "bodySig": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "ESP8266": {
+      "distinct_matching_blobs": 1,
+      "examples": [
+        [
+          "000a6328f2ca70f8b0b969b79c29b126967fd2d4",
+          "python/testbench/serRadio.py"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "Xtensa": {
+      "distinct_matching_blobs": 3,
+      "examples": [
+        [
+          "60b4eee0f8abbaec9ea0b85d2be30925e27dbe3c",
+          "Vagrantfile"
+        ],
+        [
+          "d622a44e551f209d5e8c5462b3fe53a162f7b330",
+          "lib/das-client/testing/gtest/build-aux/config.guess"
+        ],
+        [
+          "c894da45500c4af1bf5688e713a8895622d18182",
+          "lib/das-client/testing/gtest/build-aux/config.sub"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 1
+    },
+    "KL02": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "MK02": {
+      "distinct_matching_blobs": 3,
+      "examples": [
+        [
+          "2695896c8076e7c13de6871bbcb60aef550a1932",
+          "lib/util/tools/simpleperf/doc/report.html"
+        ],
+        [
+          "0684a71f00ba1a38d1cd9e2237a6001300a82eef",
+          "lib/util/tools/simpleperf/doc/report_bottleneck.html"
+        ],
+        [
+          "9679c1382b889911547c61363cdb61d3c6e89b7e",
+          "lib/util/tools/simpleperf/inferno/inferno.b64"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "nRF51822": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "AppConnectConfigString": {
+      "distinct_matching_blobs": 1,
+      "examples": [
+        [
+          "12d3f10e68e522f9d6fa70c3b54b906f2b50b3e2",
+          "tools/cozmo-ble-ios/CozmoWifiPOC/AppDelegate.mm"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "AppConnectConfigFlags": {
+      "distinct_matching_blobs": 1,
+      "examples": [
+        [
+          "12d3f10e68e522f9d6fa70c3b54b906f2b50b3e2",
+          "tools/cozmo-ble-ios/CozmoWifiPOC/AppDelegate.mm"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "AppConnectGetRobotIP": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "factory firmware": {
+      "distinct_matching_blobs": 6,
+      "examples": [
+        [
+          "61ac46c1f68576410fc7a04373a5e414803bb981",
+          "animProcess/src/cozmoAnim/faceDisplay/faceDebugDraw.cpp"
+        ],
+        [
+          "a83eab640344b08315f77e1fc74e9cf5e60f134b",
+          "engine/robotInitialConnection.cpp"
+        ],
+        [
+          "7b36d1fa2b7ec33fa46f774c6d6abdcbb4d85ff7",
+          "robot/clad/src/clad/robotInterface/messageRobotToEngine.clad"
+        ],
+        [
+          "c704a79853636616a5a69ecd61578e707dd820c8",
+          "robot/clad/src/clad/types/factoryFWOnly.clad"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "recovery firmware": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "firmware update": {
+      "distinct_matching_blobs": 3,
+      "examples": [
+        [
+          "a83eab640344b08315f77e1fc74e9cf5e60f134b",
+          "engine/robotInitialConnection.cpp"
+        ],
+        [
+          "a60d101cfeb31647f3239d00a1e76739315930e8",
+          "unity/Cozmo/Assets/Scripts/SharedScripts/ConnectIntro/ConnectionFlowController.cs"
+        ],
+        [
+          "624a02d0ce1b51c98c48532131aef4a55ff86445",
+          "unity/Cozmo/Assets/Scripts/SharedScripts/ConnectIntro/UpdateFirmwareScreen.cs"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "firmware packaging": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "bootloader": {
+      "distinct_matching_blobs": 27,
+      "examples": [
+        [
+          "b3c78807366a2542c83bbdc69b1079e121eb5e8f",
+          "crypto/aes.cpp"
+        ],
+        [
+          "aaaa7021b0d3393f21e1238f719d29fef066d42d",
+          "lib/util/tools/simpleperf/repo.prop"
+        ],
+        [
+          "8b26c9505c09cafaa6601cefec40288e1d4fca1a",
+          "robot/README.md"
+        ],
+        [
+          "07ef6e8ab0009e7c1b998d029e51615ea2f35892",
+          "robot/cube_firmware/sdk/app_modules/src/app_spotar/app_spotar.c"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "manufacturing": {
+      "distinct_matching_blobs": 9,
+      "examples": [
+        [
+          "35261c45a70b3c110dc5dc3ac0685bc0fed31f09",
+          "clad/src/clad/types/nvStorageTypes.clad"
+        ],
+        [
+          "4ee2e51a36531452787bf14687c7f4fc09ad7a77",
+          "engine/components/nvStorageComponent.cpp"
+        ],
+        [
+          "a83eab640344b08315f77e1fc74e9cf5e60f134b",
+          "engine/robotInitialConnection.cpp"
+        ],
+        [
+          "1be524b0d8da9c4749e4fe4fde8bb3c91e693a84",
+          "engine/robotToEngineImplMessaging.cpp"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "diagnostic": {
+      "distinct_matching_blobs": 125,
+      "examples": [
+        [
+          "3a9e0c5f6bd55b326abc387914b4fd40dc3301c7",
+          "animProcess/src/cozmoAnim/animEngine.cpp"
+        ],
+        [
+          "a1980f28efaeeb2fe670d1a9614702bab95281e8",
+          "coretech/common/engine/utils/helpers/includeFstream.h"
+        ],
+        [
+          "1a1fb2863f277c8b58230dbee2371d32b1e08cc7",
+          "coretech/common/engine/utils/helpers/includeIostream.h"
+        ],
+        [
+          "9bcfd8f97ae3bcc7ad789380f702500d7015eb68",
+          "coretech/common/shared/sharedMatlabInterface.h"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "aes_cfb_decode": {
+      "distinct_matching_blobs": 3,
+      "examples": [
+        [
+          "b3c78807366a2542c83bbdc69b1079e121eb5e8f",
+          "crypto/aes.cpp"
+        ],
+        [
+          "4bb49cce758e53526e3d666abc966f6c64ced8fa",
+          "crypto/aes.h"
+        ],
+        [
+          "7ddc825b33d90e63bf13f514b833aa1a03b26b2a",
+          "crypto/packet.cpp"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "verify_cert": {
+      "distinct_matching_blobs": 5,
+      "examples": [
+        [
+          "4a1991d5a160fcd0799f2066c4bce10601719c91",
+          "crypto/rsa_pss.cpp"
+        ],
+        [
+          "88a546199d6e5935a26c83e5d19dec6c273c8766",
+          "crypto/rsa_pss.h"
+        ],
+        [
+          "0bb8e40320d2d7c1a551406378c7a378d22b4f1c",
+          "robot/syscon/boot/main.cpp"
+        ],
+        [
+          "7f0f3581e92cde421f77ff166ddc4e6377dfb36a",
+          "robot/syscon/crypto/rsa_pss.cpp"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "factory_upgrade": {
+      "distinct_matching_blobs": 0,
+      "examples": [],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    },
+    "syscon.dfu": {
+      "distinct_matching_blobs": 2,
+      "examples": [
+        [
+          "a246a62fec3e681839c92472577ccea771578d4a",
+          "robot/dfu.sh"
+        ],
+        [
+          "af3fa3ebc4f5b02fe7b870ec57819aa3a93b03a3",
+          "robot/syscon/syscon.uvprojx"
+        ]
+      ],
+      "matching_commit_messages": 0,
+      "representative_paths_with_name": 0
+    }
+  }
+}

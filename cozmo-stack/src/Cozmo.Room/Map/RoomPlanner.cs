@@ -16,7 +16,7 @@ public sealed record Frontier(int Id, (double X, double Y) Centroid, int Size, P
 public static class RoomPlanner
 {
     public const double RobotRadiusMm = 40, MarginMm = 20, DropMarginMm = 60, MaxLegMm = 400;
-    public const double UnknownCost = 6, NearObstacleCost = 3;
+    public const double UnknownCost = 6, NearObstacleCost = 3, EscapeCost = 10;
     public static readonly TimeSpan StaleAfter = TimeSpan.FromHours(2);
 
     private static readonly (int Di, int Dj, double Cost)[] Steps =
@@ -28,6 +28,7 @@ public static class RoomPlanner
         private readonly GridSnapshot _g;
         private readonly HashSet<(int, int)> _blocked = new();
         private readonly HashSet<(int, int)> _near = new();
+        private readonly HashSet<(int, int)> _escape = new();
         public UnknownPolicy Policy { get; }
         public (int MinI, int MinJ, int MaxI, int MaxJ) Bounds { get; private set; }
 
@@ -50,8 +51,21 @@ public static class RoomPlanner
                         else if (d <= rr + 1.5) _near.Add((cell.I + di, cell.J + dj));
                     }
             }
-            // He is where he is: never let inflation wall him in at his own cell.
-            if (keepClear is { } k) _blocked.Remove(k);
+            // He is where he is: never let inflation wall him in. Robot trials 2026-12-17: a bump put an obstacle at his
+            // nose, its margin covered every cell around him, and go-home found "no way there" after 0 mm. Within one
+            // margin of where he stands, cells blocked only by margin (not obstacles or drops themselves) stay passable
+            // at a high cost, so he can back or turn away from what he touched but never plan into it.
+            if (keepClear is (int, int) k)
+            {
+                _blocked.Remove(k);
+                for (int di = -r; di <= r; di++)
+                    for (int dj = -r; dj <= r; dj++)
+                    {
+                        var c = (k.Item1 + di, k.Item2 + dj);
+                        if (Math.Sqrt(di * di + dj * dj) > r || !_blocked.Contains(c) || g[c.Item1, c.Item2] is CellState.Occupied or CellState.Drop) continue;
+                        _blocked.Remove(c); _escape.Add(c);
+                    }
+            }
             Bounds = minI == int.MaxValue ? (int.MaxValue / 2, int.MaxValue / 2, int.MinValue / 2, int.MinValue / 2) : (minI - 25, minJ - 25, maxI + 25, maxJ + 25);
             if (keepClear is { } kc) Include(kc);
         }
@@ -62,7 +76,8 @@ public static class RoomPlanner
 
         public bool Blocked(int i, int j) => _blocked.Contains((i, j)) || (Policy == UnknownPolicy.Avoid && _g[i, j] == CellState.Unknown);
         public double Cost(int i, int j) =>
-            Blocked(i, j) ? double.PositiveInfinity : (_g[i, j] == CellState.Unknown ? UnknownCost : 1) * (_near.Contains((i, j)) ? NearObstacleCost : 1);
+            Blocked(i, j) ? double.PositiveInfinity : (_g[i, j] == CellState.Unknown ? UnknownCost : 1) *
+            (_escape.Contains((i, j)) ? EscapeCost : _near.Contains((i, j)) ? NearObstacleCost : 1);
         public bool Unknown(int i, int j) => _g[i, j] == CellState.Unknown;
         public bool InBounds(int i, int j) => i >= Bounds.MinI && i <= Bounds.MaxI && j >= Bounds.MinJ && j <= Bounds.MaxJ;
     }

@@ -71,6 +71,7 @@ public class RoomGraphPipelineTests(ITestOutputHelper output)
 
         // Picked up and set down 30 cm away, turned; the engine starts origin 2 at identity.
         Tick(l, 1, p, onTreads: false);
+        _t += 2; // carried: off the treads longer than a tip (RoomLocalizer.TipMaxOffTreads)
         var truth = p.Compose(new Pose2(300, 0, 0.6));
         Tick(l, 2, Pose2.Identity);
         Assert.Equal(RoomLocalization.Lost, l.Snapshot().State);
@@ -104,6 +105,87 @@ public class RoomGraphPipelineTests(ITestOutputHelper output)
         foreach (var k in later) output.WriteLine($"  view {k.Id} at {k.RoomPose}, {k.SigmaPosMm:F0} mm");
         var now = l.Snapshot().RoomPose!.Value;
         Assert.True(now.DistanceTo(truth.Compose(e)) < 40, $"he is {now.DistanceTo(truth.Compose(e)):F0} mm off");
+    }
+
+    [Fact]
+    public void Views_saved_while_lost_are_dropped_when_he_is_carried_to_the_charger_without_recognising_anything()
+    {
+        // Robot session 2026-12-17: lost under furniture across the room, he saved 12 views; carried to the charger,
+        // they were declared "joined the room" with no chain to it, and stayed in his map beside the charger, unplaced.
+        var room = new SyntheticRoom();
+        var elsewhere = new SyntheticRoom(seed: 99); // a part of the room he has never mapped
+        var (l, s, v) = Seated();
+        var p = RoomLocalizer.Docked.Compose(new Pose2(200, 0, 0));
+        for (int i = 0; i < 20; i++) Tick(l, 1, RoomLocalizer.Docked.Compose(new Pose2(10 * (i + 1), 0, 0)));
+        v.Process(Now, 1, p, 0, room.See(p, 0));
+        int known = s.Count;
+        Tick(l, 1, p, onTreads: false);
+        _t += 2; // carried: off the treads longer than a tip (RoomLocalizer.TipMaxOffTreads)
+        Tick(l, 2, Pose2.Identity);
+        Assert.Equal(RoomLocalization.Lost, l.Snapshot().State);
+        var e = Pose2.Identity; int floating = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            e = Drive(l, 2, e, 160);
+            if (v.Process(Now, 2, e, 0, elsewhere.See(e, 0)).KeyframeAdded is { } id && l.IsFloating(id)) floating++;
+        }
+        Assert.True(floating >= 1, "he saved views while lost");
+        Assert.Equal(RoomLocalization.Lost, l.Snapshot().State);
+        // Carried to the charger and set on it.
+        Tick(l, 2, e, onTreads: false);
+        _t += 2; // carried: off the treads longer than a tip (RoomLocalizer.TipMaxOffTreads)
+        _t += 1; l.Tick(new(Now, 3, Pose2.Identity, true, true, false));
+        _t += 1.5; l.Tick(new(Now, 3, Pose2.Identity, true, true, false));
+        _t += 0.5; l.Tick(new(Now, 3, Pose2.Identity, true, true, false));
+        foreach (var ev in l.Snapshot().RecentEvidence) output.WriteLine($"  {ev.Kind} {ev.Accepted}: {ev.Detail}");
+        Assert.Equal(RoomLocalization.Localized, l.Snapshot().State);
+        Assert.Empty(l.FloatingIds());
+        Assert.All(s.All(), k => Assert.True(double.IsFinite(k.SigmaPosMm), $"view {k.Id} is in his map but not tied to the room"));
+        Assert.Equal(known, s.Count);
+    }
+
+    [Fact]
+    public void Views_saved_lost_from_a_bridge_start_are_dropped_when_he_is_carried_to_the_charger()
+    {
+        // Robot session 2026-12-17, as it happened: the bridge started with him off the charger (room restored, no pose),
+        // he explored lost and saved views, was picked up, set down in a new engine origin and then on the charger.
+        var room = new SyntheticRoom();
+        var elsewhere = new SyntheticRoom(seed: 99);
+        var (l0, s0, v0) = Seated();
+        var p0 = Drive(l0, 1, RoomLocalizer.Docked, 200);
+        v0.Process(Now, 1, p0, 0, room.See(p0, 0));
+        var file = l0.Room!;
+        int known = s0.Count;
+
+        string dir = Path.Combine(Path.GetTempPath(), "graph-" + Guid.NewGuid().ToString("N"));
+        var gp = RoomLocalizer.GraphPathFor(dir, 0x42); var kp = KeyframeStore.PathFor(dir, 0x42);
+        l0.SaveGraph(gp); s0.Save(kp);
+        var l = new RoomLocalizer(); var s = new KeyframeStore(); var v = new RoomVision(l, s);
+        s.Load(kp); l.LoadGraph(gp);
+        Directory.Delete(dir, true);
+        l.Restore(file);
+        var e = new Pose2(500, 300, 1.0);
+        l.Tick(new(Now, 1, e, true, false, false));
+        Assert.Equal(RoomLocalization.Lost, l.Snapshot().State);
+        int floating = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            e = Drive(l, 1, e, 160);
+            if (v.Process(Now, 1, e, 0, elsewhere.See(e, 0)).KeyframeAdded is { } id && l.IsFloating(id)) floating++;
+        }
+        Assert.True(floating >= 1, "he saved views while lost");
+        Tick(l, 1, e, onTreads: false);
+        Tick(l, 2, Pose2.Identity, onTreads: false);
+        _t += 2; // carried: off the treads longer than a tip (RoomLocalizer.TipMaxOffTreads)
+        Tick(l, 2, Pose2.Identity);
+        _t += 1; l.Tick(new(Now, 2, Pose2.Identity, true, true, false));
+        _t += 1.5; l.Tick(new(Now, 2, Pose2.Identity, true, true, false));
+        _t += 0.5; l.Tick(new(Now, 2, Pose2.Identity, true, true, false));
+        foreach (var ev in l.Snapshot().RecentEvidence) output.WriteLine($"  {ev.Kind} {ev.Accepted}: {ev.Detail}");
+        foreach (var k in s.All()) output.WriteLine($"  view {k.Id} at {k.RoomPose}, {k.SigmaPosMm:F0} mm");
+        Assert.Equal(RoomLocalization.Localized, l.Snapshot().State);
+        Assert.All(s.All(), k => Assert.True(double.IsFinite(k.SigmaPosMm), $"view {k.Id} is in his map but not tied to the room"));
+        Assert.Equal(known, s.Count);
     }
 
     [Fact]

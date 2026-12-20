@@ -14,7 +14,7 @@ namespace Cozmo.Protocol.Tests;
 public sealed class QuietStateTests(ITestOutputHelper output)
 {
     private static readonly string[] CompactFields=["timestampUtc","connection","pose","localized","isCarrying","carriedObjectId",
-        "batteryVolts","isOnCharger","isCharging","headRadians","liftHeightMm","safety","objects","omittedObjects","boundaries","reactionLocks","lastAction"];
+        "batteryVolts","isOnCharger","isCharging","battery","headRadians","liftHeightMm","safety","objects","omittedObjects","boundaries","reactionLocks","lastAction"];
     private static CozmoEngineOptions Options(bool enabled)=>new()
     {
         ResourcesPath=PickupPyramidNativeExecutionTests.Resources(),BlockPoolPath="",

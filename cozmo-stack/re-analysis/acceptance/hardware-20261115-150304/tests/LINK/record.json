@@ -1,0 +1,67 @@
+{
+  "Id": "LINK",
+  "Name": "Connection, handshake and telemetry",
+  "Phase": "1. connection and telemetry",
+  "Subsystem": "The UDP transport, the connection handshake, identity and the 30 Hz state stream",
+  "Purpose": "Everything below this reads the robot\u0027s own telemetry. A handshake that half works, a state rate that is not 30 Hz, or a link that quietly resends produces results that look like subsystem faults and are not. This is also the reading the safety check before every movement test compares against.",
+  "ExpectedTelemetry": "connected, identity received, more than 20 RobotState at about 30 Hz, nothing pending",
+  "ExpectedPhysical": "He sits still, his backpack light is on, and nothing about him changes for 20 seconds.",
+  "Prerequisites": [
+    "the robot is on and its light is on",
+    "no other application is connected to it"
+  ],
+  "FidelityRecords": [
+    "M1-001",
+    "M1-002",
+    "M1-003",
+    "M1-004",
+    "M1-005",
+    "M1-006",
+    "M1-007",
+    "M1-008",
+    "M1-009",
+    "M1-010",
+    "M1-011",
+    "M1-012",
+    "M1-033",
+    "M2-001",
+    "M2-002",
+    "M2-004",
+    "M2-006"
+  ],
+  "CoreRegressions": [],
+  "CommandLine": "connect 172.31.1.1 --seconds 20 --log C:\\Users\\JimBu\\source\\repos\\jimbuschman\\cozmo-stack\\cozmo-stack\\re-analysis\\acceptance\\hardware-20261115-150304\\tests\\LINK\\frames.log",
+  "StartedUtc": "2026-11-15T21:03:09.9478467Z",
+  "FinishedUtc": "2026-11-15T21:03:55.9163461Z",
+  "ElapsedSeconds": 45.9684994,
+  "Auto": "Pass",
+  "Human": "Unsure",
+  "Status": "Unsure",
+  "HumanNote": "i have no idea what he did. he ust stat there ",
+  "Attempts": 1,
+  "Captured": {
+    "handshake": [
+      "connected in 14 ms (ConnectionResponse received)"
+    ],
+    "identity": [
+      "firmware: v2457 e2r=fedb4b12f1b5b45456aec1629cd0b8cc r2e=5a7211095fc4961407e96b9126658317 build=DEVELOPMENT"
+    ],
+    "telemetry": [
+      "telemetry: 652 RobotState at 32.9 Hz; 681 messages total; histogram: State=652, ActiveObjectAvailable=11, Trace=9, MotorCalibration=4, RobotAvailable=1, FirmwareVersion=1, WifiFlashID=1, MfgId=1, SyncTimeAck=1"
+    ],
+    "transport": [
+      "  warn: [info] Network: UDPTransport: Socket 1056 open on port 0. Bind successful",
+      "transport: frames sent=630 resent=0 dupsDropped=2 pending=0 lastRTT=NaNms"
+    ],
+    "verdict": [
+      "SMOKE TEST: PASS"
+    ]
+  },
+  "Warnings": [
+    "warn: event handler threw: ObjectDisposedException: Cannot write to a closed TextWriter."
+  ],
+  "Files": [
+    "console.log",
+    "frames.log"
+  ]
+}

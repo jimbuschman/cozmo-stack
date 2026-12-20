@@ -1,0 +1,22 @@
+{
+  "firmware_path": "robot/fixture/releases/esp.safe.bin",
+  "bytes": 84300,
+  "sha256": "9158d75504d9bb73c193bc4dcda0c5e6237e51044cc5cb3793906b7b6725e389",
+  "record_count": 41,
+  "size_prefix": 84296,
+  "images": {
+    "robot.bin": {
+      "tag": "0x1000",
+      "bytes": 59192,
+      "original_sha256": "6a90c0902d58c71edec884db046938bf26ac2c2a0f300a75d37410949d3b5f0a",
+      "plaintext_matches_after_header_word_normalization": true
+    },
+    "syscon.bin": {
+      "tag": "0x80018000",
+      "bytes": 22952,
+      "original_sha256": "97fbc1385fb000d5c554de9b0c3e6aa65d77d68fab854524d73bbc3cd35eb2b9",
+      "plaintext_matches_after_header_word_normalization": true
+    }
+  },
+  "boot_version_string_offset": 2030
+}

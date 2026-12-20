@@ -1,0 +1,21 @@
+{
+  "package_sha256": "39e25dff9fc6afe5b527833cd10546b92458c26c5989a91ad3d9e6671d6f5e68",
+  "version": 2457,
+  "package_build_label": "DEVELOPMENT",
+  "historical_artifact": "c1a5b78cbeb60963c49885956f9448c207552b64:robot/releases/cozmo.signed.safe",
+  "historical_sha256": "cc2792ad170f5e3dc7924144ecfa34feaa9f0755365a23cbc6ec3d90d6e443fb",
+  "rsa_public_modulus_sha256_le": "69c4ac1064f175b74e40dc99f1e73a82fee893c834c30b4fb7f9018a8c3571c5",
+  "public_anchor_in_images": {
+    "wifi.bin": {
+      "sha256": "96c411b5892ccefb055961d58f541db91084a2b9c9a3743779e00e898072f8ce",
+      "modulus_copies": 2
+    },
+    "esp.factory.bin": {
+      "sha256": "8bdd75b084e090ec38de29f65edb0c3367ad6f8135496d7c847593a2275890ea",
+      "modulus_copies": 2
+    }
+  },
+  "valid_certificate_windows_per_artifact": 2,
+  "stock_signature_over_changed_payload": "digest mismatch",
+  "limits": "Detached host check. Installed bootloader identity, owner signing access, and recovery after loss of network access were not tested."
+}

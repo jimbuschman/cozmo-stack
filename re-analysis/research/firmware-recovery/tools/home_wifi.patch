@@ -1,0 +1,85 @@
+--- a/espressif/app/hal/wifi_configuration.cpp
++++ b/espressif/app/hal/wifi_configuration.cpp
+@@ -19,6 +19,9 @@
+ 
+ static struct softap_config  apConfig;
+ static struct station_config staConfig;
++static uint8_t homeStationFields;
++static const uint32_t LAB_JOIN_HOME = 0x00020000u;
++static const uint8_t ALL_STATION_FIELDS = 0x3f;  // two SSID and four password fragments
+ 
+ #define SET_IP_ERROR_OFFSET (-100)
+ #define UNSUPPORTED_STRING_OFFSET (-200)
+@@ -34,6 +37,7 @@
+ 
+   Result Init()
+   {
++    homeStationFields = 0;
+     if (!wifi_softap_get_config(&apConfig)) return RESULT_FAIL;
+     if (!wifi_station_get_config_default(&staConfig)) return RESULT_FAIL;
+     os_memset(apConfig.ssid,      0, sizeof(apConfig.ssid));
+@@ -56,12 +60,7 @@
+   void ProcessConfigString(const RobotInterface::AppConnectConfigString& msg)
+   {
+     using namespace RobotInterface;
+-    #ifdef DEBUG_WIFI_CFG
+-    char pbuf[17];
+-    const int dstrlen = ets_snprintf(pbuf, 17, "%s", msg.data);
+-    pbuf[16] = 0;
+-    os_printf("WiFiConfig string: %d \"%s\" [%d]\r\n", msg.id, pbuf, dstrlen);
+-    #endif
++    db_printf("WiFiConfig string id: %d\r\n", msg.id);
+     
+     switch(msg.id)
+     {
+@@ -85,6 +84,8 @@
+       case AP_STA_SSID_1:
+       {
+         const int offset = sizeof(msg.data) * (msg.id - AP_STA_SSID_0); // Offset into the string buffer
++        if (msg.id == AP_STA_SSID_0) homeStationFields = 0;
++        homeStationFields |= 1u << (msg.id - AP_STA_SSID_0);
+         os_memcpy(staConfig.ssid + offset, msg.data, sizeof(msg.data));
+         break;
+       }
+@@ -94,6 +95,7 @@
+       case AP_STA_PSK_3:
+       {
+         const int offset = sizeof(msg.data) * (msg.id - AP_STA_PSK_0); // Offset into the string buffer
++        homeStationFields |= 1u << (2 + msg.id - AP_STA_PSK_0);
+         os_memcpy(staConfig.password + offset, msg.data, sizeof(msg.data));
+         break;
+       }
+@@ -138,6 +140,33 @@
+     
+     db_printf("WiFiConfg Process ConfigFlags\r\n");
+     
++    // Volatile lab request. Start with SSID fragment zero and supply both full
++    // fields so a shorter replacement cannot inherit a previous credential.
++    if (msg.apFlags & LAB_JOIN_HOME)
++    {
++      if (msg.apFlags != (LAB_JOIN_HOME | AP_STA_AP | AP_STA_DHCP | AP_STA_RECON) || homeStationFields != ALL_STATION_FIELDS || !staConfig.ssid[0])
++      {
++        db_printf("Home WiFi: incomplete or invalid request\r\n");
++        return;
++      }
++      homeStationFields = 0;
++      staConfig.bssid_set = false;
++      if (wifi_get_opmode() != STATIONAP_MODE && !wifi_set_opmode_current(STATIONAP_MODE))
++      {
++        db_printf("Home WiFi: dual mode failed\r\n");
++        return;
++      }
++      if (!wifi_station_set_config_current(&staConfig) ||
++          !wifi_station_set_reconnect_policy(true) ||
++          !wifi_station_dhcpc_start())
++      {
++        db_printf("Home WiFi: station settings failed\r\n");
++        return;
++      }
++      if (!wifi_station_connect()) db_printf("Home WiFi: join request failed\r\n");
++      return;
++    }
++
+     apConfig.channel         = msg.channel;
+     apConfig.authmode        = (AUTH_MODE)msg.authMode;
+     apConfig.max_connection  = msg.maxConnections;

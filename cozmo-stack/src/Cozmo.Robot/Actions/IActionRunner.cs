@@ -535,6 +535,7 @@ public abstract class ActionRunner : IActionRunner
     }
 
     // 0x007586AC..0x0075881E: ActionResult EnumToString; abort/retry tables at 0x007586D4/0x00758710.
+    internal static string? ResultName(uint result) => NativeResultName(result);
     protected static string? NativeResultName(uint result) => result switch
     {
         0x00000000 => "SUCCESS",

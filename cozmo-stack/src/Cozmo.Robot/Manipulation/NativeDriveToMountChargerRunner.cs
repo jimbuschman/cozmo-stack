@@ -352,7 +352,14 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         /// engine's own backup limit (MaxBackupPitchRad, 0x0054E7CC). Flat reverses stay within about 2 deg; every climb in the
         /// 2026-12-09 sessions reached 10 deg or more.</summary>
         internal bool Extended { get; init; }
-        internal bool Climbed=>_minimumPitch is {} p && p<MountChargerAction.MaxBackupPitchRad/2;
+        // Review 2026-12-18: flat floor reads +2..+5 deg, so an absolute test needed ~12 deg of real tilt and counted
+        // reverses that climbed and seated as "never climbed". Measure from the pitch he had when the reverse began.
+        internal bool Climbed=>_minimumPitch is {} p && p-(_basePitch??0)<MountChargerAction.MaxBackupPitchRad/2;
+        private float? _basePitch;
+        private int _samples,_oneTreadStopped;
+        private double _leftSum,_rightSum,_gyroTurn;
+        private uint? _lastSampleStamp,_contactsAt;
+        private string _ended="done";
         internal bool ReverseStarted=>_initialized;
         public override int Init()
         {
@@ -368,6 +375,7 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
                     var pose=owner.GetCheckedMainPose();
                     _start=pose.Translation;_heading=pose.AngleAroundZ;
                     _origin=owner.CurrentOriginId;_stamp=owner.StoredState?.Timestamp??0;
+                    _basePitch=m.Robot.Sensors.PitchRad;
                 }
             }
             if(allowed!=0)return unchecked((int)allowed);
@@ -380,14 +388,40 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         {
             if(mount.C2Geometry is null||seat||!_initialized||m.Robot.Sensors.PitchRad is not {} pitch)return;
             _minimumPitch=_minimumPitch is {} old?Math.Min(old,pitch):pitch;
+            if(owner.StoredState is {} st && st.Timestamp!=_lastSampleStamp)
+            {
+                if(_lastSampleStamp is {} prev && m.Robot.Sensors.Gyroscope is {} g)
+                    _gyroTurn+=g.Z*unchecked(st.Timestamp-prev)/1000.0;
+                _lastSampleStamp=st.Timestamp;
+                if(m.Robot.Sensors.WheelSpeedsMmps is {} w && (Math.Abs(w.Left)>3||Math.Abs(w.Right)>3))
+                {
+                    _samples++;_leftSum+=w.Left;_rightSum+=w.Right;
+                    if(Math.Min(Math.Abs(w.Left),Math.Abs(w.Right))<1 && Math.Max(Math.Abs(w.Left),Math.Abs(w.Right))>30)_oneTreadStopped++;
+                }
+                if(_contactsAt is null && m.Robot.Sensors.OnChargerContacts)_contactsAt=st.Timestamp;
+            }
             if(pitch<MountChargerAction.MaxBackupPitchRad&&_pitchCrossedAt is null)_pitchCrossedAt=owner.StoredState?.Timestamp;
         }
         private void LogPitch()
         {
             if(_pitchLogged||mount.C2Geometry is null||seat||!_initialized)return;
             _pitchLogged=true;
-            if(!Extended)mount.C2ReverseNoClimb|=!Climbed && !m.Robot.Sensors.OnChargerContacts;
+            bool noClimb=!Climbed && !m.Robot.Sensors.OnChargerContacts;
+            if(!Extended)mount.C2ReverseNoClimb|=noClimb;
+            // Robot trial 2026-12-18: a reverse that never climbed drove its wheels the whole way while he stayed at the
+            // lip; the bump detector is held off while docking, so nothing told his room tracker, and a correct charger
+            // sighting 101 mm off was then rejected. Report the driven distance as slip.
+            if(noClimb && owner.CurrentOriginId==_origin)
+            {
+                Vec3 now;
+                using(m.World.EnterPoseMutation())now=owner.GetCheckedMainPose().Translation;
+                m.Robot.Sensors.ReportWheelSlip(Math.Sqrt((now.X-_start.X)*(now.X-_start.X)+(now.Y-_start.Y)*(now.Y-_start.Y)));
+            }
             owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: reverse pitch minDeg={_minimumPitch*180/Math.PI:F2} crossedMinus15At={_pitchCrossedAt?.ToString()??"none"} reverseStart={_stamp}"));
+            // Measurement only (review 2026-12-18): one line per reverse to classify failures over many trials.
+            double n=Math.Max(1,_samples);
+            owner.Engine.EmitStackLog(FormattableString.Invariant(
+                $"C2:charger-dock: reverse summary start={_stamp} basePitchDeg={(_basePitch??0)*180/Math.PI:F1} tiltDeg={((_minimumPitch??0)-(_basePitch??0))*180/Math.PI:F1} climbed={Climbed} speed={speedMmps:F0} leftMmps={_leftSum/n:F0} rightMmps={_rightSum/n:F0} oneTreadStopped={_oneTreadStopped}/{_samples} gyroTurnDeg={_gyroTurn*180/Math.PI:F1} contactsAfterMs={(_contactsAt is {} c?unchecked(c-_stamp).ToString():"none")} contactsNow={m.Robot.Sensors.OnChargerContacts} ended={_ended}"));
         }
         public override void WatcherEnding(){SamplePitch();LogPitch();base.WatcherEnding();}
         public override uint CheckIfDone()
@@ -412,7 +446,7 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
                 remaining=distanceMm+delta.X*Math.Cos(_heading)+delta.Y*Math.Sin(_heading);
             }
             if(!C2IsRampLipStall(remaining,_stamp,state.Timestamp,movement))return result;
-            StallAtLip=true;
+            StallAtLip=true;_ended=FormattableString.Invariant($"lip-stall({remaining:F0}mm-left)");
             mount.C2LipRemainingMm=remaining;
             owner.Engine.EmitStackLog($"C2:charger-dock: ramp lip stall, {remaining:F1} mm remaining; {movement}");
             // End the current owned drive before admitting the seat child.

@@ -1,0 +1,8 @@
+{
+  "openssl": "OpenSSL 3.2.4 11 Feb 2025 (Library: OpenSSL 3.2.4 11 Feb 2025)",
+  "public_fixture": "syscon.dfu",
+  "original_bytes": 57344,
+  "verified_sha256": "f342ce8c230dabf757185af0d95afa22f29e4d7c73c440146bd5dc6d2e7dc789",
+  "test": "gzip, salted OpenSSL AES-256-CTR -md md5, independent EVP_BytesToKey decrypt, gunzip, byte comparison",
+  "scope": "member transform only, synthetic password, no installable OS package"
+}

@@ -9,7 +9,12 @@ namespace Cozmo.Robot.Vision;
 internal static class C2ChargerGroundFit
 {
     internal sealed record Result(Pose3d Pose,Vec3 RawA,double YawA,double RmsA,
-        Vec3 RawB,double YawB,double RmsB,double Rms,double MarkerCentreZ,string Choice="rms",double? ConsensusYaw=null);
+        Vec3 RawB,double YawB,double RmsB,double Rms,double MarkerCentreZ,string Choice="rms",double? ConsensusYaw=null)
+    {
+        /// <summary>Each branch's full rotation (diagnostics: tilt and lean of the marker; DockBranchReplayTests).</summary>
+        internal Rotation3d RotA{get;init;}
+        internal Rotation3d RotB{get;init;}
+    }
 
     internal static Result? Solve(CameraModel camera,Pose3d rawRoot,double groundZ,
         IReadOnlyList<Vec3> corners,IReadOnlyList<Vec2> pixels,C2ChargerBranchConsensus? consensus=null,uint originId=0)
@@ -70,7 +75,8 @@ internal static class C2ChargerGroundFit
         pose.KeepInputFrameContextOf(rawRoot);
         Pose3d parent=null!;
         if(rawRoot.HasParent&&rawRoot.TryGetParent(ref parent))using(parent)pose.SetParent(parent);
-        return new(pose,aPos,yawA,rmsA,bPos,yawB,rmsB,rms,(chooseA?aCentre:bCentre).Z,choice,consensusYaw);
+        return new(pose,aPos,yawA,rmsA,bPos,yawB,rmsB,rms,(chooseA?aCentre:bCentre).Z,choice,consensusYaw)
+            {RotA=aRot,RotB=bRot};
     }
 
     private readonly record struct Candidate(Rotation3d Rotation,Vec3 Position);

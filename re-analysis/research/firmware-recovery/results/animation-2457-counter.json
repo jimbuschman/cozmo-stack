@@ -1,0 +1,34 @@
+{
+  "sha256": "96c411b5892ccefb055961d58f541db91084a2b9c9a3743779e00e898072f8ce",
+  "sender": "0x40208af4",
+  "radio_send": "0x40208294",
+  "counter_getter": "0x402075b0",
+  "counter_ram": "0x3fff11f0",
+  "samples": [
+    {
+      "counter_word": 0,
+      "message_hex": "f1403020100000000000000000000000",
+      "last_byte": 0
+    },
+    {
+      "counter_word": 1,
+      "message_hex": "f1403020100000000000000000000001",
+      "last_byte": 1
+    },
+    {
+      "counter_word": 255,
+      "message_hex": "f14030201000000000000000000000ff",
+      "last_byte": 255
+    },
+    {
+      "counter_word": 256,
+      "message_hex": "f1403020100000000000000000000000",
+      "last_byte": 0
+    },
+    {
+      "counter_word": 291,
+      "message_hex": "f1403020100000000000000000000023",
+      "last_byte": 35
+    }
+  ]
+}

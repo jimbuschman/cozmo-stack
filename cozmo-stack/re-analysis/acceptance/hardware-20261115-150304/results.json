@@ -1,0 +1,211 @@
+{
+  "Robot": "172.31.1.1",
+  "Obb": "re-analysis/obb/assets/cozmo_resources",
+  "StartedUtc": "2026-11-15T21:03:04.2115286Z",
+  "EvidenceDirectory": "C:\\Users\\JimBu\\source\\repos\\jimbuschman\\cozmo-stack\\cozmo-stack\\re-analysis\\acceptance\\hardware-20261115-150304",
+  "Tally": {
+    "Passed": 0,
+    "Failed": 1,
+    "Partial": 1,
+    "Unsure": 2,
+    "Interrupted": 0,
+    "Blocked": 0,
+    "Skipped": 0,
+    "Pending": 2,
+    "Total": 6,
+    "Outstanding": 2
+  },
+  "Tests": [
+    {
+      "Id": "LINK",
+      "Name": "Connection, handshake and telemetry",
+      "Phase": "1. connection and telemetry",
+      "Subsystem": "The UDP transport, the connection handshake, identity and the 30 Hz state stream",
+      "Purpose": "Everything below this reads the robot\u0027s own telemetry. A handshake that half works, a state rate that is not 30 Hz, or a link that quietly resends produces results that look like subsystem faults and are not. This is also the reading the safety check before every movement test compares against.",
+      "ExpectedTelemetry": "connected, identity received, more than 20 RobotState at about 30 Hz, nothing pending",
+      "ExpectedPhysical": "He sits still, his backpack light is on, and nothing about him changes for 20 seconds.",
+      "Prerequisites": [
+        "the robot is on and its light is on",
+        "no other application is connected to it"
+      ],
+      "FidelityRecords": [
+        "M1-001",
+        "M1-002",
+        "M1-003",
+        "M1-004",
+        "M1-005",
+        "M1-006",
+        "M1-007",
+        "M1-008",
+        "M1-009",
+        "M1-010",
+        "M1-011",
+        "M1-012",
+        "M1-033",
+        "M2-001",
+        "M2-002",
+        "M2-004",
+        "M2-006"
+      ],
+      "CoreRegressions": [],
+      "CommandLine": "connect 172.31.1.1 --seconds 20 --log C:\\Users\\JimBu\\source\\repos\\jimbuschman\\cozmo-stack\\cozmo-stack\\re-analysis\\acceptance\\hardware-20261115-150304\\tests\\LINK\\frames.log",
+      "StartedUtc": "2026-11-15T21:03:09.9478467Z",
+      "FinishedUtc": "2026-11-15T21:03:55.9163461Z",
+      "ElapsedSeconds": 45.9684994,
+      "Auto": "Pass",
+      "Human": "Unsure",
+      "Status": "Unsure",
+      "HumanNote": "i have no idea what he did. he ust stat there ",
+      "Attempts": 1,
+      "Captured": {
+        "handshake": [
+          "connected in 14 ms (ConnectionResponse received)"
+        ],
+        "identity": [
+          "firmware: v2457 e2r=fedb4b12f1b5b45456aec1629cd0b8cc r2e=5a7211095fc4961407e96b9126658317 build=DEVELOPMENT"
+        ],
+        "telemetry": [
+          "telemetry: 652 RobotState at 32.9 Hz; 681 messages total; histogram: State=652, ActiveObjectAvailable=11, Trace=9, MotorCalibration=4, RobotAvailable=1, FirmwareVersion=1, WifiFlashID=1, MfgId=1, SyncTimeAck=1"
+        ],
+        "transport": [
+          "  warn: [info] Network: UDPTransport: Socket 1056 open on port 0. Bind successful",
+          "transport: frames sent=630 resent=0 dupsDropped=2 pending=0 lastRTT=NaNms"
+        ],
+        "verdict": [
+          "SMOKE TEST: PASS"
+        ]
+      },
+      "Warnings": [
+        "warn: event handler threw: ObjectDisposedException: Cannot write to a closed TextWriter."
+      ],
+      "Files": [
+        "console.log",
+        "frames.log"
+      ]
+    },
+    {
+      "Id": "K",
+      "Name": "Camera calibration and cube localisation",
+      "Phase": "8. markers, cubes and the world model",
+      "Subsystem": "The NV calibration read, marker detection and BlockWorld\u0027s pose estimate",
+      "Purpose": "This is the only positive evidence that the reconstructed vision front end sees a real cube: the offline tests render markers from the recovered library, and no capture holds a cube. Everything that docks or navigates depends on it, so it runs before those.",
+      "ExpectedTelemetry": "the calibration is read from the robot\u0027s NV storage and a cube becomes Known with a pose in millimetres",
+      "ExpectedPhysical": "Marker codes match the faces shown, the printed distance matches a ruler within about 5 percent, and the yaw matches how the cube is turned.",
+      "Prerequisites": [
+        "B passed",
+        "a ruler or tape measure to check the printed distance"
+      ],
+      "FidelityRecords": [
+        "M11-011",
+        "M11-012",
+        "M11-001",
+        "M11-002",
+        "M11-018",
+        "M11-005",
+        "M11-020",
+        "M11-003",
+        "M11-004",
+        "M11-006",
+        "M11-007",
+        "M11-008",
+        "M11-010",
+        "M2-007"
+      ],
+      "CoreRegressions": [],
+      "CommandLine": "vision 172.31.1.1 --seconds 90 --acceptance C:\\Users\\JimBu\\source\\repos\\jimbuschman\\cozmo-stack\\cozmo-stack\\re-analysis\\acceptance\\hardware-20261115-150304\\tests\\K\\acceptance.json --out C:\\Users\\JimBu\\source\\repos\\jimbuschman\\cozmo-stack\\cozmo-stack\\re-analysis\\acceptance\\hardware-20261115-150304\\tests\\K\\frames",
+      "StartedUtc": "2026-11-15T21:04:05.4031478Z",
+      "FinishedUtc": "2026-11-15T21:04:21.0916145Z",
+      "ElapsedSeconds": 15.6884667,
+      "Auto": "Error",
+      "Human": "Unsure",
+      "Status": "Unsure",
+      "AutoDetail": "Engine startup needs the extracted resources. Supply --resources \u003Ccozmo_resources\u003E, or this tool\u0027s --obb/--assets option.",
+      "HumanNote": "face is blank?",
+      "Attempts": 1,
+      "Captured": {},
+      "Warnings": [],
+      "Files": [
+        "console.log"
+      ]
+    },
+    {
+      "Id": "W",
+      "Name": "Drive off the charger",
+      "Phase": "9. the charger",
+      "Subsystem": "DriveOffChargerContactsAction and the on-charger flag",
+      "Purpose": "The distance and the 20 mm/s crawl were read from the engine; whether they clear the contacts on a real charger is unverified.",
+      "ExpectedTelemetry": "one 156 mm line at 20 mm/s and the on-charger flag clears",
+      "ExpectedPhysical": "He drives forward off the charger at a crawl and stops on his treads.",
+      "Prerequisites": [
+        "he is on the charger (V, or put him on by hand)"
+      ],
+      "FidelityRecords": [
+        "M12-041",
+        "M13-013",
+        "M13-009"
+      ],
+      "CoreRegressions": [],
+      "CommandLine": "manip 172.31.1.1 --obb re-analysis/obb/assets/cozmo_resources --driveoff --acceptance C:\\Users\\JimBu\\source\\repos\\jimbuschman\\cozmo-stack\\cozmo-stack\\re-analysis\\acceptance\\hardware-20261115-150304\\tests\\W\\acceptance.json",
+      "StartedUtc": "2026-11-15T21:04:32.2892279Z",
+      "FinishedUtc": "2026-11-15T21:04:52.2389248Z",
+      "ElapsedSeconds": 19.9496969,
+      "Auto": "Fail",
+      "Human": "Pass",
+      "Status": "Partial",
+      "AutoDetail": "exit 3",
+      "Attempts": 1,
+      "Captured": {
+        "on charger": [
+          "on charger: True",
+          "[2.0s] DriveOffCharger success=no; startedOnCharger=True; action=CancelledWhileRunning; onTreadsAndOffCharger=True; on charger: False"
+        ],
+        "drive off": [
+          "  driveoff: info: [Behaviors] Behavior.TransitionToState: Behavior:DriveOffCharger, FromState: ToState:DrivingForward",
+          "[2.0s] DriveOffCharger success=no; startedOnCharger=True; action=CancelledWhileRunning; onTreadsAndOffCharger=True; on charger: False"
+        ]
+      },
+      "Warnings": [],
+      "Files": [
+        "acceptance.json",
+        "console.log"
+      ]
+    },
+    {
+      "Id": "O",
+      "Name": "Place a carried cube on the ground",
+      "Phase": "12. manipulation",
+      "Subsystem": "PlaceObjectOnGround and the carry state",
+      "Purpose": "The place height and the back-off distance came from the engine; whether they release the cube cleanly is physical.",
+      "ExpectedTelemetry": "BlockPlaced and the carrying flag clears",
+      "ExpectedPhysical": "He lowers the lift and backs off the cube, leaving it upright on the floor.",
+      "Prerequisites": [
+        "N passed, or the cube placed on his lift by hand"
+      ],
+      "FidelityRecords": [
+        "M12-041",
+        "M12-006",
+        "M12-015"
+      ],
+      "CoreRegressions": [],
+      "CommandLine": "manip 172.31.1.1 --obb re-analysis/obb/assets/cozmo_resources --putdown --acceptance C:\\Users\\JimBu\\source\\repos\\jimbuschman\\cozmo-stack\\cozmo-stack\\re-analysis\\acceptance\\hardware-20261115-150304\\tests\\O\\acceptance.json",
+      "StartedUtc": "2026-11-15T21:05:00.908754Z",
+      "FinishedUtc": "2026-11-15T21:05:47.4434306Z",
+      "ElapsedSeconds": 46.5346766,
+      "Auto": "Fail",
+      "Human": "Fail",
+      "Status": "Failed",
+      "AutoDetail": "exit 2",
+      "HumanNote": "he didn\u0027t do anything",
+      "Attempts": 1,
+      "Captured": {},
+      "Warnings": [],
+      "Files": [
+        "console.log"
+      ]
+    }
+  ],
+  "NotRun": [
+    "MOV",
+    "N"
+  ]
+}

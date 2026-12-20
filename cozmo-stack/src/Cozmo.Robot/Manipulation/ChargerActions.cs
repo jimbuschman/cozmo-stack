@@ -502,11 +502,13 @@ public sealed class MountChargerAction
         // Native 0x0054E4F8 reads the live object after visual alignment.
         // C2 also demands a fresh current-origin observation at this boundary;
         // the initial approach snapshot is never the final turn operand.
+        string? recentNote=null;
         using var fresh = C2Geometry is not null && owner is not null
-            ? CozmoMotion.C2CopyLiveDockPose(owner,charger) : null;
+            ? CozmoMotion.C2CopyBestDockPose(owner,charger,out recentNote) : null;
+        if(recentNote is not null)owner?.Engine.EmitStackLog($"C2:charger-dock: turn uses the last sighting: {recentNote}");
         if(C2Geometry is not null && fresh is null)
         {
-            owner?.Engine.EmitStackLog("C2:charger-dock: turn refused; no fresh native charger sighting after alignment");
+            owner?.Engine.EmitStackLog("C2:charger-dock: turn refused; no recent charger sighting after alignment");
             return ((uint)ActionResult.BadPose,0f,false);
         }
         using var dockPose = (fresh ?? (owner is null ? charger.Pose : charger.NativePose)).Compose(offset);
@@ -547,6 +549,14 @@ public sealed class MountChargerAction
             owner.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: refreshed native pose at close alignment, dock point {distance:F1} mm away, axis error {error*180/Math.PI:F1} deg; {C2DockFrame(fresh,robot.Value)}"));
         }
         bool liftBelow = _m.Robot.Sensors.LiftHeightMm is { } lift && lift < LiftHeightForMountMm;   // 0x0054E592..0x0054E59E: bpl skips when >= 45
+        // C2 (operator, robot trials 2026-12-19): go-home raises the lift to 92 mm so the light on it reaches the charger;
+        // backing on with it up, the mount fouled the charger. Facing away he has nothing to look at (docs/docking-design.md
+        // rule 3 is about looking), so the lift goes to the engine's mount height after the turn, down as well as up.
+        if (C2Geometry is not null && C2LiftAboveMount(_m.Robot.Sensors.LiftHeightMm))
+        {
+            owner?.Engine.EmitStackLog(FormattableString.Invariant($"C2:charger-dock: lowering the lift from {_m.Robot.Sensors.LiftHeightMm:F0} mm to {LiftHeightForMountMm:F0} mm to back on"));
+            liftBelow = true; // the compound's lift child moves it to LiftHeightForMountMm either way
+        }
         return (0, angle, liftBelow);
     }
 
@@ -605,6 +615,8 @@ public sealed class MountChargerAction
     // fidelity: M13-008
     internal uint BackupCheckIfDone(IDriveStraightTick drive) => BackupCheckIfDone(drive.CheckIfDone);
 
+    internal static readonly float C2RampMaxPitchRad = -21 * MathF.PI / 180;
+    internal static bool C2LiftAboveMount(float? liftMm) => liftMm is { } l && l > LiftHeightForMountMm + LiftToleranceMm;
     internal uint BackupCheckIfDone(Func<uint> checkDrive, EngineRobot? owner = null, bool c2IgnorePitch = false)
     {
         using var lease = _m.Robot.Engine.EnterSynchronousOwner();
@@ -620,6 +632,16 @@ public sealed class MountChargerAction
         }
         if (_m.Robot.Sensors.PitchRad is { } pitch && pitch < MaxBackupPitchRad)       // vcmpe.f32 s0, s2; bpl: not below (or NaN) falls through
         {
+            // Past the engine's stop the reverse goes on only while he is still on the ramp. Good climbs reach -13 to -19 deg
+            // (nose down, rear up the ramp); robot trials 2026-12-19 with the lift and light raised tipped him forward onto
+            // his face (-57 deg), read as picked up, and the cliff sensors ended the dock. Stopped at -25 he still went over
+            // (session 093151: -27.5 at the stop, momentum carried him past -40), so stop just past the ramp's range, with
+            // the engine's own result (a seat retry).
+            if (c2IgnorePitch && pitch < C2RampMaxPitchRad)
+            {
+                _m.Robot.Engine.EmitStackLog(FormattableString.Invariant($"{CozmoC2Settings.DockIgnorePitchName}: pitch {pitch * 180 / Math.PI:F1} deg is past the ramp ({C2RampMaxPitchRad * 180 / Math.PI:F0} deg): tipping forward, stopping the reverse"));
+                return (uint)ActionResult.BackupPitchedTooFar;
+            }
             if (c2IgnorePitch)
             {
                 if (!C2PitchIgnoreLogged)

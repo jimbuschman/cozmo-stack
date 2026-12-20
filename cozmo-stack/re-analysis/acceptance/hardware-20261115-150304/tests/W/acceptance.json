@@ -1,0 +1,36 @@
+{
+  "tool": "manip",
+  "milestone": "M13",
+  "timestampUtc": "2026-11-15T21:04:41.5033989Z",
+  "firmware": 2457,
+  "serial": 206587486,
+  "automated": {
+    "pass": false,
+    "detail": {
+      "mode": "--driveoff",
+      "outcome": "DriveOffCharger success=no; startedOnCharger=True; action=CancelledWhileRunning; onTreadsAndOffCharger=True; on charger: False",
+      "messagesSent": 4,
+      "log": [
+        "no cozmo_mprim.json under --obb: straight-line planner",
+        "animation library loaded from re-analysis\\obb\\assets\\cozmo_resources\\assets",
+        "camera calibration from robot: fx=294.7 fy=294.9 c=(143.2,117.5) 320x240 dist=[0,0,0,0,0,0,0,0] (robot NV storage)",
+        "on charger: True",
+        "  driveoff: info: [Behaviors] Behavior.TransitionToState: Behavior:DriveOffCharger, FromState: ToState:DrivingForward",
+        "  vision: VisionComponent.SetNextImage.DroppedFrame: Setting next image with t=7165, but existing next image from t=7095 not yet processed",
+        "  path 1: Started",
+        "  \u003C- PathFollowingEvent(0xc6)",
+        "  world: ObjectPoseConfirmer.AddVisualObservation.NewEntry: ObjectID:1 at (199.65, -19.20, 15.05), currently Dirty",
+        "  world: BlockWorld.AddAndUpdateObjects.NonConfirmingObservation: Added non-confirming visual observation for 1",
+        "  vision: VisionComponent.SetNextImage.DroppedFrame: Setting next image with t=8920, but existing next image from t=8850 not yet processed",
+        "  world: new object 1 Block_LIGHTCUBE2 Dirty at (198.35, -18.52, 16.19) yaw=-179deg via LightCubeJ_Back rms=0.66px",
+        "  world: MISSING: M11-045 map last-observed-time reader vt\u002B0x38: tree does not yet contain all map content (B-M3M4-20)",
+        "  driveoff: done",
+        "\n[2.0s] DriveOffCharger success=no; startedOnCharger=True; action=CancelledWhileRunning; onTreadsAndOffCharger=True; on charger: False"
+      ]
+    }
+  },
+  "human": {
+    "check": "he drives forward off the charger about 156 mm at 20 mm/s and stops on his treads; IS_ON_CHARGER clears",
+    "verdict": "PENDING - fill in after watching the robot"
+  }
+}

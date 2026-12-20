@@ -18,6 +18,43 @@ public sealed class BridgeEventTests
     }
 
     [Fact]
+    public void On_the_charger_the_battery_reading_is_labelled_the_chargers_and_the_last_resting_one_is_kept()
+    {
+        // Robot session 2026-12-16: 4.7 V on the contacts was taken for "full"; off them he was at 4.0 V.
+        using var f = new Fixture();
+        var clock = new ContextClock();
+        using var bridge = new CozmoBridge(f.Rig.Robot, timeProvider: clock);
+        f.Rig.State(RobotStatusFlag.IsOnCharger | RobotStatusFlag.HeadInPos, battery: 4.71f);
+        var on = bridge.GetState().GetProperty("battery");
+        Assert.StartsWith("on the charger", on.GetProperty("reading").GetString());
+        Assert.Equal(JsonValueKind.Null, on.GetProperty("lastRestingOffCharger").ValueKind);
+        f.Rig.State(RobotStatusFlag.HeadInPos, battery: 4.6f);            // just off: still the charger's voltage
+        Assert.Equal(JsonValueKind.Null, bridge.GetState().GetProperty("battery").GetProperty("lastRestingOffCharger").ValueKind);
+        clock.Now += TimeSpan.FromSeconds(4);
+        f.Rig.State(RobotStatusFlag.HeadInPos, battery: 4.008f);
+        clock.Now += TimeSpan.FromSeconds(6);
+        f.Rig.State(RobotStatusFlag.HeadInPos, battery: 4.008f);          // a later state confirms the 4.008 reading
+        var off = bridge.GetState().GetProperty("battery");
+        Assert.StartsWith("off the charger", off.GetProperty("reading").GetString());
+        Assert.Equal(4.008, off.GetProperty("lastRestingOffCharger").GetProperty("volts").GetDouble(), 3);
+        clock.Now += TimeSpan.FromSeconds(54);
+        // Picked up and set down: the voltage rises before the on-charger flag. Neither reading counts.
+        f.Rig.State(RobotStatusFlag.IsPickedUp, battery: 3.99f);
+        clock.Now += TimeSpan.FromSeconds(2);
+        f.Rig.State(RobotStatusFlag.HeadInPos, battery: 4.68f);
+        clock.Now += TimeSpan.FromSeconds(4);
+        f.Rig.State(RobotStatusFlag.IsOnCharger | RobotStatusFlag.HeadInPos, battery: 4.71f);
+        var back = bridge.GetState().GetProperty("battery");
+        Assert.StartsWith("on the charger", back.GetProperty("reading").GetString());
+        Assert.Equal(4.008, back.GetProperty("lastRestingOffCharger").GetProperty("volts").GetDouble(), 3);
+        Assert.Equal(60, back.GetProperty("lastRestingOffCharger").GetProperty("ageSeconds").GetDouble());
+        // The mind reads the driver's default (compact) state: it must carry the same battery facts.
+        var driver = bridge.GetDriverState(false).GetProperty("battery");
+        Assert.StartsWith("on the charger", driver.GetProperty("reading").GetString());
+        Assert.Equal(4.008, driver.GetProperty("lastRestingOffCharger").GetProperty("volts").GetDouble(), 3);
+    }
+
+    [Fact]
     public void ContextGroupsRepeatsShowsGapsAndResumesWithinBudget()
     {
         using var f = new Fixture();
@@ -189,6 +226,8 @@ public sealed class BridgeEventTests
         f.Rig.Robot.Carrying.SetCarrying(id);
         var state = bridge.GetState();
         Assert.True(state.GetProperty("connection").GetProperty("connected").GetBoolean());
+        Assert.True(state.GetProperty("connection").GetProperty("receivingState").GetBoolean());
+        Assert.Equal("live", state.GetProperty("connection").GetProperty("data").GetString());
         Assert.Equal(3.91f, state.GetProperty("batteryVolts").GetSingle());
         Assert.True(state.GetProperty("isOnCharger").GetBoolean());
         Assert.True(state.GetProperty("isCarrying").GetBoolean());

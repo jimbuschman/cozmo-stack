@@ -92,6 +92,29 @@ internal sealed class C2ChargerMemory
         previous.TrySetResult();
     }
 
+    private readonly Dictionary<Origin,(uint Stamp,double X,double Y,double Yaw)> _robotAtSighting=new();
+
+    /// <summary>Where he stood (current origin) when the given accepted sighting was taken, if it is the latest one.</summary>
+    internal (double X,double Y,double Yaw)? RobotAtSighting(EngineRobot owner,uint stamp)
+    {
+        lock(_gate)
+            return _robotAtSighting.TryGetValue(new Origin(owner.C2MapOwnerEpoch,owner.CurrentOriginId),out var r) && r.Stamp==stamp
+                ? (r.X,r.Y,r.Yaw) : null;
+    }
+
+    private readonly Dictionary<Origin,(uint Stamp,double X,double Y,double Yaw,double RX,double RY,double RYaw)> _rawSighting=new();
+
+    /// <summary>The single observation with this stamp, as measured (charger and robot, current origin), not the engine's
+    /// stored estimate. The engine keeps its located charger pose when a new view agrees with it, so the reported pose
+    /// repeats exactly (robot trials 2026-12-19: a charger seen at 192, 166 and 308 mm from three spots came through
+    /// as one unchanged pose, and the room map dropped all of them as re-reports).</summary>
+    internal (double X,double Y,double Yaw,double RX,double RY,double RYaw)? RawSighting(EngineRobot owner,uint stamp)
+    {
+        lock(_gate)
+            return _rawSighting.TryGetValue(new Origin(owner.C2MapOwnerEpoch,owner.CurrentOriginId),out var r) && r.Stamp==stamp
+                ? (r.X,r.Y,r.Yaw,r.RX,r.RY,r.RYaw) : null;
+    }
+
     internal void Observe(EngineRobot owner, ObservableObject observed, uint locatedId, Pose3d robotAtSighting, bool? markerSquare=null)
     {
         // 0x00625540..0x006255AC gives the single observed instance and stamp;
@@ -107,6 +130,8 @@ internal sealed class C2ChargerMemory
             !Pose3d.GetWithRespectTo(robotAtSighting, observed.NativePose, inCharger)) return;
         var pos=inOrigin.Translation;
         double yaw=inOrigin.AngleAroundZ;
+        using var robotInOrigin = new Pose3d();
+        bool robotKnown = Pose3d.GetWithRespectTo(robotAtSighting, origin, robotInOrigin);
         Radians roll=new(),pitch=new(),heading=new();
         inOrigin.Rotation.GetEulerAngles(ref roll,ref pitch,ref heading);
         double tilt=Math.Max(Math.Abs(roll.Value),Math.Abs(pitch.Value))*180/Math.PI;
@@ -129,6 +154,12 @@ internal sealed class C2ChargerMemory
             // timestamps may wrap, so reject an equal or older signed difference.
             if (estimate.Count!=0 && unchecked((int)(observed.LastObservedTimestamp-estimate.Stamp))<=0) return;
             estimate.Add(locatedId,observed.LastObservedTimestamp,pos.X,pos.Y,yaw,range,view,++_order,tiltWeight);
+            if(robotKnown)
+            {
+                _robotAtSighting[key]=(observed.LastObservedTimestamp,robotInOrigin.Translation.X,robotInOrigin.Translation.Y,robotInOrigin.AngleAroundZ);
+                _rawSighting[key]=(observed.LastObservedTimestamp,pos.X,pos.Y,yaw,robotInOrigin.Translation.X,robotInOrigin.Translation.Y,robotInOrigin.AngleAroundZ);
+            }
+            else { _robotAtSighting.Remove(key); _rawSighting.Remove(key); }
             if(owner.Engine.Options.C2.ChargerDock)
             {
                 if(!_dockSamples.TryGetValue(key,out var samples))_dockSamples[key]=samples=new();

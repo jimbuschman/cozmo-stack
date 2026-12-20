@@ -1,4 +1,5 @@
 using Cozmo.Room;
+using Cozmo.Room.Map;
 using Xunit;
 
 namespace Cozmo.Protocol.Tests;
@@ -74,18 +75,22 @@ public class RoomLocalizerTests
     }
 
     [Fact]
-    public void Pickup_and_new_origin_makes_him_lost_with_a_hint()
+    public void Pickup_and_new_origin_keeps_where_he_was_picked_up_as_a_wide_best_guess()
     {
+        // docs/docking-design.md rule 7: his room pose is never discarded, only widened and corrected.
         var room = Seated(out _);
         var p = SeatedInOrigin1.Compose(new Pose2(100, 0, 0));
         room.Tick(Tick(3, 1, p));
         room.Tick(Tick(4, 1, p, onTreads: false));
-        room.Tick(Tick(5, 2, Pose2.Identity)); // engine delocalizes on put-down
+        room.Tick(Tick(6, 2, Pose2.Identity)); // engine delocalizes on put-down (carried: longer than a tip)
         var s = room.Snapshot();
         Assert.Equal(RoomLocalization.Lost, s.State);
-        Assert.Null(s.RoomPose);
         Assert.NotNull(s.Hint);
         Assert.Equal(-70, s.Hint!.Value.X, 1); // 30 mm seat, then 100 mm forward facing -X
+        Assert.True(room.Current is { } c && c.SigmaPos >= RoomLocalizer.CarriedPosMm && c.SigmaYaw >= Math.PI, "a wide best guess");
+        Assert.Equal(-70, room.Current!.Value.Pose.X, 1);
+        Assert.NotNull(room.ToEngine(new Pose2(-170, 0, 0))); // he can drive on it
+        Assert.Contains(s.RecentEvidence, e => e.Kind == "put-down");
     }
 
     [Fact]
@@ -277,6 +282,120 @@ public class RoomLocalizerTests
     }
 
     [Fact]
+    public void Lost_by_drift_keeps_his_best_guess()
+    {
+        // Robot trials 2026-12-16/17: "lost" by dead-reckoning growth still has an estimate (one night 17 mm from the truth);
+        // go-home threw it away. The estimate stays (docs/docking-design.md rule 7).
+        var room = new RoomLocalizer();
+        room.Restore(new RoomFile(RoomFile.CurrentVersion, 0xABCD, T0, Pose2.Identity));
+        room.Tick(Tick(0, 1, SeatedInOrigin1, onCharger: true));
+        room.Tick(Tick(1.5, 1, SeatedInOrigin1, onCharger: true));
+        var pose = SeatedInOrigin1; double t = 2;
+        for (int k = 0; k < 400 && room.Snapshot().State != RoomLocalization.Lost; k++)
+        {
+            pose = pose.Compose(new Pose2(k % 20 < 10 ? -50 : 0, 0, k % 20 < 10 ? 0 : Math.PI / 4));
+            room.Tick(Tick(t += 0.2, 1, pose));
+        }
+        Assert.Equal(RoomLocalization.Lost, room.Snapshot().State);
+        Assert.NotNull(room.Current);
+    }
+
+    [Fact]
+    public void A_charger_fix_reports_how_far_he_drove_and_turned_since_the_last_one()
+    {
+        // Robot trials 2026-12-16: to set the dead-reckoning error rates from data, each charger fix reports the
+        // motion since the previous charger fix (here the seat).
+        var room = new RoomLocalizer();
+        room.Restore(new RoomFile(RoomFile.CurrentVersion, 0xABCD, T0, Pose2.Identity));
+        room.Tick(Tick(0, 1, SeatedInOrigin1, onCharger: true));
+        room.Tick(Tick(1.5, 1, SeatedInOrigin1, onCharger: true));
+        var seatedRoom = room.Snapshot().RoomPose!.Value;
+        var chargerInEngine = seatedRoom.Compose(SeatedInOrigin1.Inverse()).Inverse();
+        var pose = SeatedInOrigin1.Compose(new Pose2(-200, 0, 0));
+        room.Tick(Tick(3, 1, pose));
+        pose = pose.Compose(new Pose2(0, 0, Math.PI / 2));
+        room.Tick(Tick(4, 1, pose));
+        pose = pose.Compose(new Pose2(0, 0, -Math.PI / 2));
+        room.Tick(Tick(5, 1, pose));
+        room.ChargerSeen(new ChargerSighting(At(5), 1, chargerInEngine, pose, true));
+        var fix = Assert.Single(room.Snapshot().RecentEvidence, e => e.Kind == "charger-fix" && e.Accepted);
+        Assert.Contains("since last charger fix: drove 200 mm, turned 180 deg", fix.Detail);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Wheels_slipping_at_a_stall_loosen_his_certainty_so_the_next_charger_sighting_corrects_him(bool slipReported)
+    {
+        // Robot trial 2026-12-17: treads slipped at the ramp lip and odometry walked him ~100 mm he never moved while he
+        // stayed 15 mm sure; three correct charger sightings were rejected as "disagreeing" and he seated 103 mm off.
+        var room = new RoomLocalizer();
+        room.Restore(new RoomFile(RoomFile.CurrentVersion, 0xABCD, T0, Pose2.Identity));
+        room.Tick(Tick(0, 1, SeatedInOrigin1, onCharger: true));
+        room.Tick(Tick(1.5, 1, SeatedInOrigin1, onCharger: true));
+        var seatedRoom = room.Snapshot().RoomPose!.Value;
+        var chargerInEngine = seatedRoom.Compose(SeatedInOrigin1.Inverse()).Inverse();
+        var truePose = SeatedInOrigin1.Compose(new Pose2(-150, 0, 0));
+        room.Tick(Tick(3, 1, truePose));
+        // A stall: the wheels turn 150 mm, the body stays put, odometry believes he moved.
+        var believed = truePose.Compose(new Pose2(-150, 0, 0));
+        room.Tick(Tick(4, 1, believed));
+        if (slipReported) room.Slipped(At(4), 150);
+        // He sees the charger from where he really is; in the engine frame that puts it 150 mm from where it was.
+        var seen = believed.Compose(truePose.Inverse().Compose(chargerInEngine));
+        room.ChargerSeen(new ChargerSighting(At(5), 1, seen, believed, true));
+        var ev = room.Snapshot().RecentEvidence;
+        if (slipReported)
+        {
+            Assert.Contains(ev, e => e.Kind == "slipped");
+            Assert.Contains(ev, e => e.Kind == "charger-fix" && e.Accepted);
+            var now = room.Snapshot().RoomPose!.Value;
+            var truth = seatedRoom.Compose(SeatedInOrigin1.Inverse()).Compose(truePose);
+            Assert.True(now.DistanceTo(truth) < 30, $"corrected to {now}, truth {truth}");
+        }
+        else Assert.Contains(ev, e => e.Kind == "charger-disagrees");
+    }
+
+    [Theory]
+    // Seed 291 (2026-12-19): a rewound 194 mm bump took him from 64 to 258 mm ("lost"); the next charger fix moved him 0.4 mm.
+    [InlineData(true, 19.4)]
+    // Backing up the ramp with the reaction held off, the error was most of the slip (173 mm of slip, 193 mm off when seated).
+    [InlineData(false, 194.0)]
+    public void A_slip_the_engine_rewound_costs_little_and_one_it_did_not_costs_the_slip(bool rewound, double added)
+    {
+        var room = Seated(out _);
+        room.Tick(Tick(3, 1, SeatedInOrigin1.Compose(new Pose2(-200, 0, 0))));
+        double before = room.Current!.Value.SigmaPos;
+        room.Slipped(At(4), 194, rewound);
+        Assert.Equal(before + added, room.Current!.Value.SigmaPos, 1);
+        var slip = room.Snapshot().RecentEvidence.Last(e => e.Kind == "slipped");
+        Assert.Contains(rewound ? "put his pose back" : "not rewound", slip.Detail);
+        // The line says how much of "now" came from driving since the last report, not just the slip.
+        Assert.Contains("mm driven", slip.Detail);
+    }
+
+    [Fact]
+    public void Mapped_span_is_the_diagonal_of_known_cells()
+    {
+        var g = new OccupancyGrid();
+        Assert.Null(Cozmo.Bridge.CozmoBridge.MappedSpanMm(g.Snapshot(T0)));
+        for (int k = 0; k < 10; k++) { g.Observe(0, 0, Evidence.SeenFree, T0); g.Observe(2990, 3990, Evidence.SeenFree, T0); }
+        Assert.InRange(Cozmo.Bridge.CozmoBridge.MappedSpanMm(g.Snapshot(T0))!.Value, 4980, 5060);
+    }
+
+    [Theory]
+    [InlineData(RoomLocalization.Lost, false, true)]
+    [InlineData(RoomLocalization.Lost, true, false)]
+    [InlineData(RoomLocalization.Uncertain, false, false)]
+    [InlineData(RoomLocalization.Localized, true, false)]
+    public void Driving_on_his_best_guess_does_not_stop_each_leg_for_being_lost(RoomLocalization state, bool onBestGuess, bool stops)
+    {
+        // Robot trials 2026-12-18: go-home on his best guess replanned seven times and drove 0 mm, because each leg
+        // stopped for "lost", which on a best guess he always is.
+        Assert.Equal(stops, Cozmo.Bridge.CozmoBridge.StopLegWhenLost(state, onBestGuess));
+    }
+
+    [Fact]
     public void Seeing_the_charger_while_unsure_corrects_him_and_his_map()
     {
         // Robot session 2026-12-16 run 30: 424 mm unsure and a metre off, he saw the charger 40 times and every sighting
@@ -336,6 +455,78 @@ public class RoomLocalizerTests
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void A_tip_in_place_keeps_his_room_pose()
+    {
+        // Session 20261219-093151: tipped forward on the ramp, 0.33 s off the treads, new engine origin on landing.
+        var room = Seated(out _);
+        var p = SeatedInOrigin1.Compose(new Pose2(-60, 0, 0));
+        room.Tick(Tick(3, 1, p));
+        room.Tick(Tick(3.2, 1, p, onTreads: false));
+        room.Tick(Tick(3.53, 2, new Pose2(1, 0, 0)));
+        var s = room.Snapshot();
+        Assert.NotEqual(RoomLocalization.Lost, s.State);
+        Assert.Contains(s.RecentEvidence, e => e.Kind == "tipped");
+        Assert.True(room.Current is { } c && c.SigmaPos < RoomLocalizer.UncertainPosMm);
+        Assert.Equal(new Pose2(30, 0, Math.PI).Compose(new Pose2(-60, 0, 0)).X, s.RoomPose!.Value.X, 2.0);
+    }
+
+    [Fact]
+    public void A_short_time_in_the_air_across_two_new_origins_keeps_his_room_pose()
+    {
+        // Session 20261219-225129 (seed 281): a tread off a rug edge, 0.2 s in the air. The engine made origin 2 as he left
+        // the treads and origin 3 as he landed; he was treated as carried and every later trip was lost.
+        var room = Seated(out _);
+        var p = SeatedInOrigin1.Compose(new Pose2(-300, 0, 0));
+        room.Tick(Tick(3, 1, p));
+        room.Tick(Tick(3.1, 2, new Pose2(0, 0, 0), onTreads: false));
+        room.Tick(Tick(3.3, 3, new Pose2(2, 0, 0)));
+        var s = room.Snapshot();
+        Assert.NotEqual(RoomLocalization.Lost, s.State);
+        Assert.Contains(s.RecentEvidence, e => e.Kind == "tipped");
+        Assert.True(room.Current is { } c && c.SigmaPos < RoomLocalizer.UncertainPosMm);
+        Assert.Equal(new Pose2(30, 0, Math.PI).Compose(new Pose2(-300, 0, 0)).X, s.RoomPose!.Value.X, 3.0);
+    }
+
+    [Fact]
+    public void A_short_time_in_the_air_landing_in_the_new_origin_keeps_his_room_pose()
+    {
+        // The same, when the engine's one new origin (made in the air) is still current when he lands.
+        var room = Seated(out _);
+        var p = SeatedInOrigin1.Compose(new Pose2(-300, 0, 0));
+        room.Tick(Tick(3, 1, p));
+        room.Tick(Tick(3.1, 2, new Pose2(0, 0, 0), onTreads: false));
+        room.Tick(Tick(3.3, 2, new Pose2(0, 0, 0)));
+        Assert.NotEqual(RoomLocalization.Lost, room.Snapshot().State);
+        Assert.Contains(room.Snapshot().RecentEvidence, e => e.Kind == "tipped");
+    }
+
+    [Fact]
+    public void Carried_twice_he_still_has_his_best_guess()
+    {
+        // docs/docking-design.md rule 7: no pick-up discards his room pose, not even one while he is already unsure.
+        var room = Seated(out _);
+        var p = SeatedInOrigin1.Compose(new Pose2(-300, 0, 0));
+        room.Tick(Tick(3, 1, p));
+        room.Tick(Tick(3.1, 2, new Pose2(0, 0, 0), onTreads: false));
+        room.Tick(Tick(6, 3, new Pose2(0, 0, 0)));
+        room.Tick(Tick(7, 3, new Pose2(0, 0, 0), onTreads: false));
+        room.Tick(Tick(10, 4, new Pose2(0, 0, 0)));
+        Assert.True(room.Current is { } c && double.IsFinite(c.SigmaPos) && c.SigmaPos >= 2 * RoomLocalizer.CarriedPosMm);
+        Assert.Equal(new Pose2(30, 0, Math.PI).Compose(new Pose2(-300, 0, 0)).X, room.Current!.Value.Pose.X, 3.0);
+    }
+
+    [Fact]
+    public void Carried_for_seconds_across_new_origins_is_still_lost()
+    {
+        var room = Seated(out _);
+        var p = SeatedInOrigin1.Compose(new Pose2(-300, 0, 0));
+        room.Tick(Tick(3, 1, p));
+        room.Tick(Tick(3.1, 2, new Pose2(0, 0, 0), onTreads: false));
+        room.Tick(Tick(6, 3, new Pose2(0, 0, 0)));
+        Assert.Equal(RoomLocalization.Lost, room.Snapshot().State);
+    }
+
     private static RoomLocalizer Seated(out RoomFile? saved)
     {
         var room = new RoomLocalizer();
@@ -352,7 +543,7 @@ public class RoomLocalizerTests
         var p = SeatedInOrigin1.Compose(new Pose2(100, 0, 0));
         room.Tick(Tick(3, 1, p));
         room.Tick(Tick(4, 1, p, onTreads: false));
-        room.Tick(Tick(5, origin, Pose2.Identity));
+        room.Tick(Tick(6, origin, Pose2.Identity)); // carried: off the treads longer than a tip
         Assert.Equal(RoomLocalization.Lost, room.Snapshot().State);
     }
 }

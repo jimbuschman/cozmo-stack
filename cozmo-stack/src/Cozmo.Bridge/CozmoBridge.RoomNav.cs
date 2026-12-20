@@ -32,6 +32,7 @@ public sealed partial class CozmoBridge
         var token = roomLoopStop.Token;
         Robot.Sensors.CliffDetected += OnRoomCliff;
         Robot.Sensors.UnexpectedMovementDetected += OnRoomBump;
+        Robot.Sensors.WheelSlipDetected += OnRoomWheelSlip;
         _ = Task.Run(async () =>
         {
             while (!token.IsCancellationRequested)
@@ -49,6 +50,7 @@ public sealed partial class CozmoBridge
     {
         Robot.Sensors.CliffDetected -= OnRoomCliff;
         Robot.Sensors.UnexpectedMovementDetected -= OnRoomBump;
+        Robot.Sensors.WheelSlipDetected -= OnRoomWheelSlip;
         roomLoopStop?.Cancel();
         SaveGrid(force: true);
     }
@@ -71,6 +73,7 @@ public sealed partial class CozmoBridge
         if (!room.CanMap) return;
         var now = timeProvider.GetUtcNow();
         var free = new HashSet<(int, int)>(); var obstacle = new HashSet<(int, int)>(); var drop = new HashSet<(int, int)>();
+        var chargerStamp = new HashSet<(int, int)>();
         foreach (var cell in cells)
         {
             var set = cell.Type switch
@@ -78,8 +81,8 @@ public sealed partial class CozmoBridge
                 MemoryMapContentType.ClearOfObstacle or MemoryMapContentType.ClearOfCliff or MemoryMapContentType.ObstacleChargerRemoved => free,
                 // Edge cells are not obstacles: on a wood floor they are mostly grain lines (hardware 2026-12-14). Real
                 // obstacles come from the engine's obstacle types and from bumps; drops from the cliff sensor.
-                MemoryMapContentType.ObstacleObservable or MemoryMapContentType.ObstacleProx or MemoryMapContentType.ObstacleUnrecognized or
-                    MemoryMapContentType.ObstacleCharger => obstacle,
+                MemoryMapContentType.ObstacleObservable or MemoryMapContentType.ObstacleProx or MemoryMapContentType.ObstacleUnrecognized => obstacle,
+                MemoryMapContentType.ObstacleCharger => chargerStamp,
                 MemoryMapContentType.Cliff => drop,
                 _ => null,
             };
@@ -91,6 +94,15 @@ public sealed partial class CozmoBridge
                     if ((x - ex) * (x - ex) + (y - ey) * (y - ey) <= radius * radius &&
                         room.ToRoom(origin, new RoomPose2(x, y, 0)) is { } r) set.Add(OccupancyGrid.Index(r.X, r.Y));
         }
+        // Robot trials 2026-12-17: go-home kept failing "no way there on his map" next to the charger. The engine stamps
+        // the charger where it last saw it in its own frame; each time his room pose was off (358 mm on one docking),
+        // the stamp landed on open floor, and two rows of them beside the approach lane closed it. His room map knows
+        // where the charger is: keep only stamps on its real footprint.
+        if (room.Room?.ChargerRoom is { } chargerRoom)
+            obstacle.UnionWith(chargerStamp.Where(c => OnChargerBody(chargerRoom, OccupancyGrid.Centre(c.Item1, c.Item2))));
+        // The engine's own copies of cliffs read while docking (see OnRoomCliff) are the ramp, not drops.
+        roomDockCliffs.RemoveRampCells(drop);
+        roomDockCliffs.RemoveRampCells(obstacle);
         // Order matters: obstacles and drops win over clear on shared cells.
         roomGrid.ObserveCells(free.Except(obstacle).Except(drop), Evidence.SeenFree, now);
         roomGrid.ObserveCells(obstacle, Evidence.SeenObstacle, now);
@@ -105,11 +117,21 @@ public sealed partial class CozmoBridge
         roomGrid.ObserveCells(OccupancyGrid.CellsInFootprint(c.Pose, BodyLengthMm, BodyWidthMm), Evidence.DroveOver, timeProvider.GetUtcNow());
     }
 
-    private void OnRoomCliff(CliffReport report)
+    // Engine-thread events go through the room inbox (CozmoBridge.Room RoomPost): the engine never waits for the map.
+    private void OnRoomCliff(CliffReport report) => RoomPost(() => RoomCliff(report));
+
+    private void RoomCliff(CliffReport report)
     {
         if (report.Sensors == CliffSensors.None) return;
         Interlocked.Increment(ref roomContacts);
         if (!room.CanMap || room.Current is not { } c) return;
+        // The cliff sensors sit at his front edge: the spot is a box round that edge, widened by the margin each way.
+        if (roomDockCliffs.TakeIfDocking(OccupancyGrid.CellsInFootprint(c.Pose, 2 * DockCliffMarginMm, BodyWidthMm + 2 * DockCliffMarginMm,
+                FrontMm), timeProvider.GetUtcNow()))
+        {
+            Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: cliff while docking at ({c.Pose.X:F0}, {c.Pose.Y:F0}): the ramp, not marked");
+            return;
+        }
         roomGrid.ObserveCells(OccupancyGrid.CellsInFootprint(c.Pose, 30, BodyWidthMm, FrontMm + 15), Evidence.Cliff, timeProvider.GetUtcNow());
         Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: cliff marked ahead of ({c.Pose.X:F0}, {c.Pose.Y:F0})");
     }
@@ -119,7 +141,29 @@ public sealed partial class CozmoBridge
     // of it explore-room then found no reachable frontier at all ("no more edges of unknown ground").
     internal const double RampBackMm = -60, RampHalfWidthMm = 50, LaneLengthMm = 260, LaneCentreMm = -90;
 
+    // Cliff readings while docking (the ramp under him) are not drops. Only those spots are left out of the map, so a
+    // real drop beside a charger (one on a desk near its edge) is still mapped.
+    private readonly DockCliffFilter roomDockCliffs = new();
+    internal const double DockCliffMarginMm = 40;
+    // Where the engine puts its collision obstacle (UnexpectedMovementResponse.ObstacleInRobotFrame): a 20 mm deep box
+    // 25 mm past the front or back offset, or past the side offset turned sideways. Furthest reach each way from his centre:
+    // behind 55.9 + 25 + 10 = 91 mm, to the side 27.1 + 25 + 10 = 62 mm.
+    private const double CollisionDepthMm = 20;
+    internal static readonly double DockBumpReachMm = -UnexpectedMovementResponse.BackOffsetMm + UnexpectedMovementResponse.ClearanceMm + CollisionDepthMm * 1.5,
+        DockBumpWidthMm = 2 * (UnexpectedMovementResponse.SideOffsetMm + UnexpectedMovementResponse.ClearanceMm + CollisionDepthMm * 1.5);
+    private void RoomDockBegin() => roomDockCliffs.Begin();
+    private void RoomDockEnd() => roomDockCliffs.End(timeProvider.GetUtcNow());
+
     /// <summary>On the charger or its ramp (charger frame: the ramp's lip is near x=-45).</summary>
+
+    internal const double ChargerBackMm = 120, ChargerHalfWidthMm = 60;
+    /// <summary>A room point on the charger itself (charger frame: from the ramp lip back to its rear, body-wide).</summary>
+    internal static bool OnChargerBody(RoomPose2 charger, (double X, double Y) p)
+    {
+        var q = charger.Inverse().Compose(new RoomPose2(p.X, p.Y, 0));
+        return q.X >= RampBackMm && q.X <= ChargerBackMm && Math.Abs(q.Y) <= ChargerHalfWidthMm;
+    }
+
     internal static bool OnChargerRamp(RoomPose2 charger, RoomPose2 robot)
     {
         var q = charger.Inverse().Compose(robot);
@@ -142,10 +186,50 @@ public sealed partial class CozmoBridge
         Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: on the charger: marked the {cells.Length}-cell lane he came up as driven over");
     }
 
+    /// <summary>
+    /// How far his wheels drove him forward or back while his body did not follow, for the bump report's stall. Only the
+    /// average of the two treads moves his position: a stalled turn in place spins them opposite ways and moves nothing
+    /// (robot trials 2026-12-18: a turn stuck on the ramp gave twenty 70 mm "slips" from the faster tread, his certainty
+    /// went from 15 mm to 2 m, and he could not find the charger in five trials).
+    /// </summary>
+    internal static double SlippedWheelMm(UnexpectedMovementReport r)
+    {
+        double speed = Math.Abs((r.AverageLeftMmps + r.AverageRightMmps) / 2);
+        double seconds = r.StartTimestamp != 0 && r.Timestamp > r.StartTimestamp ? (r.Timestamp - r.StartTimestamp) / 1000.0 : r.Count * 0.03;
+        return speed * seconds;
+    }
+
+    internal static bool EngineRewound(UnexpectedMovementReport r) => r.Side != UnexpectedMovementSide.Unknown;
+
+    private void OnRoomWheelSlip(double mm)
+    {
+        var at = timeProvider.GetUtcNow();
+        RoomPost(() => room.Slipped(at, mm));
+    }
+
     private void OnRoomBump(UnexpectedMovementReport report)
     {
+        var at = timeProvider.GetUtcNow();
+        RoomPost(() => RoomBump(report, at));
+    }
+
+    private void RoomBump(UnexpectedMovementReport report, DateTimeOffset at)
+    {
         Interlocked.Increment(ref roomContacts);
+        // With the reaction on, the engine rewinds his pose to before the stall (UnexpectedMovementDetector.Respond: side
+        // known); with it held off (docking) the side is Unknown and odometry kept the ground he never covered.
+        room.Slipped(at, SlippedWheelMm(report), rewound: EngineRewound(report));
         if (!room.CanMap || room.Current is not { } c) return;
+        // Robot trials 2026-12-16: every ramp stall while docking is an unexpected movement, and the engine adds its own
+        // collision obstacle ahead of or behind him (UnexpectedMovement.ObstacleInRobotFrame, up to ~57 mm out, after
+        // rewinding his pose). Copied in from the engine map, those walled off the spot in front of the charger and
+        // go-home failed "no way there on his map". A bump while docking is the ramp: leave that spot out of the map.
+        if (roomDockCliffs.TakeIfDocking(OccupancyGrid.CellsInFootprint(c.Pose, 2 * (DockBumpReachMm + DockCliffMarginMm),
+                DockBumpWidthMm + 2 * DockCliffMarginMm), timeProvider.GetUtcNow()))
+        {
+            Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: bump ({report.Side}) while docking at ({c.Pose.X:F0}, {c.Pose.Y:F0}): the ramp, not marked");
+            return;
+        }
         if (room.Room?.ChargerRoom is { } ch && OnChargerRamp(ch, c.Pose))
         {
             Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: bump ({report.Side}) on the charger ramp at ({c.Pose.X:F0}, {c.Pose.Y:F0}) not marked");
@@ -343,7 +427,7 @@ public sealed partial class CozmoBridge
         bool wasLost = room.Snapshot().State == RoomLocalization.Lost;
         if (!room.Snapshot().HasRoom) return (false, "no room yet: sit him on the charger, or let him see it from two spots", 0);
         if (room.Snapshot().State == RoomLocalization.Localized) return (true, "already localized", 0);
-        int views = 0;
+        int views = 0, blocked = 0; double dir = 1;
         foreach (double head in new[] { 0.0, -0.3 })
         {
             if (!await RoomHead(head, token).ConfigureAwait(false)) return (false, "head move failed", views);
@@ -356,7 +440,16 @@ public sealed partial class CozmoBridge
                 if (timeProvider.GetUtcNow() - start > budget)
                     return (st != RoomLocalization.Lost, st == RoomLocalization.Lost ? $"still lost when time ran out after {views} of 16 views (a full look takes about 40 s)" : "placed, but only roughly", views);
                 if (PhysicalStop() is { } stop) return (false, stop, views);
-                if (!await RoomTurn(Math.PI / 4, token).ConfigureAwait(false)) return (false, "turn failed", views);
+                // Robot session 2026-12-17: one blocked turn (MOTOR_STOPPED_MAKING_PROGRESS against furniture) ended the whole
+                // look and go-home fell back to a blind search. Turn the other way instead; give up only if that keeps failing.
+                if (!await RoomTurn(dir * Math.PI / 4, token).ConfigureAwait(false))
+                {
+                    if (PhysicalStop() is { } why) return (false, why, views);
+                    if (++blocked >= 3) return (false, $"turns kept being blocked ({blocked} times); something is close around him", views);
+                    Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: look-around turn blocked; turning the other way");
+                    dir = -dir;
+                    await Task.Delay(TimeSpan.FromSeconds(1), token).ConfigureAwait(false);
+                }
             }
         }
         // Turning in place never moves him, so one charger sighting cannot get its independent second (hardware
@@ -392,7 +485,8 @@ public sealed partial class CozmoBridge
     internal const double LostLegMm = 350, LostTurnRad = 100 * Math.PI / 180;
     internal const int LostLegsMax = 6;
 
-    private async Task<RoomMoveReport> RoomGoTo((double X, double Y) target, double? heading, bool allowUnknown, TimeSpan budget, CancellationToken token)
+    private async Task<RoomMoveReport> RoomGoTo((double X, double Y) target, double? heading, bool allowUnknown, TimeSpan budget, CancellationToken token,
+        bool onBestGuess = false)
     {
         var start = timeProvider.GetUtcNow();
         int legs = 0, relocs = 0, replans = 0, failures = 0; double dist = 0;
@@ -406,7 +500,8 @@ public sealed partial class CozmoBridge
             var state = room.Snapshot().State;
             // Robot sessions 2026-12-15: relocalizing (spinning) before trips made him more lost, not less. Unsure, he drives
             // on and recognition corrects him as he goes; lost, there is no room pose to drive to, and the caller decides.
-            if (state == RoomLocalization.Lost) return Done(false, "lost: no room pose to plan from (explore-room keeps mapping while lost)");
+            if (state == RoomLocalization.Lost && !(onBestGuess && room.Current is not null))
+                return Done(false, "lost: no room pose to plan from (explore-room keeps mapping while lost)");
             if (room.Current is not { } cur) return Done(false, "no room pose");
             if (cur.Pose.DistanceTo(new RoomPose2(target.X, target.Y, 0)) <= 35 &&
                 (heading is not { } hh || Math.Abs(RoomPose2.Wrap(cur.Pose.Theta - hh)) < 0.2))
@@ -422,7 +517,9 @@ public sealed partial class CozmoBridge
                 // Robot session 2026-12-15 run 27: "uncertain and far from the target" also refused each leg, so every explore
                 // target (40-120 cm out) replanned seven times in 0.3 s and he drove nothing. Unsure, he drives on; recognition
                 // corrects him and the next plan starts from the corrected pose. Only lost stops a trip.
-                if (room.Snapshot().State == RoomLocalization.Lost) { replan = true; break; }
+                // Robot trials 2026-12-18: on his best guess he is lost by definition; stopping here replanned seven times in
+                // a row and he drove 0 mm ("kept having to replan"). Driving on his best guess means driving while lost.
+                if (StopLegWhenLost(room.Snapshot().State, onBestGuess)) { replan = true; break; }
                 var (ok, why) = await RoomDrive(plan.Legs[k], token).ConfigureAwait(false);
                 Track();
                 if (!ok)
@@ -567,26 +664,15 @@ public sealed partial class CozmoBridge
         IntegrateEngineMap();
     }
 
-    /// <summary>go-home's first stage: plan across the room to the charger's viewing pose, so docking starts close and square.</summary>
-    private async Task<string?> RoomApproachCharger(Action<string> stage, CancellationToken token)
+    internal static bool StopLegWhenLost(RoomLocalization state, bool onBestGuess) => state == RoomLocalization.Lost && !onBestGuess;
+
+    /// <summary>The span of everything he has mapped (bounding-box diagonal of known cells), in mm; null with no map.</summary>
+    internal static double? MappedSpanMm(GridSnapshot grid)
     {
-        if (!RoomEnabled || room.Room is not { } r || Robot.State.Latest?.Has(RobotStatusFlag.IsOnCharger) == true) return null;
-        if (Interlocked.CompareExchange(ref roomNavBusy, 1, 0) != 0) return null;
-        try
-        {
-            var view = r.ChargerRoom.Compose(new RoomPose2(-170, 0, 0)); // on the charger's axis, facing it (pre-dock is -164 mm)
-            if (room.Current is { } cur && cur.Pose.DistanceTo(view) < 250) return "room: already near the charger";
-            if (room.Snapshot().State == RoomLocalization.Lost)
-            {
-                stage("room: lost; looking around to find where he is");
-                var (ok, why, _) = await RoomRelocalize(TimeSpan.FromSeconds(40), token).ConfigureAwait(false);
-                if (!ok) return "room: " + why + "; falling back to searching for the charger";
-            }
-            stage($"room: driving across the room to in front of the charger ({view.X:F0}, {view.Y:F0})");
-            var go = await RoomGoTo((view.X, view.Y), view.Theta, true, TimeSpan.FromSeconds(90), token).ConfigureAwait(false);
-            return go.Arrived ? $"room: in front of the charger after {go.DistanceMm:F0} mm" : $"room: stopped ({go.StopReason}) after {go.DistanceMm:F0} mm";
-        }
-        finally { Volatile.Write(ref roomNavBusy, 0); }
+        int minI = int.MaxValue, minJ = int.MaxValue, maxI = int.MinValue, maxJ = int.MinValue;
+        foreach (var (c, _, _) in grid.Known) { minI = Math.Min(minI, c.I); minJ = Math.Min(minJ, c.J); maxI = Math.Max(maxI, c.I); maxJ = Math.Max(maxJ, c.J); }
+        if (minI > maxI) return null;
+        return Math.Sqrt(Math.Pow((maxI - minI + 1) * OccupancyGrid.CellMm, 2) + Math.Pow((maxJ - minJ + 1) * OccupancyGrid.CellMm, 2));
     }
 
     private static CommandResult Outcome(bool ok, string why, object? report) =>

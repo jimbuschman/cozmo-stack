@@ -88,7 +88,7 @@ public sealed class C2EnergyBatteryTests
         int mark=f.Rig.Mark();byte activeAnimation=0;
         f.Rig.Robot.SetEnableFreeplayActivity(true);f.Rig.DefaultTickMs=100;
         bool getIn=false,state=false;
-        for(int i=0;i<600 && !logs.Any(s=>s.Contains("C2:go-home: looking around",StringComparison.Ordinal));i++)
+        for(int i=0;i<600 && !logs.Any(s=>s.Contains("one look round for the charger",StringComparison.Ordinal));i++)
         {
             f.AnswerInFlightNv();f.Motors(battery:3.3f);
             foreach(var message in f.Rig.SentSince(mark))
@@ -108,7 +108,7 @@ public sealed class C2EnergyBatteryTests
         Assert.True(state,$"severe state absent: current {manager.Current?.Id}; {string.Join(" | ",logs.TakeLast(30))}");
         Assert.Equal(1,requests);
         Assert.Contains(logs,s=>s.Contains("C2:energy-battery: critical Energy; requesting C2:go-home"));
-        Assert.Contains(logs,s=>s.Contains("C2:go-home: looking around"));
+        Assert.Contains(logs,s=>s.Contains("one look round for the charger"));
         Assert.DoesNotContain(logs,s=>s.Contains("Needs_SevereLowEnergyState")&&s.Contains("DriveRandom"));
         bridge.Dispose();
         f.Rig.Tick();

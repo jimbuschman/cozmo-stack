@@ -1,0 +1,42 @@
+{
+  "Id": "W",
+  "Name": "Drive off the charger",
+  "Phase": "9. the charger",
+  "Subsystem": "DriveOffChargerContactsAction and the on-charger flag",
+  "Purpose": "The distance and the 20 mm/s crawl were read from the engine; whether they clear the contacts on a real charger is unverified.",
+  "ExpectedTelemetry": "one 156 mm line at 20 mm/s and the on-charger flag clears",
+  "ExpectedPhysical": "He drives forward off the charger at a crawl and stops on his treads.",
+  "Prerequisites": [
+    "he is on the charger (V, or put him on by hand)"
+  ],
+  "FidelityRecords": [
+    "M12-041",
+    "M13-013",
+    "M13-009"
+  ],
+  "CoreRegressions": [],
+  "CommandLine": "manip 172.31.1.1 --obb re-analysis/obb/assets/cozmo_resources --driveoff --acceptance C:\\Users\\JimBu\\source\\repos\\jimbuschman\\cozmo-stack\\cozmo-stack\\re-analysis\\acceptance\\hardware-20261115-150304\\tests\\W\\acceptance.json",
+  "StartedUtc": "2026-11-15T21:04:32.2892279Z",
+  "FinishedUtc": "2026-11-15T21:04:52.2389248Z",
+  "ElapsedSeconds": 19.9496969,
+  "Auto": "Fail",
+  "Human": "Pass",
+  "Status": "Partial",
+  "AutoDetail": "exit 3",
+  "Attempts": 1,
+  "Captured": {
+    "on charger": [
+      "on charger: True",
+      "[2.0s] DriveOffCharger success=no; startedOnCharger=True; action=CancelledWhileRunning; onTreadsAndOffCharger=True; on charger: False"
+    ],
+    "drive off": [
+      "  driveoff: info: [Behaviors] Behavior.TransitionToState: Behavior:DriveOffCharger, FromState: ToState:DrivingForward",
+      "[2.0s] DriveOffCharger success=no; startedOnCharger=True; action=CancelledWhileRunning; onTreadsAndOffCharger=True; on charger: False"
+    ]
+  },
+  "Warnings": [],
+  "Files": [
+    "acceptance.json",
+    "console.log"
+  ]
+}

@@ -72,23 +72,84 @@ public sealed partial class CozmoBridge
     private void OnRoomEvidence(RoomEvidence e) =>
         Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: {(e.Accepted ? "accepted" : "rejected")} {e.Kind}: {e.Detail}");
 
+    // Robot state, charger sightings, slips, bumps and cliffs arrive on the engine's thread. The localizer holds its lock
+    // for seconds while it re-optimizes the map after a fix (RoomLocalizer.Settle; sessions 2026-12-20 10:36 and 10:50:
+    // every accepted fix was followed by a 1-2.4 s engine stall, 30+ camera frames dropped, and the charger re-observe of
+    // the dock timed out with the marker in plain view). So each event is queued in order and run at once only when the
+    // localizer is free; otherwise a worker runs the queue, and the engine thread never waits for the map.
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Action> roomInbox = new();
+    private readonly object roomInboxGate = new();
+    private int roomInboxWorker;
+
+    // On the robot every room event runs on the worker: the event itself can trigger the re-optimization (a charger fix,
+    // seating on the charger), and run on the engine thread that stalled it 1.2 s (session 2026-12-20 12:05, at the seat).
+    // The offline engine (tests) runs the event at once when the localizer is free, so tests see it synchronously.
+    internal bool? RoomInlineForTest;
+    private bool RoomInline => RoomInlineForTest ?? Robot.Engine.IsOfflineEngine;
+
+    internal void RoomPost(Action work)
+    {
+        roomInbox.Enqueue(work);
+        if (RoomInline) DrainRoomInbox(wait: false);
+        else StartRoomWorker();
+    }
+
+    private void StartRoomWorker()
+    {
+        if (Interlocked.CompareExchange(ref roomInboxWorker, 1, 0) != 0) return;
+        _ = Task.Run(() =>
+        {
+            try { DrainRoomInbox(wait: true); }
+            finally { Volatile.Write(ref roomInboxWorker, 0); }
+            if (!roomInbox.IsEmpty) StartRoomWorker();
+        });
+    }
+
+    private void DrainRoomInbox(bool wait)
+    {
+        // Another thread is draining: it runs this one too, in order.
+        if (!Monitor.TryEnter(roomInboxGate)) return;
+        bool busy = false;
+        try
+        {
+            while (!disposed && roomInbox.TryPeek(out var work))
+            {
+                if (wait) room.Run(work);
+                else if (!room.TryRun(work)) { busy = true; break; }
+                roomInbox.TryDequeue(out _);
+            }
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            roomInbox.TryDequeue(out _);
+            Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: room update failed: {e.Message}");
+        }
+        finally { Monitor.Exit(roomInboxGate); }
+        if (busy) StartRoomWorker();
+    }
+
     private void OnRoomState(EngineRobotState s)
     {
         if (disposed) return;
         roomLastState = s;
-        if (Robot.Engine.AcquiredSerialNumber is uint serial && serial != 0 && serial != roomSerial) LoadRoom(serial);
+        var now = timeProvider.GetUtcNow();
         var status = (RobotStatusFlag)s.Status;
         bool still = !status.HasFlag(RobotStatusFlag.AreWheelsMoving) && status.HasFlag(RobotStatusFlag.HeadInPos) &&
             !status.HasFlag(RobotStatusFlag.IsPickedUp) && Math.Abs(s.LeftWheelSpeedMmps) < 1 && Math.Abs(s.RightWheelSpeedMmps) < 1;
-        roomStillSince = still ? roomStillSince ?? timeProvider.GetUtcNow() : null;
-        room.Tick(new RobotTick(timeProvider.GetUtcNow(), s.Pose.OriginId, new RoomPose2(s.Pose.X, s.Pose.Y, s.PoseAngleRad),
-            OnTreads: !status.HasFlag(RobotStatusFlag.IsPickedUp),
-            OnCharger: status.HasFlag(RobotStatusFlag.IsOnCharger),
-            WheelsMoving: status.HasFlag(RobotStatusFlag.AreWheelsMoving)));
-        RoomFootprint();
-        RoomChargerLanding(status.HasFlag(RobotStatusFlag.IsOnCharger));
-        RoomResumeOrSavePose(status);
-        ReportRoomStateChange();
+        roomStillSince = still ? roomStillSince ?? now : null;
+        uint? serial = Robot.Engine.AcquiredSerialNumber;
+        RoomPost(() =>
+        {
+            if (serial is uint id && id != 0 && id != roomSerial) LoadRoom(id);
+            room.Tick(new RobotTick(now, s.Pose.OriginId, new RoomPose2(s.Pose.X, s.Pose.Y, s.PoseAngleRad),
+                OnTreads: !status.HasFlag(RobotStatusFlag.IsPickedUp),
+                OnCharger: status.HasFlag(RobotStatusFlag.IsOnCharger),
+                WheelsMoving: status.HasFlag(RobotStatusFlag.AreWheelsMoving)));
+            RoomFootprint();
+            RoomChargerLanding(status.HasFlag(RobotStatusFlag.IsOnCharger));
+            RoomResumeOrSavePose(status);
+            ReportRoomStateChange();
+        });
     }
 
     private void RoomResumeOrSavePose(RobotStatusFlag status)
@@ -144,9 +205,14 @@ public sealed partial class CozmoBridge
         var status = (RobotStatusFlag)s.Status;
         bool still = !status.HasFlag(RobotStatusFlag.AreWheelsMoving) && status.HasFlag(RobotStatusFlag.HeadInPos) &&
             !status.HasFlag(RobotStatusFlag.IsPickedUp);
-        room.ChargerSeen(new ChargerSighting(timeProvider.GetUtcNow(), o.Pose.OriginId,
-            new RoomPose2(o.Pose.X, o.Pose.Y, YawOf(o.Pose)), new RoomPose2(s.Pose.X, s.Pose.Y, s.PoseAngleRad), still));
-        ReportRoomStateChange();
+        // The measurement itself (charger and where he stood), not the engine's stored charger pose, which repeats unchanged
+        // whenever a new view agrees with it (C2ChargerMemory.RawSighting).
+        var (charger, robot) = (new RoomPose2(o.Pose.X, o.Pose.Y, YawOf(o.Pose)), new RoomPose2(s.Pose.X, s.Pose.Y, s.PoseAngleRad));
+        if (Robot.Engine.Robot is { } owner && owner.CurrentOriginId == o.Pose.OriginId &&
+            Robot.Engine.C2ChargerMemory.RawSighting(owner, o.Timestamp) is { } raw)
+            (charger, robot) = (new RoomPose2(raw.X, raw.Y, raw.Yaw), new RoomPose2(raw.RX, raw.RY, raw.RYaw));
+        var sighting = new ChargerSighting(timeProvider.GetUtcNow(), o.Pose.OriginId, charger, robot, still);
+        RoomPost(() => { room.ChargerSeen(sighting); ReportRoomStateChange(); });
     }
 
     // Camera frames: only while robot and head have been still a moment, at most every 400 ms, one at a time
@@ -167,6 +233,19 @@ public sealed partial class CozmoBridge
                 if (!frame.TryDecodeGray(out var gray, out _) || gray is null) return;
                 // Still the same still spell? A move during decoding makes the pose stale.
                 if (roomStillSince != since || roomLastState is not { } latest || latest.Pose.OriginId != origin) return;
+                // Robot trials 2026-12-16 (evening, room light on): at full exposure and gain frames were 10-32 of 255
+                // (black is 10). Their "features" were sensor noise; they matched saved views wrongly and moved him
+                // 18-44 cm, and they were saved as new views of his room. Too dark to trust: neither used nor saved.
+                int light = RoomFrameBrightness(gray.Pixels);
+                roomLastLight = light;
+                if (light < DarkBrightness)
+                {
+                    roomLastStep = new VisionStep(FormattableString.Invariant($"too dark to use (brightness {light} of 255)"), 0);
+                    if (!roomDarkLogged) { roomDarkLogged = true; Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: views too dark to use (brightness {light} of 255); his position runs on his wheels until it is lighter"); }
+                    ReportRoomStateChange();
+                    return;
+                }
+                if (roomDarkLogged) { roomDarkLogged = false; Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: views usable again (brightness {light} of 255)"); }
                 var features = Features.Extract(new GrayFrame(gray.Width, gray.Height, gray.Pixels), RoomIntrinsics(gray.Width, gray.Height));
                 // The lift moves with him: its edge and screws would "match" wherever he is (hardware, 2026-12-14).
                 features = WithoutLift(features, frame.Timestamp, gray.Width, gray.Height);
@@ -181,6 +260,41 @@ public sealed partial class CozmoBridge
             }
             finally { Volatile.Write(ref roomVisionBusy, 0); }
         });
+    }
+
+    private bool roomDarkLogged;
+    private volatile int roomLastLight = -1;
+
+    /// <summary>The robot streams its state every 30-60 ms; a second without one means it has gone quiet.</summary>
+    internal const double RobotQuietAfterMs = 1000;
+
+    // Robot session 2026-12-16: after the operator moved the wifi to another robot, get_state still said link
+    // "Connected" and showed the old robot's battery and charger flags, 4.5 minutes old, as if live. The link state
+    // alone can't tell a talking robot from a silent one: say how old the robot's last state is.
+    internal object ConnectionView(bool connected)
+    {
+        var last = Robot.State.LastStateUtc;
+        double? ageMs = last is { } t ? Math.Round(Math.Max(0, (DateTime.UtcNow - t).TotalMilliseconds)) : null;
+        var (receiving, data) = DescribeStateAge(connected, ageMs);
+        return new { connected, ready = connected && Robot.Engine.IsReadyDelivered, link = Robot.Transport.State.ToString(),
+            receivingState = receiving, lastStateAgeMs = ageMs, data };
+    }
+
+    internal static (bool Receiving, string Data) DescribeStateAge(bool connected, double? ageMs)
+    {
+        bool receiving = connected && ageMs is { } a && a <= RobotQuietAfterMs;
+        string data = !connected ? "not connected"
+            : ageMs is null ? "connected, but the robot has not sent its state yet (asleep, or still waking)"
+            : receiving ? "live"
+            : FormattableString.Invariant($"stale: no state from the robot for {ageMs / 1000:F0} s; battery, charger and pose below are from then");
+        return (receiving, data);
+    }
+    internal static int RoomFrameBrightness(byte[] gray)
+    {
+        if (gray.Length == 0) return 0;
+        long sum = 0;
+        foreach (var b in gray) sum += b;
+        return (int)(sum / gray.Length);
     }
 
     private const double LiftMarginPx = 8;

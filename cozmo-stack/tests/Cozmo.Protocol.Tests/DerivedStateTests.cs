@@ -452,6 +452,34 @@ public class DerivedStateTests
         CurrentRobotPose = () => new Pose3d(Mat3.Identity, new Vec3(0, 0, 0)),
     };
 
+    // Robot trials 2026-12-16 (floor, trial 2): one stray mismatch at robot time 90750, ~2 s of straight driving that
+    // agreed, then a real slip from 92520. Stock rewinds to the stray mismatch (19 cm of real driving thrown away);
+    // C2:rewind-recent rewinds to the last agreeing state, just before the slip.
+    [Theory]
+    [InlineData(false, 90750u)]
+    [InlineData(true, 92490u)]
+    public void A_rewind_goes_back_to_the_stray_mismatch_unless_rewind_recent_is_on(bool recent, uint expected)
+    {
+        uint? asked = null;
+        var d = new UnexpectedMovementDetector
+        {
+            IsPhysical = true,
+            ReactionTriggerEnabled = () => true,
+            ComputeStateAt = t => { asked = t; return (HistoryLookupResult.Ok, new Pose3d(Mat3.Identity, new Vec3(0, 0, 0))); },
+            CurrentRobotPose = () => new Pose3d(Mat3.Identity, new Vec3(0, 0, 0)),
+            RewindRecent = () => recent,
+        };
+        Assert.Null(d.Update(State(90750, left: 76, right: 97, gz: -0.01f)));      // B8 mismatch: count 1, start 90750
+        for (uint t = 90780; t <= 92490; t += 30)
+            Assert.Null(d.Update(State(t, left: 100, right: 100)));                 // B8 agreeing: stock keeps the count
+        Assert.Equal(1, d.Count);
+        UnexpectedMovementReport? fired = null;
+        for (uint t = 92520; t < 92700 && fired is null; t += 30)
+            fired = d.Update(State(t, left: 120, right: 70, gz: 0.3f));             // B9: turned the other way
+        Assert.NotNull(fired);
+        Assert.Equal(expected, asked);
+    }
+
     [Fact]
     public void TheCheckOnlyRunsWhileTheBodyTrackIsLocked()
     {
