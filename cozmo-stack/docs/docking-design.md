@@ -13,8 +13,11 @@ Written 2026-12-19 after a week of failure-by-failure patches produced contradic
 2. **Stage, look, dock from the marker; any failure goes back to the staging spot.** Drive to the staging spot, stop,
    look (straight ahead, 25° and 50° either side), and only on seeing the marker run the native mount from there.
    Lost sight, missed ramp, bump, timeout, staging spot not reached: back to the staging spot, up to 3 tries, then
-   report. Not seen from the staging spot is reported with the camera facts, never docked blind. The full sequence is
-   docs/go-home-plan.md (operator-approved 2026-12-20).
+   report. Not seen from the staging spot, he steps closer along the charger's axis (30 mm at a time, at most 60 mm,
+   no closer than 110 mm), looking after each step; still not seen, he backs out to the staging spot and that is one
+   try. He never backs on without having seen the marker. The full sequence is docs/go-home-plan.md
+   (operator-approved 2026-12-20; the step closer added the same day, the operator leaving the call to the reviewer:
+   docs/docking-plan-revision-2026-12-20.md step 2).
 3. **Set the camera up to see before looking.** Lift high enough that anything mounted on it (the operator's light)
    is clear of the camera and lights forward; exposure the marker can be read at (the light saturates the marker at
    auto exposure; ~20 ms worked). Restore whatever a reaction (bump animation) changed before each look.

@@ -1,8 +1,9 @@
 # Docking plan revision (proposal, 2026-12-20)
 
-**Status: proposal.** Steps 2 and 3 change rules 1, 2 and 4 of `docs/docking-design.md` and step 5 of
-`docs/go-home-plan.md`. Those pages are not edited by this proposal. The operator approves each rule change before
-its code is written; the approved wording then goes into those pages first, as `docking-design.md` requires.
+**Status.** Step 2 (step closer) is approved: on 2026-12-20 the operator left the call to the reviewer, and its
+wording is now in rule 2 of `docs/docking-design.md` and step 5 of `docs/go-home-plan.md`. Step 3 (rule 4, the
+charger's axis from his heading) is still a proposal: it is decided after the step 3a check, and rule 4 is not
+edited until then.
 
 Written from a code and notes review on a PC with no robot, no session logs and no trial records. Every claim is
 marked **[code]** (read in the source), **[notes]** (from a research note or the hand-off) or **[inferred]**.
@@ -76,14 +77,14 @@ No rule change: this serves rule 3 ("set the camera up to see before looking").
 **Pass:** unit test with a fake camera shows the look waits for a settled exposure. In trials, the exposure reported
 at each look is not the 16 ms connect default in a dim room.
 
-## Step 2. "Not seen" steps closer instead of ending the trip (Opus; needs operator approval)
+## Step 2. "Not seen" steps closer instead of ending the trip (Opus; approved 2026-12-20)
 
-**Rule change asked for.** Rule 2 and go-home step 5 say "not seen from the staging spot is reported". The proposed
-wording: *not seen from the staging spot, he steps closer along the charger's axis, looking after each step. He
-never backs on without having seen the marker.*
+**Rule change, made.** Rule 2 and go-home step 5 said "not seen from the staging spot is reported". They now say:
+*not seen from the staging spot, he steps closer along the charger's axis, looking after each step. He never backs
+on without having seen the marker.*
 
 The operator deleted "crossing toward the charger on a best guess and looking again" on 2026-12-20. This is a
-smaller thing, and the operator should decide whether it is different enough:
+smaller thing:
 
 - It starts only from the staging spot, after the full 0/±25/±50° look has failed.
 - It moves at most 60 mm in total, in 30 mm steps, straight along the axis the map gives, to no closer than 110 mm.
