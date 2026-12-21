@@ -26,7 +26,7 @@ The map gets him to the staging spot; the marker does the dock. Any failure send
 
 5. **Stop and look.** He puts the head level and raises the lift only if it is in the camera's view. Then he looks straight ahead, then 25° and 50° to each side.
    *Worked:* he sees the marker; goes to step 6.
-   *Fails:* he steps closer along the charger's axis, 30 mm at a time and at most 60 mm (no closer than 11 cm), looking the same way after each step. Seen: goes to step 6 from where he stands. Still not seen: he backs out to the staging spot and that counts as one try; back to step 2. Every look goes in the report with its distance, brightness, exposure, gain, lift height, whether the lift is in view, head angle and how sure he is of his position. He never backs on blind. (Added 2026-12-20, `docs/docking-plan-revision-2026-12-20.md` step 2. This is not the deleted "crossing toward the charger on a best guess": it starts only here, after the full look, and moves at most 6 cm.)
+   *Fails:* he reports "at the staging spot, charger not seen" with brightness, exposure, lift height, whether the lift is in view, head angle and how sure he is of his position. He never backs on blind.
 
 6. **Dock from the marker.** The engine's own mount runs from the staging spot: square up, turn, back on, check the contacts.
    *Worked:* the contacts close; reports docked.
