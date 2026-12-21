@@ -61,6 +61,40 @@ separation score for each.
 - A figure scores 0.7 or above: that is the lead for stage C; bring it back to Fable.
 - Nothing does: run step 5 below (the hand-placed climb test) when the robot is back.
 
+### N1 and N3 results (2026-12-21) and the two follow-ups
+
+**N1.** In the failing frames the marker is found as a quad in 39 of 85 and then fails to decode; the rest lose the
+ring at binarize (19) or the hollow filter (19). The failing marker is dimmer (brightest 97–116, against 164–172 in
+frames that read) although the frame as a whole is brighter. So the marker itself was poorly lit or poorly exposed
+in seed 331; the detector is not parting from the reading set on anything but the image. The CLAHE pass found the
+charger in 0 of 345 night frames that the plain and 2× passes read.
+
+**N3.** No cause separates seated from missed. But the 97 "reverses" are not one kind of move **[code]**: the seat
+stage issues wiggles of 15, 30 and 45 mm back at 100 mm/s
+(`Manipulation/NativeDriveToMountChargerRunner.cs:116-117`). That matches the never-tilted reverses that end at
+30 and 46 mm, and most of the 100 mm/s row. They are short by design and were counted as back-ons. Among the
+60 mm/s reverses, 19 of 33 seated and only 4 never tilted; the main loss there is 10 that tilted and stopped
+without contacts. Seated reverses tilt a median 14.1°, and the engine ends a back-on below −15°
+(`ChargerActions.cs`, `MaxBackupPitch`).
+
+**N4. Count by mount attempt, not by reverse (Opus, offline).** Label every reverse in `n3.csv` by what issued it,
+from the log lines around it: main back-on, extended back-on, seat wiggle k of 3, back-on from the ramp edge.
+Group them into mount attempts. Report:
+
+- Main back-ons only, by commanded speed: seated, never tilted, tilted without contacts.
+- For every main back-on that tilted and did not seat: what ended it (the action result code and the log line:
+  pitch stop, lip stall, distance done, cancelled), its maximum tilt, and its travel.
+- Seat wiggles on their own: how many attempts they rescued, and how many they left worse (twisted, off the ramp).
+- Attempts that end seated out of all attempts, per day.
+
+**N5. What differed in the frames that read? (Opus, offline).** For the 12-19 reading set and the seed-331 failing
+set: exposure, gain and whether auto exposure was on (`SetCameraSettings` lines), lift height, and whether the
+light on the lift was lit. For three frames of each: the marker's dark value and bright value, and the width in
+pixels of the edge between them (sharpness).
+
+N2 stays as written and is still the direct test, once the robot is connected. Run it with the lift light on and
+again with it off.
+
 ---
 
 ## The original proposal (2026-12-20, before the checks)
