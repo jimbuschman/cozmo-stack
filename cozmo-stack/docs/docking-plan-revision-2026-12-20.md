@@ -4,6 +4,67 @@
 `docs/go-home-plan.md`. Those pages are not edited by this proposal. The operator approves each rule change before
 its code is written; the approved wording then goes into those pages first, as `docking-design.md` requires.
 
+## Results of the checks (2026-12-20, run on the robot PC) and what replaces steps 1–3
+
+**Steps 1, 2 and 3 below are withdrawn.** The checks disproved the readings they rested on. They stay in this file
+as the record of what was proposed. No rule in `docking-design.md` or `go-home-plan.md` changes.
+
+| Check | Result | What it disproves |
+| --- | --- | --- |
+| 0a | Seed 331: auto exposure was at its maximum (67 ms, gain 3.98) before the trip and through every look. No `C2:exposure-markers` lines. | "Exposure was stuck at the 16 ms default" and "the looks fell on a mid-sweep frame". Step 1 would change nothing. |
+| 0c | Marker 35×25 and 31×23 px at the staging look, against 31×22 expected. He was in the right place, square on. The detector found no quad in 0 of 345 frames. | "He was too far out" and "the map was wrong". Stepping closer (step 2) does not address what failed. |
+| 3a | 97 reverses, 41 seated. No line-up figure separates docks from misses (0.41–0.60 where 0.5 is a coin flip), by the marker or by carried heading. Carried heading was off by a median 5.1° against the seat, the marker by 5.4°. | "The line-up angle decides the reverse" and "carried heading is good to 1–2°". Step 3b is not built. |
+| 0b | Not run: robot disconnected. | |
+
+What the results do show:
+
+- **Stage A is a detection failure on a marker of normal size.** In those frames the marker's bright parts are
+  100–116 and everything around it is about 10; the frame mean is 23.
+- **Stage B is not what loses reverses.** He starts the reverse about 8° off the axis whether it seats or not.
+- **Stage C, the climb, is the open question**, as the 12-18 review said.
+- Rule 3 of `docking-design.md` already records that the light on the lift made auto exposure the wrong setting and
+  that about 20 ms worked. Go-home step 1 turns auto exposure on. Seed 331 ran at auto: 67 ms, gain 3.98.
+  Whether that contradiction is the cause is what N2 measures.
+
+### N1. Where does the marker die in the detector? (Opus, offline, no stack code change)
+
+On the 345 seed-331 frames, and on an equal number of frames from a session where the marker did read at the same
+distance, count how far the marker's region gets through each detector stage: binarize, connected component, size
+filter, solid/sparse filter, hollow filter, quad fit, contrast gate, decode. Save the binarized image for three
+frames of each set.
+
+- **Report:** one table, stage by stage, failing set against reading set. The first stage where they part is the
+  cause. No fix is proposed until that table exists.
+- One thing to look at in the binarized images: whether the marker's dark border is its own closed ring, or has
+  merged with the dark surroundings. **[inferred]**, not a finding.
+- The ×4 result (6 of 345) is too weak to act on. Scaling 8-bit pixels also clips the bright parts, so it does not
+  show an absolute-brightness threshold on its own.
+
+### N2. Which camera setting reads the marker? (Opus, robot, about 10 minutes; includes 0b)
+
+Robot placed by hand at the staging spot, still, room as at night with the lift light as usual. Auto exposure off.
+For each of exposure 10, 20, 40, 67 ms at gain 1.0 and at gain 3.98 (8 settings): wait 2 s, take 30 frames, record
+mean brightness, the marker's bright and dark values, and how many of the 30 decode the charger.
+
+- Brightness differs between the two gains at the same exposure: gain works (answers 0b).
+- One setting reads at 25 of 30 or better: go-home step 1 uses that setting when the lift light is on, as rule 3
+  already asks. That is a rule-3 fix, not a rule change.
+- No setting reads: N1's table decides what to do next.
+
+### N3. What separates a seated reverse from a missed one? (Opus, offline, same 97 reverses)
+
+Extend the per-reverse table with: reverse speed commanded and measured at the lip, start distance, pitch against
+time (did he tilt, when, how far), wheel speeds against commanded (slip or stall), battery voltage, lift height,
+which retry it was, and the miss type (never tilted, tilted with no contacts, contacts lost). Give the same
+separation score for each.
+
+- A figure scores 0.7 or above: that is the lead for stage C; bring it back to Fable.
+- Nothing does: run step 5 below (the hand-placed climb test) when the robot is back.
+
+---
+
+## The original proposal (2026-12-20, before the checks)
+
 Written from a code and notes review on a PC with no robot, no session logs and no trial records. Every claim is
 marked **[code]** (read in the source), **[notes]** (from a research note or the hand-off) or **[inferred]**.
 Nothing here was measured for this proposal.
