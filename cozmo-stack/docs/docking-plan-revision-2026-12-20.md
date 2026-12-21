@@ -1,0 +1,169 @@
+# Docking plan revision (proposal, 2026-12-20)
+
+**Status: proposal.** Steps 2 and 3 change rules 1, 2 and 4 of `docs/docking-design.md` and step 5 of
+`docs/go-home-plan.md`. Those pages are not edited by this proposal. The operator approves each rule change before
+its code is written; the approved wording then goes into those pages first, as `docking-design.md` requires.
+
+Written from a code and notes review on a PC with no robot, no session logs and no trial records. Every claim is
+marked **[code]** (read in the source), **[notes]** (from a research note or the hand-off) or **[inferred]**.
+Nothing here was measured for this proposal.
+
+## What the review found
+
+Docking is three separate stages. They have been measured only end to end, so a fix to one could not be told from
+luck in another.
+
+| Stage | What goes wrong | Evidence |
+| --- | --- | --- |
+| A. Reach a place where the marker reads | He drives on the map to a spot at the edge of reading range and quits there | [code] `GoHomePlan.cs:71-72`; `CozmoBridge.GoHome.cs:28, 208`; `CozmoBridge.RoomNav.cs:535` |
+| B. Line up | The charger's angle comes from the marker, which cannot give it at that range | [code] `C2ChargerDock.cs:71-78`; [notes] 12-18 review, 107 reverses |
+| C. Climb | About half of reverses seat; speed at the lip matters | [notes] 12-18 review |
+
+**Stage A.** The marker is 27×20 mm, about 31 px wide at the 170 mm staging spot. He counts as placed with position
+sigma up to 250 mm, and as arrived within 60 mm of the spot by his own estimate. Each look lasts 1.1 s. A miss ends
+the trip. Seed 331 is this case: the marker was in frame at 15–20 px and he reported "not seen".
+
+**Stage B.** From about 20 cm the two mirror-image pose answers for the marker put him 46–48 mm either side of the
+axis and differ by 6–7°. Across 107 reverses the line-up "as he sees it" was the same for docks that worked and
+docks that failed. About ten `dock-*` features work around this one cause. The marker does give range and bearing
+well. He already carries his heading in the charger's frame from the gyro, measured at 0.1–2.2° of error after
+400–700° of turning (`RoomLocalizer.cs:37`).
+
+**Camera.** The hand-off says gain does nothing. The stack packs `SetCameraParams` as the engine does: f32 gain,
+u16 exposure, bool false (record M3-021, `Camera.cs:744`) **[code]**. So there is no encoding fault on this side.
+If gain truly has no effect, the cause is in the robot. That matters for a second reason: the engine's auto exposure
+raises gain to its maximum before it touches exposure (`ImageQuality.cs:146-154`) **[code]**. With a dead gain, its
+first updates in a dim room change nothing, and it updates only every 15 processed frames.
+
+## Step 0. Three checks before any code (Opus, about 30 minutes, no code change)
+
+**0a. Was exposure moving in seed 331?** In that trial's `stack-log.txt`, list every
+`VisionComponent.SetCameraSettings Exp:…ms Gain:…` and `C2:exposure-markers` line from the start of the drive to
+the staging spot until the "not seen" report.
+
+- Exposure reaches 40 ms or more during the look: auto exposure worked; the dim image has another cause.
+- Exposure stays at 16 ms, or only gain changes: auto exposure was stuck or spending its steps on gain.
+- Exposure is still changing during the 1.1 s looks: the looks are too short for the camera to settle.
+
+**0b. Does gain change the image?** One fixed scene, robot still, auto exposure off, hand-set exposure 30 ms. Set
+gain 0.5, 1.0, 2.0, 3.9 in turn. After each, wait 2 s and record the mean brightness of three frames.
+
+- Brightness rises with gain: the hand-off's claim is wrong. A dim room has up to four times more brightness
+  available than the trials used.
+- Brightness is flat across all four: gain is dead on this robot. Then auto exposure should raise exposure first
+  (step 1).
+
+**0c. Was he far away or at an angle in seed 331?** In the frames where the marker was 15–20 px wide, measure its
+height in pixels too.
+
+- Height is also about half of normal (normal at 170 mm is about 22 px): he was about twice as far out as the map
+  said, with sigma 62 mm. The map was confidently wrong, which is a localizer fault to chase separately.
+- Height is near normal and only the width is small: he was at a steep angle to the charger face, and the map's
+  distance may have been right.
+
+Report the three results before starting step 1.
+
+## Step 1. Let the camera settle before judging "not seen" (Opus)
+
+No rule change: this serves rule 3 ("set the camera up to see before looking").
+
+- In `LookAtStagingAsync` (`CozmoBridge.GoHome.cs`), the first look waits until exposure and gain have not changed
+  for two auto-exposure updates, or 4 s, whichever comes first. Later angles keep the 1.1 s pause.
+- The report's camera facts include the exposure and gain in force at each look.
+- Only if 0b shows gain is dead: add a switchable `C2:exposure-first` that makes brightening raise exposure before
+  gain. It is off in `--baseline`.
+
+**Pass:** unit test with a fake camera shows the look waits for a settled exposure. In trials, the exposure reported
+at each look is not the 16 ms connect default in a dim room.
+
+## Step 2. "Not seen" steps closer instead of ending the trip (Opus; needs operator approval)
+
+**Rule change asked for.** Rule 2 and go-home step 5 say "not seen from the staging spot is reported". The proposed
+wording: *not seen from the staging spot, he steps closer along the charger's axis, looking after each step. He
+never backs on without having seen the marker.*
+
+The operator deleted "crossing toward the charger on a best guess and looking again" on 2026-12-20. This is a
+smaller thing, and the operator should decide whether it is different enough:
+
+- It starts only from the staging spot, after the full 0/±25/±50° look has failed.
+- It moves at most 60 mm in total, in 30 mm steps, straight along the axis the map gives, to no closer than 110 mm.
+- After each step he looks again (same angles).
+- Marker seen: step 6 runs from where he stands. The engine's mount drives him to its own pre-dock pose from there.
+- Still not seen at 110 mm: he backs out to the staging spot and that counts as one try, not the end of the trip.
+  After 3 tries he reports, with the camera facts and the distance of every look.
+
+Code:
+
+- `GoHomePlan.cs:71-72`: a miss adds to `missed` and continues, in place of `return End("not-seen", …)`. The final
+  report kind stays `not-seen` when every try ended that way.
+- `IGoHomeSteps`: one new step, `StepCloserAndLookAsync`, called between steps 5 and 6.
+- `CozmoBridge.RoomNav.cs:535`: the end-of-plan arrival exit also checks heading, like the exit at line 507.
+
+**Pass:** `GoHomePlan` unit tests with fake steps cover: seen at staging; seen after one step; never seen (three
+tries, then report); cliff during a step. In trials, each report says at which distance the marker first read.
+
+## Step 3. Charger axis from his carried heading, position from the marker (Fable designs and reviews; Opus runs)
+
+**Rule change asked for.** Rule 4 says "line up from the marker when it reads cleanly, otherwise from the map".
+Proposed wording: *the marker gives where the charger is; his carried heading gives which way it faces. The marker's
+own angle is used only close in, where it reads cleanly, and as a check that the charger has not been moved.*
+
+**3a. Check it against trials already recorded, before writing robot code (Opus).** Every charger sighting already
+logs both pose answers: `C2:charger-flat: … yawA=… rmsA=… yawB=… rmsB=… choice=…` (`Vision/C2ChargerFlat.cs:58`).
+For each past trial with a room pose, at the moment the mount turned to back on:
+
+1. Take the charger position from the logged sighting.
+2. Take the charger's facing from his room heading at that time (formula below), not from `yawA`/`yawB`.
+3. Work out his sideways offset from the charger's axis and his angle to it.
+4. Compare with the outcome (docked, missed the ramp, up the ramp with no contacts).
+
+- The offset computed this way separates docks from misses where the marker's own figure did not: build 3b.
+- It separates them no better: stop and bring the table back to Fable. The line-up is then not the main cause of
+  missed reverses, and stage C (the climb) is.
+
+**3b. The change.** One seam: `C2FlattenObservedCharger` (`Vision/C2ChargerFlat.cs:33`) calls
+`C2ChargerGroundFit.Solve`, which today picks the pose answer nearest a multi-view consensus. Every later user of
+the charger pose (`C2CopyLiveDockPose`, the native mount, go-home) reads the result, so fixing it here fixes all of
+them.
+
+- `Cozmo.Robot` does not reference `Cozmo.Room`. The bridge supplies a delegate returning the expected charger yaw
+  in the current engine origin and its sigma, or nothing:
+  `chargerYawInOrigin = robotYawInOrigin − robotHeadingInRoom + ChargerRoom.Theta`.
+- With a prior whose sigma is 5° or less: fix the yaw to the prior and solve for position only. Log both free
+  answers, the prior and the result.
+- No prior, sigma above 5°, or a pick-up since the last seat (rule 7 has widened it): today's behaviour, unchanged.
+- Moved-charger check: at 130 mm or closer, when one free answer fits at least 3× better (`C2SquareRmsRatio`) and
+  disagrees with the prior by more than 8° on three sightings in a row, use the marker's angle, say so in the report,
+  and let the room layer re-anchor.
+- **No feedback loop.** A sighting whose yaw came from the prior must reach the room localizer as position only.
+  Otherwise his heading would confirm itself through `ChargerSeen` (`RoomLocalizer.cs:346`).
+- Behind a new switch, `C2:dock-heading-axis`, off in `--baseline`.
+
+**Pass:** `MarkerFrameRegressionTests` still pass. New tests: with a prior, the stored yaw equals the prior and the
+position stays within 5 mm of the better free answer; with the charger rotated 15° in a close-in frame set, the
+check fires. In trials, the per-frame charger yaw spread at staging range drops from 6–7° to under 2°.
+
+## Step 4. Retire the workarounds one at a time (Opus runs; Fable decides each)
+
+With `C2:dock-heading-axis` on and at least 10 trials as the baseline, turn off one feature, run 10 trials, keep it
+off if the dock rate holds. Order: `charger-consensus`, `dock-square-up`, `dock-axis-check`, `dock-near-turn`,
+`dock-turn-scale`. Delete a feature's code only after it has stayed off for two rounds.
+
+## Step 5. Measure the climb on its own (Opus)
+
+Stage C needs its own number. From a hand-placed start, square on the axis 120 mm out, run only the reverse 20
+times: 10 at 60 mm/s and 10 at 90 mm/s. This says how often a good line-up still fails to seat, which caps what
+steps 2–4 can achieve.
+
+## Trial record
+
+Every trial records one line per stage, so the three stages can be counted separately:
+
+- A: distance and look angle at which the marker first read, or "never"; exposure, gain and brightness at each look.
+- B: his offset from the axis and angle to it at the turn, by the marker and by his heading.
+- C: reverse speed, whether he tilted, whether the contacts closed and held.
+
+## If a step fails its check
+
+Stop and report the numbers. Do not add a fallback, a retry or a new `dock-*` feature to get past it. A failed
+check means this plan's reading of the problem is wrong somewhere, and that is a design question.
