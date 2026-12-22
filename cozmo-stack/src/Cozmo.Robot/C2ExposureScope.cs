@@ -43,3 +43,43 @@ public sealed partial class CameraSettings
         }
     }
 }
+
+public sealed partial class CameraSettings
+{
+    private EngineRobot? _markerHoldOwner;
+    private int _markerHoldDepth;
+
+    /// <summary>Go-home S3: while held, exposure follows the charger marker's bright side (Vision.C2MarkerHold) instead
+    /// of the native whole-frame / weighted-median meter. Auto exposure must be on for it to act.</summary>
+    internal IDisposable? BeginC2MarkerHold(EngineRobot owner)
+    {
+        if(!ReferenceEquals(_robot.Engine.Robot,owner) || owner.Lifetime.Destroying)return null;
+        lock(_exposureScopeGate)
+        {
+            if(!ReferenceEquals(_markerHoldOwner,owner)){_markerHoldOwner=owner;_markerHoldDepth=0;}
+            ++_markerHoldDepth;
+        }
+        return new MarkerHoldLease(this,owner);
+    }
+
+    internal bool C2MarkerHoldActive(EngineRobot? owner)
+    {
+        lock(_exposureScopeGate)
+            return owner is not null && ReferenceEquals(_markerHoldOwner,owner) && !owner.Lifetime.Destroying && _markerHoldDepth>0;
+    }
+
+    private sealed class MarkerHoldLease(CameraSettings settings,EngineRobot owner):IDisposable
+    {
+        private CameraSettings? _settings=settings;
+        public void Dispose()
+        {
+            var s=Interlocked.Exchange(ref _settings,null);
+            if(s is null)return;
+            lock(s._exposureScopeGate)
+            {
+                if(!ReferenceEquals(s._markerHoldOwner,owner))return;
+                if(--s._markerHoldDepth<=0){s._markerHoldDepth=0;s._markerHoldOwner=null;}
+            }
+        }
+    }
+}

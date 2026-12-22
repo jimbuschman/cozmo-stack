@@ -27,8 +27,8 @@ public sealed partial class CozmoBridge
     /// <summary>A still settle (300 ms) plus one processed frame (400 ms) and the engine's map, as relocalize waits.</summary>
     internal static readonly TimeSpan GoHomeLookPause = TimeSpan.FromMilliseconds(1100);
     /// <summary>Darker fixed settings tried at each staging view when the automatic one shows no marker (S1, 2026-12-22:
-    /// lit marker at 252-255 at 67 ms / gain 3.98). Exposure times gain is 1/3, 1/7 and 1/13 of that maximum.</summary>
-    internal static readonly (int ExposureMs, float Gain)[] StagingLookExposures = [(40, 2f), (20, 2f), (10, 2f)];
+    /// lit marker at 252-255 at 67 ms / gain 3.98). Trip 1 that day: seen at 10 ms on all three tries, never at 67 ms.</summary>
+    internal static readonly (int ExposureMs, float Gain)[] StagingLookExposures = [(10, 2f), (20, 2f)];
     /// <summary>Wait after a fixed setting is sent before judging the view: the camera takes it within a few frames,
     /// then one processed frame (about 400 ms) has to reach the charger finder.</summary>
     internal static readonly TimeSpan StagingExposureSettle = TimeSpan.FromMilliseconds(900);
@@ -173,7 +173,9 @@ public sealed partial class CozmoBridge
         using var exposure = Robot.CameraSettings.BeginC2Exposure(owner, docking: true);
         using var markerGray = Robot.CameraSettings.BeginC2MarkerGray(owner);
         var steps = new GoHomeSteps(this, owner, runtime, Stage, token);
-        var outcome = await GoHomePlan.RunAsync(steps, token).ConfigureAwait(false);
+        GoHomeOutcome outcome;
+        try { outcome = await GoHomePlan.RunAsync(steps, token).ConfigureAwait(false); }
+        finally { steps.ReleaseMarker(); }
         Stage(outcome.Detail);
         var report = new { stages, outcome = outcome.Kind, tries = outcome.Tries, facts = outcome.Facts, plannerContext = outcome.PlannerContext };
         return outcome.Docked ? CommandResult.Confirmed(report) : new("failed", true, null, null, outcome.Detail, Report: report);
@@ -330,7 +332,7 @@ public sealed partial class CozmoBridge
                     if (bracket && !first) Fixed(found);
                     first = false;
                     await Task.Delay(GoHomeLookPause, token).ConfigureAwait(false);
-                    if (LiveCharger()) { Stage(FormattableString.Invariant($"marker seen {deg:+0;-0;0} deg from straight ahead")); return null; }
+                    if (LiveCharger()) { Stage(FormattableString.Invariant($"marker seen {deg:+0;-0;0} deg from straight ahead")); HoldMarker(); return null; }
                     if (!bracket) continue;
                     foreach (var setting in StagingLookExposures)
                     {
@@ -338,23 +340,36 @@ public sealed partial class CozmoBridge
                         await Task.Delay(StagingExposureSettle, token).ConfigureAwait(false);
                         if (!LiveCharger()) continue;
                         Stage(FormattableString.Invariant($"marker seen {deg:+0;-0;0} deg from straight ahead at a fixed {setting.ExposureMs} ms, gain {setting.Gain:0.##} (not seen at the automatic {found.ExposureMs} ms, gain {found.Gain:0.##})"));
+                        HoldMarker();
                         return null;
                     }
                 }
                 if (bracket) Fixed(found);
-                return bracket ? "looked straight ahead and 25 and 50 deg either side, each at the automatic exposure and three darker ones"
+                return bracket ? "looked straight ahead and 25 and 50 deg either side, each at the automatic exposure and the darker ones"
                     : "looked straight ahead and 25 and 50 deg either side";
             }
             finally
             {
-                // Auto exposure takes over again from the setting in force: with the marker in view the engine meters
-                // from the marker (MeterFromDetections), so it follows the marker as he closes in.
+                // Auto exposure is switched back on from the setting in force. When the marker was seen, HoldMarker has
+                // already put exposure under the marker hold, so it does not climb back (trip 1, 2026-12-22: the native
+                // meter went 10, 18, 32, 58, 67 ms in 5 s and the marker was lost on the way in, all three tries).
                 if (bracket) using (Robot.Engine.EnterSynchronousOwner()) cs.EnableAutoExposure(true);
             }
         }
 
+        // S3: from the moment the staging look sees the marker until the mount ends, exposure follows the marker's bright
+        // side (Cozmo.Robot.Vision.C2MarkerHold) and is kept when the marker is out of view.
+        private IDisposable? markerHold;
+        private void HoldMarker() { markerHold?.Dispose(); markerHold = Robot.CameraSettings.BeginC2MarkerHold(owner); }
+        public void ReleaseMarker() => Interlocked.Exchange(ref markerHold, null)?.Dispose();
+
         // Step 6: the native mount (square up, turn, back on, contacts) from the marker he has just seen.
         public async Task<GoHomeMount> DockFromMarkerAsync()
+        {
+            try { return await DockFromMarkerCore().ConfigureAwait(false); }
+            finally { ReleaseMarker(); }
+        }
+        private async Task<GoHomeMount> DockFromMarkerCore()
         {
             Task<CommandResult> mount;
             using (Robot.Engine.EnterSynchronousOwner())

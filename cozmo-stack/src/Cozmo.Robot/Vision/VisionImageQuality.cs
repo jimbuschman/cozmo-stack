@@ -10,6 +10,8 @@ public sealed partial class VisionSystem
     // fidelity: M11-080, M11-057
     internal readonly ImageQualityProcessor QualityProcessor=new();
     internal Func<IReadOnlyList<ImageQualityRectangle>>? QualityRectangleInput;
+    private (int Exposure,float Gain)? _c2MarkerHold;
+    private uint _c2MarkerHoldStamp;
     private EngineRobot? _c2ExposureOwner;
     private C2ExposureCycle _c2ExposureCycle=new();
     private C2ExposureCycle ExposureCycleFor(EngineRobot owner)

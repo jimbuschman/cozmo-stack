@@ -95,3 +95,63 @@ internal sealed class C2ExposureCycle
         return result;
     }
 }
+
+/// <summary>
+/// Host policy for the trip home, not native behaviour (go-home S3, 2026-12-22). Once the staging look has found the
+/// charger marker, exposure follows the marker's bright side until the mount ends. The native meter is a weighted
+/// median over the detection: on a marker (half black) in a dark room it lands on dark pixels and climbs back to the
+/// maximum while the marker is still being read (trip 1: 10, 18, 32, 58, 67 ms in 5 s, marker lost at 18-23 ms).
+/// Decode rate by marker bright value (N7): 90-98% at 125-174, 0-23% above 225.
+/// </summary>
+internal static class C2MarkerHold
+{
+    internal const int Target=150, Low=110, High=190, Clipped=245;
+    /// <summary>Least time between changes: the camera takes a new setting within a few frames.</summary>
+    internal const uint StepMs=200;
+    /// <summary>Gain the hold raises to before it lengthens the exposure again (the staging settings use 2.0).</summary>
+    internal const float RaiseGain=2f;
+
+    /// <summary>The next setting, or null to keep the current one. With no marker in the frame the setting is kept,
+    /// unless part of the frame is clipped white (the lit marker up close): then it is turned down.</summary>
+    internal static (int Exposure,float Gain)? Step(GrayImage image,IReadOnlyList<ImageQualityRectangle> markers,
+        CameraSettings.QualityCameraState s,out string why)
+    {
+        float factor;
+        var hist=new int[256];int total=0;
+        foreach(var region in markers)
+        {
+            var r=NativeQualityRectangles.Intersect(region,image.Width,image.Height);
+            if(r.Width<4 || r.Height<4)continue;
+            for(int y=r.Y;y<r.Y+r.Height;y++)for(int x=r.X;x<r.X+r.Width;x++){hist[image[x,y]]++;total++;}
+        }
+        if(total>0)
+        {
+            int need=total-total/10,seen=0,bright=255;
+            for(int v=0;v<256;v++){seen+=hist[v];if(seen>=need){bright=v;break;}}
+            if(bright>=Low && bright<=High){why="";return null;}
+            factor=bright>=Clipped?0.6f:Math.Clamp(Target/(float)Math.Max(1,bright),0.6f,1.5f);
+            why=FormattableString.Invariant($"marker bright side {bright}");
+        }
+        else
+        {
+            int clipped=0,count=0;
+            for(int y=0;y<image.Height;y+=2)for(int x=0;x<image.Width;x+=2){count++;if(image[x,y]>=Clipped)clipped++;}
+            if(count==0 || clipped*200<count){why="";return null;} // under 0.5% clipped: keep the setting
+            factor=0.75f;
+            why=FormattableString.Invariant($"no marker, {clipped*100.0/count:F1}% of the frame clipped white");
+        }
+        int e=s.Exposure;float g=s.Gain;
+        if(factor<1)
+        {
+            if(e>s.MinExposure)e=Math.Max(s.MinExposure,(int)MathF.Floor(e*factor));
+            else g=Math.Max(s.MinGain,g*factor);
+        }
+        else
+        {
+            float ceiling=Math.Min(RaiseGain,s.MaxGain);
+            if(g<ceiling)g=Math.Min(ceiling,g*factor);
+            else e=Math.Min(s.MaxExposure,(int)MathF.Ceiling(e*factor));
+        }
+        return e==s.Exposure && g==s.Gain?null:(e,g);
+    }
+}

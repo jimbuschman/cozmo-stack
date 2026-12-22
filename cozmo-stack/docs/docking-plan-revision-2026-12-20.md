@@ -232,6 +232,39 @@ No switch: it only acts when the look would otherwise have failed. Builds here w
 
 F1's two changes and its 20 attempts come after this.
 
+### Trip 1 with S2, and the fix S3 (2026-12-22, code pushed)
+
+**Trip 1.** The staging look worked on all three tries: not seen at 67 ms, seen at 10 ms. Then auto exposure
+climbed while he drove in (10, 18, 32, 58, 67 ms in about 5 s), the marker was last seen at 18–23 ms, and each try
+ended "no fresh current-origin charger sighting for turn-to-dock". From right in front of the charger the marker
+was a solid white rectangle.
+
+**Why it climbed.** S2 assumed the engine's meter would hold the marker. It does not: it takes a weighted median
+over the detection, and on a marker that is half black in a dark room the median lands on dark pixels, so it asks
+for more exposure while the white side clips. That assumption in S2 was wrong.
+
+**S3 (built).** From the moment the staging look sees the marker until the mount ends, exposure follows the
+marker's bright side (`Vision/C2MarkerHold`, applied in `VisionSystem.cs` next to the quality check, lease in
+`C2ExposureScope.cs`, taken in `LookAtStagingAsync` and released at the end of `DockFromMarkerAsync`):
+
+- Marker in view: the 90th-percentile pixel inside the marker is kept at 110–190 (N7: 90–98% decode at 125–174).
+  Above that the exposure comes down (to 60% per step at most, then gain once exposure is at 1 ms); below it,
+  gain then exposure go up. At most one change every 200 ms.
+- Marker not in view: the setting is kept. It never climbs. If 0.5% or more of the frame is clipped white (the
+  lit marker up close, not detected), it comes down by a quarter per step.
+- The engine's own proposal still runs on its schedule and keeps its quality report; its exposure and gain are
+  replaced by the held ones.
+
+Each change logs `C2:go-home: marker hold: ...`. `StagingLookExposures` is now 10 ms then 20 ms at gain 2.0, as
+Opus found; discard the local copy of that change before pulling. Unit tests: `C2MarkerHoldTests` (5), run here
+with the go-home and exposure tests, 48 of 48 pass. Not run on a robot.
+
+**For Opus.** Pull, run the full suite, restart the bridge, and run the 10 go-home trips with his light on and the
+lift as go-home sets it. Per trip: outcome, tries, how the marker was seen, and the `marker hold` lines for one
+try. If a trip fails with the marker lost on the way in, stop after that trip and report the `marker hold` lines
+and the exposure at the last sighting. Pass is unchanged: "not seen" or "marker lost on the way in" ends at most
+1 of 10.
+
 ---
 
 ## The original proposal (2026-12-20, before the checks)

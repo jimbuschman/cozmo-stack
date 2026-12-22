@@ -2465,6 +2465,23 @@ public sealed partial class VisionSystem : IDisposable
             ImageQualityProposal? quality=null;
             NativeQualityRectanglesObservedForTest?.Invoke(Array.AsReadOnly(qualityRectangles.ToArray()));
             if(StaleFrame())return null;
+            // Go-home S3 (host policy): while the trip home holds the marker, exposure follows the marker's bright side.
+            (int Exposure,float Gain)? c2Hold=null;bool c2HoldChanged=false;
+            if(queueForEngine && sourceOwner is not null && _robot.CameraSettings.AutoExposureEnabled && _robot.CameraSettings.C2MarkerHoldActive(sourceOwner))
+            {
+                var holdState=_robot.CameraSettings.QualityState;
+                var held=_c2MarkerHold??(holdState.Exposure,holdState.Gain);
+                if(_c2MarkerHold is null || unchecked(timestamp-_c2MarkerHoldStamp)>=C2MarkerHold.StepMs)
+                {
+                    if(C2MarkerHold.Step(gray,qualityRectangles.Take(markerQualityCount).ToArray(),holdState with {Exposure=held.Exposure,Gain=held.Gain},out string holdWhy) is {} next)
+                    {
+                        _robot.Engine.EmitStackLog(FormattableString.Invariant($"C2:go-home: marker hold: {holdWhy}, exposure {held.Exposure} ms/{held.Gain:F2} -> {next.Exposure} ms/{next.Gain:F2}"));
+                        held=next;_c2MarkerHoldStamp=timestamp;c2HoldChanged=true;
+                    }
+                }
+                _c2MarkerHold=held;c2Hold=held;
+            }
+            else _c2MarkerHold=null;
             var exposureScope=_robot.Engine.Options.C2.ExposureMarkers?_robot.CameraSettings.C2ExposureScope(sourceOwner):default;
             IReadOnlyList<ImageQualityRectangle>? c2Regions=null;
             if(queueForEngine && sourceOwner is not null && _robot.Engine.Options.C2.ExposureMarkers)
@@ -2884,6 +2901,12 @@ public sealed partial class VisionSystem : IDisposable
             }
             if(overheadEdges is {} overhead)_robot.Engine.Robot?.NativeBehaviorRuntime?.ApplyOverhead(overhead,this);
             if(queueForEngine && StaleFrame())return null;
+            if(queueForEngine && c2Hold is {} hold)
+            {
+                // The native proposal keeps its quality byte and schedule; its exposure and gain are the held ones.
+                if(quality is {} nativeQuality)quality=nativeQuality with {Exposure=hold.Exposure,Gain=hold.Gain};
+                else if(c2HoldChanged)_robot.CameraSettings.SetCameraSettings(hold.Exposure,hold.Gain);
+            }
             if(queueForEngine && quality is {} qualityResult)handlerFailed|=UpdateImageQuality(timestamp,qualityResult)!=0;
             if(queueForEngine && StaleFrame())return null;
             // 0x006547FA/0x00655794..0x006557D0 publishes the laser list after quality and before RobotProcessedImage.
