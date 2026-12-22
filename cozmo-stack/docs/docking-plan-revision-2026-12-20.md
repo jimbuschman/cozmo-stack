@@ -202,6 +202,36 @@ This replaces N2.
 
 No fallback if S1 shows none of these: report what happened.
 
+### S1 result and the fix S2 (2026-12-22, code pushed)
+
+**S1.** Exposure 67 ms / gain 3.98 in every hold. Light off: marker bright value 94–103, 11 reads in 1,822 frames,
+switch on or off. Light on: marker at 249–255, 0 reads in 1,876 frames, switch on or off. The cycle never stepped,
+and could not have helped: its lowest target (70) is above the frame median (10–29), so it only ever asks for more.
+So `C2:exposure-markers` is not the fix and stays off.
+
+What S1 does show: with his light on, the marker is lit and overexposed, and nothing in the stack turns exposure
+down for a bright subject in a dark frame. The approved design page already says so (rule 3: "the light saturates
+the marker at auto exposure; ~20 ms worked"), but go-home was set to auto exposure on 12-19 because a hand-set
+20 ms was too dark without the light. The code has gone back and forth between those two fixed choices.
+
+**S2 (built in `CozmoBridge.GoHome.cs`, `LookAtStagingAsync`).** At each staging view, if the automatic setting
+shows no marker, try three darker fixed settings (40, 20, 10 ms at gain 2.0; 1/3, 1/7, 1/13 of the maximum),
+900 ms each, and stop at the first that shows the marker. Auto exposure is handed back afterwards from the setting
+in force; with the marker in view the engine meters from the marker. A caller's hand-set exposure is left alone.
+No switch: it only acts when the look would otherwise have failed. Builds here with 0 errors; not run on a robot.
+
+**For Opus.**
+
+1. Count this morning's recordings with his light on at the 8 fixed settings (offline): reads per setting and
+   marker bright value. If the settings that read are not among 40/20/10 ms at gain 2.0, change
+   `StagingLookExposures` to the ones that do, and say so. If none of the 8 read, stop and report; do not run trips.
+2. Run the unit tests, restart the bridge, and run go-home trips with his light on, from wherever he is, as
+   normal trips. Record per trip: outcome, and the stage line that says how the marker was seen (automatic or
+   which fixed setting). 10 trips.
+3. Pass: "not seen" ends at most 1 of 10 (it ended 54 of 135 before). If it fails, report the stage lines.
+
+F1's two changes and its 20 attempts come after this.
+
 ---
 
 ## The original proposal (2026-12-20, before the checks)

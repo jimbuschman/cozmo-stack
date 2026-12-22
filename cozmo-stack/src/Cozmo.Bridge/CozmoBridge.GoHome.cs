@@ -26,6 +26,12 @@ public sealed partial class CozmoBridge
     internal const double LostSigmaMm = 250;
     /// <summary>A still settle (300 ms) plus one processed frame (400 ms) and the engine's map, as relocalize waits.</summary>
     internal static readonly TimeSpan GoHomeLookPause = TimeSpan.FromMilliseconds(1100);
+    /// <summary>Darker fixed settings tried at each staging view when the automatic one shows no marker (S1, 2026-12-22:
+    /// lit marker at 252-255 at 67 ms / gain 3.98). Exposure times gain is 1/3, 1/7 and 1/13 of that maximum.</summary>
+    internal static readonly (int ExposureMs, float Gain)[] StagingLookExposures = [(40, 2f), (20, 2f), (10, 2f)];
+    /// <summary>Wait after a fixed setting is sent before judging the view: the camera takes it within a few frames,
+    /// then one processed frame (about 400 ms) has to reach the charger finder.</summary>
+    internal static readonly TimeSpan StagingExposureSettle = TimeSpan.FromMilliseconds(900);
     /// <summary>The cliff reaction (stop, "huh", back away) takes a few seconds; seed 291 trial 2's ran about 6 s.</summary>
     internal static readonly TimeSpan GoHomeCliffWait = TimeSpan.FromSeconds(20);
 
@@ -298,20 +304,53 @@ public sealed partial class CozmoBridge
         public async Task<string?> LookAtStagingAsync()
         {
             await PrepareLook().ConfigureAwait(false);
-            double at = 0;
-            foreach (double deg in StagingLookDeg)
+            // S1 (2026-12-22): from this spot, in a dark room with his light on, auto exposure sits at its maximum
+            // (67 ms, gain 3.98) because the frame as a whole is dark, and the lit marker is at 252-255: 0 reads in
+            // 1,876 frames. Nothing turns the exposure down for a bright subject in a dark frame. So when the view at
+            // the automatic setting shows no marker, try darker fixed settings before turning away (Vector cycles
+            // exposure the same way when it cannot see its charger). A caller's hand-set exposure is left alone.
+            var cs = Robot.CameraSettings;
+            bool bracket = cs.AutoExposureEnabled;
+            (int ExposureMs, float Gain) found = (cs.CurrentExposureMs, cs.CurrentGain);
+            void Fixed((int ExposureMs, float Gain) s) => cs.SetAndDisableAutoExposure((ushort)s.ExposureMs, s.Gain);
+            try
             {
-                if (deg != at)
+                double at = 0;
+                bool first = true;
+                foreach (double deg in StagingLookDeg)
                 {
-                    if (b.PhysicalStop() is { } stop) return "look stopped: " + stop;
-                    await b.RoomTurn((deg - at) * Math.PI / 180, token).ConfigureAwait(false);
-                    at = deg;
-                    await PrepareLook().ConfigureAwait(false);
+                    if (deg != at)
+                    {
+                        if (b.PhysicalStop() is { } stop) return "look stopped: " + stop;
+                        await b.RoomTurn((deg - at) * Math.PI / 180, token).ConfigureAwait(false);
+                        at = deg;
+                        await PrepareLook().ConfigureAwait(false);
+                    }
+                    // After the first view the camera is on the last darker setting: put the automatic one back first.
+                    if (bracket && !first) Fixed(found);
+                    first = false;
+                    await Task.Delay(GoHomeLookPause, token).ConfigureAwait(false);
+                    if (LiveCharger()) { Stage(FormattableString.Invariant($"marker seen {deg:+0;-0;0} deg from straight ahead")); return null; }
+                    if (!bracket) continue;
+                    foreach (var setting in StagingLookExposures)
+                    {
+                        Fixed(setting);
+                        await Task.Delay(StagingExposureSettle, token).ConfigureAwait(false);
+                        if (!LiveCharger()) continue;
+                        Stage(FormattableString.Invariant($"marker seen {deg:+0;-0;0} deg from straight ahead at a fixed {setting.ExposureMs} ms, gain {setting.Gain:0.##} (not seen at the automatic {found.ExposureMs} ms, gain {found.Gain:0.##})"));
+                        return null;
+                    }
                 }
-                await Task.Delay(GoHomeLookPause, token).ConfigureAwait(false);
-                if (LiveCharger()) { Stage(FormattableString.Invariant($"marker seen {deg:+0;-0;0} deg from straight ahead")); return null; }
+                if (bracket) Fixed(found);
+                return bracket ? "looked straight ahead and 25 and 50 deg either side, each at the automatic exposure and three darker ones"
+                    : "looked straight ahead and 25 and 50 deg either side";
             }
-            return "looked straight ahead and 25 and 50 deg either side";
+            finally
+            {
+                // Auto exposure takes over again from the setting in force: with the marker in view the engine meters
+                // from the marker (MeterFromDetections), so it follows the marker as he closes in.
+                if (bracket) using (Robot.Engine.EnterSynchronousOwner()) cs.EnableAutoExposure(true);
+            }
         }
 
         // Step 6: the native mount (square up, turn, back on, contacts) from the marker he has just seen.
