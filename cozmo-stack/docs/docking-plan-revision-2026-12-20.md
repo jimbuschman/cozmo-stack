@@ -136,6 +136,31 @@ whole in view at night settings (template match, as in N1), whether or not it de
 in 3 px bins from 20 to 50 px, and by the marker's bright value in bins of 25. If the rate climbs steeply between
 31 and 40 px, the staging spot sits on that slope.
 
+### N7 result and the F1 review (2026-12-22)
+
+**N7.** 48,225 night frames. Decode rate by marker width: 6% at 20–23 px, 41% at 23–26, 65% at 26–29, 83% at
+29–32, 95% or more from 32 px up. The staging spot (33 px at 170 mm) is just above the slope. The slope is within
+his arrival tolerance: "arrived" is within 60 mm by his own estimate (`CozmoBridge.RoomNav.cs:535`), and 60 mm
+further out is 230 mm, about 23 px. Marker bright value: 90–98% at 125–174, 60–71% at 75–124, and 0–23% above 225
+(overexposed; 3,681 frames). Seed 331 (33 px, bright value 72–88, 0 of 85) is not explained by either table; on
+12-20 as a whole, frames at that size read at 98%. No change is made from N7 until N6 says how many trips end at
+"not seen".
+
+**F1 as built (`c2840b6f`) differs from the plan in one place, and the plan was wrong in another.**
+
+1. *Seat wiggles.* The plan dropped them only after a back-on that never tilted. The build drops all of them. N4:
+   wiggles after a back-on that tilted seated 8 of 15, which is 8 of the 33 seats. Whether one 240 mm reverse at
+   the same speed gets over a lip where the wheels stalled is not known. **Change:** when the F1 reverse ends
+   without contacts, on the ramp, not rearing and `SeatSafe()`, run the existing seat wiggles (they end on
+   contacts). After them, still no contacts: end the attempt where he stands, as now. Never tilted or rearing: no
+   wiggles, as built. Add a test from a recorded lip-stall attempt that seated on wiggle 1.
+2. *Rearing stop.* The plan said −25° from the start of the reverse. The code already recorded that a stop at −25°
+   was too late (`ChargerActions.cs`, session 093151: −27.5° at the stop, then past −40°). Good climbs reach 13–19°.
+   **Change:** `C2RearingTiltRad` to −22°.
+
+The rest of F1 is as planned: one 240 mm reverse ending on contacts, no extended back-on, no forward recovery,
+the new fields on the `reverse summary` line.
+
 ---
 
 ## The original proposal (2026-12-20, before the checks)
