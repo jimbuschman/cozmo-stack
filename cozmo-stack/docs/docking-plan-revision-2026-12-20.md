@@ -95,6 +95,47 @@ pixels of the edge between them (sharpness).
 N2 stays as written and is still the direct test, once the robot is connected. Run it with the lift light on and
 again with it off.
 
+### N4 and N5 results (2026-12-21): one fix and two more tables
+
+**N4.** 66 mount attempts, 33 seated. No main back-on closed the contacts within its 120 mm: 25 seats came from
+the extended back-on (contacts 300–400 ms after the main reverse ended) and 8 after the first seat wiggle. So the
+main reverse is always too short for the place he starts it from, and every seat depends on a follow-up. The
+follow-up is conditional **[code]** (`Manipulation/NativeDriveToMountChargerRunner.cs:220`): it runs only when
+tilt passed 7.5° (`Climbed`, line 357) and the reverse ended with `RetryDriveDone`. Four attempts that were on the
+ramp (tilt 6.1–18.3°) ended with `04000006` instead, got no follow-up, and were driven 120 mm forward off the ramp
+at 100 mm/s. Seat wiggles after a main back-on that never tilted rescued 0 of 9. The −15° pitch limit is not
+cutting climbs short (the earlier lead was wrong): the stack reverses past it, and twice he reared to −57°.
+
+**N5.** Camera setting, auto exposure and lift height were the same in both sets. In seed 331 the marker's bright
+side was 1.7× lower, its edges 0.3–0.4 px softer and the marker about 4 px smaller. Contrast was still 85 against
+6. Nothing in the logs explains the difference, so the staging look is working at the margin of what reads.
+
+**F1. Back on until the contacts close (Opus builds; rule 5, no rule change).** One switch, `C2:dock-back-until-contact`,
+off in `--baseline`. With it on:
+
+- The main back-on is one continuous reverse with a 240 mm budget (today's main plus extended), ending on contacts.
+  The separate extended back-on is not used.
+- A reverse that ends on the ramp (tilt passed 5° at any point, or the platform flag set) is never followed by the
+  forward recovery. It ends the attempt where he stands, and the attempt goes back to the staging spot by the
+  normal route.
+- No seat wiggles after a main back-on that never tilted: the attempt ends and goes back to the staging spot.
+- The reverse stops when tilt passes −25° (he is rearing).
+- The `reverse summary` log line gains the distance travelled when the contacts closed.
+
+**Pass:** runner unit tests for each of the four cases above, replaying the wheel, pitch and contact traces of one
+recorded attempt of each kind from `n4.csv`. On the robot: 20 attempts from the staging spot; seated attempts out
+of 20 against the 55% of 12-18/12-19, and no forward drive off the ramp in the logs.
+
+**N6. Where do whole trips end? (Opus, offline).** One row per go-home trial in `trials.jsonl` since the 8-step
+plan (2026-12-20) and, separately, for the week before: tries used; what ended each try (staging not reached,
+not seen, mount missed and how); final outcome. Three tries at 50% each would seat 7 trips in 8, so the table says
+whether trips are lost in the back-on or in getting back for another try.
+
+**N7. How big must the marker be to read? (Opus, offline).** From every recorded frame with the charger marker
+whole in view at night settings (template match, as in N1), whether or not it decoded: decode rate by marker width
+in 3 px bins from 20 to 50 px, and by the marker's bright value in bins of 25. If the rate climbs steeply between
+31 and 40 px, the staging spot sits on that slope.
+
 ---
 
 ## The original proposal (2026-12-20, before the checks)
