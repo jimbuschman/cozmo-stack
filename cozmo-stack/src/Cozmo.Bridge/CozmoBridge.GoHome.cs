@@ -253,15 +253,42 @@ public sealed partial class CozmoBridge
         public async Task<string?> LookOnceAsync()
         {
             await PrepareLook().ConfigureAwait(false);
-            for (int k = 0; k < 8; k++)
+            // The same darker settings as the staging look (10 trips, 2026-12-22: with his light on the automatic 67 ms
+            // never showed the marker, and the two trips that started lost looked round at 67 ms only). Each view is
+            // judged at the automatic setting first, which his map's views need, then at the darker ones for the charger.
+            var cs = Robot.CameraSettings;
+            bool bracket = cs.AutoExposureEnabled;
+            (int ExposureMs, float Gain) auto = (cs.CurrentExposureMs, cs.CurrentGain);
+            try
             {
+                for (int k = 0; k < 8; k++)
+                {
+                    await Task.Delay(GoHomeLookPause, token).ConfigureAwait(false);
+                    if (Placed || LiveCharger() || (b.room.Room is null && EngineCharger())) { Stage(LiveCharger() ? "charger seen during the look" : "placed again during the look"); return null; }
+                    if (b.PhysicalStop() is { } stop) return "look stopped: " + stop;
+                    if (bracket)
+                    {
+                        foreach (var setting in StagingLookExposures)
+                        {
+                            cs.SetAndDisableAutoExposure((ushort)setting.ExposureMs, setting.Gain);
+                            await Task.Delay(StagingExposureSettle, token).ConfigureAwait(false);
+                            if (!LiveCharger()) continue;
+                            // One more still moment at this setting so his map gets the sighting too.
+                            await Task.Delay(StagingExposureSettle, token).ConfigureAwait(false);
+                            Stage(FormattableString.Invariant($"charger seen during the look at a fixed {setting.ExposureMs} ms, gain {setting.Gain:0.##}"));
+                            return null;
+                        }
+                        cs.SetAndDisableAutoExposure((ushort)auto.ExposureMs, auto.Gain);
+                    }
+                    if (!await b.RoomTurn(Math.PI / 4, token).ConfigureAwait(false) && b.PhysicalStop() is { } halted) return "look stopped: " + halted;
+                }
                 await Task.Delay(GoHomeLookPause, token).ConfigureAwait(false);
-                if (Placed || LiveCharger() || (b.room.Room is null && EngineCharger())) { Stage(LiveCharger() ? "charger seen during the look" : "placed again during the look"); return null; }
-                if (b.PhysicalStop() is { } stop) return "look stopped: " + stop;
-                if (!await b.RoomTurn(Math.PI / 4, token).ConfigureAwait(false) && b.PhysicalStop() is { } halted) return "look stopped: " + halted;
+                if (Placed || LiveCharger() || (b.room.Room is null && EngineCharger())) return null;
             }
-            await Task.Delay(GoHomeLookPause, token).ConfigureAwait(false);
-            if (Placed || LiveCharger() || (b.room.Room is null && EngineCharger())) return null;
+            finally
+            {
+                if (bracket) using (Robot.Engine.EnterSynchronousOwner()) cs.EnableAutoExposure(true);
+            }
             string views = b.roomLastStep?.Outcome.StartsWith("too dark", StringComparison.Ordinal) == true
                 ? $"his views were too dark for his map (brightness {b.roomLastLight})" : "no place he knows matched";
             return $"looked all the way round once: charger not seen, {views}";

@@ -350,13 +350,22 @@ public sealed class RoomLocalizer
         {
             if (!_haveOrigin || s.OriginId != _origin) return;
             double range = s.RobotInOrigin.DistanceTo(s.ChargerInOrigin);
-            if (!s.Still || range > MaxChargerRangeMm) { _ignored++; return; }
+            if (!s.Still || range > MaxChargerRangeMm)
+            {
+                _ignored++;
+                LogLimited(new(s.At, "charger-ignored", false, !s.Still ? $"sighting at {range:F0} mm while moving; not used" : $"sighting at {range:F0} mm is past {MaxChargerRangeMm:F0} mm; not used"));
+                return;
+            }
             // The engine can report a charger it already knows at the very same stored pose: that is the old estimate
             // again, not a new measurement (hardware 2026-12-14: two such "sightings" agreed within 0 mm and rejoined him
             // 18 cm off). Only a changed pose counts as evidence.
             if (_lastChargerPose is { } last && _lastChargerOrigin == s.OriginId &&
                 last.DistanceTo(s.ChargerInOrigin) < SameChargerPoseMm && last.HeadingTo(s.ChargerInOrigin) < SameChargerPoseRad)
-            { _ignored++; return; }
+            {
+                _ignored++;
+                LogLimited(new(s.At, "charger-ignored", false, $"sighting at {range:F0} mm repeats the last charger pose; not used"));
+                return;
+            }
             _lastChargerPose = s.ChargerInOrigin; _lastChargerOrigin = s.OriginId;
             _lastStillSighting = s;
             var chargerRoom = _room?.ChargerRoom ?? Pose2.Identity;

@@ -105,9 +105,12 @@ internal sealed class C2ExposureCycle
 /// </summary>
 internal static class C2MarkerHold
 {
-    internal const int Target=150, Low=110, High=190, Clipped=245;
+    // 10 trips, 2026-12-22 (trip 8): with Low 110, steps to 0.6/1.5 and 200 ms between them, it raised twice on a
+    // bright side of 101-102 before the first change showed in a frame, lost the marker, then stepped down four times
+    // the same way. Wider band (75-124 still decodes 60-71%), smaller steps, longer wait.
+    internal const int Target=150, Low=90, High=200, Clipped=245;
     /// <summary>Least time between changes: the camera takes a new setting within a few frames.</summary>
-    internal const uint StepMs=200;
+    internal const uint StepMs=400;
     /// <summary>Gain the hold raises to before it lengthens the exposure again (the staging settings use 2.0).</summary>
     internal const float RaiseGain=2f;
 
@@ -129,7 +132,7 @@ internal static class C2MarkerHold
             int need=total-total/10,seen=0,bright=255;
             for(int v=0;v<256;v++){seen+=hist[v];if(seen>=need){bright=v;break;}}
             if(bright>=Low && bright<=High){why="";return null;}
-            factor=bright>=Clipped?0.6f:Math.Clamp(Target/(float)Math.Max(1,bright),0.6f,1.5f);
+            factor=bright>=Clipped?0.7f:Math.Clamp(Target/(float)Math.Max(1,bright),0.7f,1.25f);
             why=FormattableString.Invariant($"marker bright side {bright}");
         }
         else
@@ -143,7 +146,7 @@ internal static class C2MarkerHold
         int e=s.Exposure;float g=s.Gain;
         if(factor<1)
         {
-            if(e>s.MinExposure)e=Math.Max(s.MinExposure,(int)MathF.Floor(e*factor));
+            if(e>s.MinExposure)e=Math.Max(s.MinExposure,Math.Min(e-1,(int)MathF.Floor(e*factor+0.01f)));
             else g=Math.Max(s.MinGain,g*factor);
         }
         else

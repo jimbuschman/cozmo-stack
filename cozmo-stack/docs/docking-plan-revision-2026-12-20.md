@@ -265,6 +265,46 @@ try. If a trip fails with the marker lost on the way in, stop after that trip an
 and the exposure at the last sighting. Pass is unchanged: "not seen" or "marker lost on the way in" ends at most
 1 of 10.
 
+### 10 trips with S3, and what follows (2026-12-22, code pushed)
+
+**Result.** Docked 6 of 10. The marker was found and held in all 8 trips that started with a good position
+(7 at 10 ms, 1 at 20 ms, never at 67 ms). Seeing from the staging spot is fixed for the light-on case.
+
+What ended the other four:
+
+- Trips 4 and 9: right tread stalled on the back-on (−95/−17 and −99/−18 mm/s, tilt −8°), then lost.
+- Trips 5 and 10: started lost after those misses. The lost look-round ran at 67 ms only, and before trip 10
+  the room map did not use 24 charger sightings, with no log line saying why.
+
+Of the 6 that docked, 4 were seated by the cliff reaction after a lip stall and 2 by the extended back-on. So the
+back-on is now the largest loss, as N4 said it would be once he could see.
+
+**Built in this commit (S4).**
+
+1. *Look-round uses the darker settings* (`LookOnceAsync`): each of the 8 views is judged at the automatic
+   setting, then at 10 ms and 20 ms, as the staging look does.
+2. *Marker hold steps were too large and too quick* (trip 8: raised twice on a bright side of 101–102 before the
+   first change showed, lost the marker, then stepped down four times the same way). Band 90–200 (was 110–190),
+   steps limited to 0.7–1.25 (was 0.6–1.5), 400 ms between changes (was 200).
+3. *Ignored charger sightings say why* (`RoomLocalizer.ChargerSeen`): `charger-ignored` with "while moving",
+   "past 700 mm" or "repeats the last charger pose". No behaviour change; the next case like trip 10 explains
+   itself.
+
+Tests run here: hold, go-home, room and exposure, 162 of 162. Not run on a robot.
+
+**For Opus, in this order.**
+
+1. Make the two F1 changes from "N7 result and the F1 review" above (seat wiggles kept after an on-ramp end;
+   rearing stop −22°), with the added test. Add a third from these trips: a back-on where one tread is stalled
+   and the other is driving (trips 4 and 9: `oneTreadStopped`, tilt about −8°) ends the reverse at once, and the
+   try goes back to the staging spot like any other failed mount. Do not let it run on into the extended back-on.
+   Use the trip 4 trace as the test.
+2. Pull, full suite, switch F1 on, restart the bridge, and run 10 go-home trips, light on, same four starts.
+3. Report as before, plus per trip: how he was seated (main reverse, seat wiggle, cliff reaction), and any
+   `charger-ignored` lines.
+
+Compare against this run: 6 of 10 docked, 2 of 6 seated without the cliff reaction.
+
 ---
 
 ## The original proposal (2026-12-20, before the checks)

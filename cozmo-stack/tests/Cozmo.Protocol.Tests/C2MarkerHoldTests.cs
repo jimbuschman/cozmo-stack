@@ -25,8 +25,8 @@ public class C2MarkerHoldTests
     public void AReadableMarkerKeepsTheSetting()
     {
         Assert.Null(C2MarkerHold.Step(Frame(150), [Marker], State(10, 2f), out _));
-        Assert.Null(C2MarkerHold.Step(Frame(115), [Marker], State(10, 2f), out _));
-        Assert.Null(C2MarkerHold.Step(Frame(185), [Marker], State(10, 2f), out _));
+        Assert.Null(C2MarkerHold.Step(Frame(101), [Marker], State(10, 2f), out _)); // trip 8: 101-102 was raised twice and lost
+        Assert.Null(C2MarkerHold.Step(Frame(195), [Marker], State(10, 2f), out _));
     }
 
     [Fact]
@@ -34,10 +34,10 @@ public class C2MarkerHoldTests
     {
         // Trip 1 (2026-12-22): the native meter climbed 10 -> 18 -> 32 -> 58 -> 67 ms with the marker in view.
         var next = C2MarkerHold.Step(Frame(252), [Marker], State(10, 2f), out string why);
-        Assert.Equal((6, 2f), next);
+        Assert.Equal((7, 2f), next);
         Assert.Contains("marker bright side 252", why);
-        var mild = C2MarkerHold.Step(Frame(210), [Marker], State(10, 2f), out _);
-        Assert.Equal((7, 2f), mild);
+        var mild = C2MarkerHold.Step(Frame(215), [Marker], State(20, 2f), out _);
+        Assert.Equal((14, 2f), mild);
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public class C2MarkerHoldTests
         var next = C2MarkerHold.Step(Frame(252), [Marker], State(1, 2f), out _);
         Assert.NotNull(next);
         Assert.Equal(1, next!.Value.Exposure);
-        Assert.Equal(1.2f, next.Value.Gain, 3);
+        Assert.Equal(1.4f, next.Value.Gain, 3);
         Assert.Equal((1, 2f), C2MarkerHold.Step(Frame(252), [Marker], State(2, 2f), out _));
     }
 
@@ -55,9 +55,9 @@ public class C2MarkerHoldTests
     {
         var gain = C2MarkerHold.Step(Frame(75), [Marker], State(10, 1f), out _);
         Assert.Equal(10, gain!.Value.Exposure);
-        Assert.Equal(1.5f, gain.Value.Gain, 3);
+        Assert.Equal(1.25f, gain.Value.Gain, 3);
         var exposure = C2MarkerHold.Step(Frame(75), [Marker], State(10, 2f), out _);
-        Assert.Equal((15, 2f), exposure);
+        Assert.Equal((13, 2f), exposure);
     }
 
     [Fact]
