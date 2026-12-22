@@ -161,6 +161,47 @@ further out is 230 mm, about 23 px. Marker bright value: 90–98% at 125–174, 
 The rest of F1 is as planned: one 240 mm reverse ending on contacts, no extended back-on, no forward recovery,
 the new fields on the `reverse summary` line.
 
+### Seeing comes first: S1 (2026-12-22)
+
+**N6 as reported:** "not seen" ended 54 of 135 trips in the week before the new plan and 3 of 8 since. That is
+the largest single loss, and it happens before the reverse. F1 does nothing for it. The 20-attempt F1 check and
+the two F1 changes above wait until S1 is done.
+
+**What the code already has, switched off.** `C2:exposure-markers` (`Vision/C2ExposureMarkers.cs`,
+`VisionImageQuality.cs:32`) does what Vector does when it looks for its charger
+(`behaviorRobustChargerObservation.cpp`, `visionSystem.cpp:572-623`): with no marker found it steps the exposure
+target through a list (115, 70, 160, 90, 135) instead of holding the whole-frame setting, and once a marker is
+found it sets exposure from the marker region and holds it. The staging look already asks for it
+(`CozmoBridge.GoHome.cs:167`, `BeginC2Exposure(owner, docking: true)`), but that call returns null because the
+switch is in `StockResetOff` (`CozmoC2Settings.cs:216-222`, off at startup since 2026-12-07) and was not in the
+docking set brought back on 12-09. This is why check 0a found no `C2:exposure-markers` lines. So every staging
+look since 12-07 has used whole-frame auto exposure, which in a dark room sits at 67 ms / gain 3.98 whatever the
+marker looks like.
+
+One thing to know before testing: the cycle advances once per exposure update (every 15 processed images), and
+each step is limited by the configured maximum change. The staging look pauses 1.1 s per angle
+(`CozmoBridge.GoHome.cs:28`). That is about one step per angle, so the look as written is probably too short for
+the cycle to reach a setting that reads. Vector waits for a full cycle before it gives up on a view.
+
+**S1 (robot, about 15 minutes, no code change).** Hand-place him on the staging spot facing the charger, room as
+it is at night. Four conditions: his light on / off, each with cozmo-mcp started normally and started with
+`--c2-on exposure-markers`. In each, hold still for 20 s and record: frames, frames that decoded the charger
+marker, seconds to the first decode, marker bright value at start and end, exposure and gain at start and end,
+and the `C2:exposure-markers` log lines. Repeat each condition 3 times, moving him off and back between repeats.
+This replaces N2.
+
+**What S1 decides.**
+
+- Switch on reads the marker in every repeat within some time T, in at least one light condition: the fix is S2 =
+  switch it on at startup, make each staging look wait long enough for the cycle (T, measured), and set his light
+  the way that read. Small change, inside the approved go-home rules.
+- Switch on makes no difference, or the exposure does not move: report the log lines. The next step is then a
+  fixed exposure for the staging look, taken from the brightness the marker needs (bright value 125–174, N7).
+- Reads fine in all four conditions: the staging look is not the problem when he is on the spot, and the loss is
+  in where he stops (the 60 mm arrival tolerance, N7).
+
+No fallback if S1 shows none of these: report what happened.
+
 ---
 
 ## The original proposal (2026-12-20, before the checks)
