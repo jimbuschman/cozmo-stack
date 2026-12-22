@@ -316,6 +316,8 @@ public sealed class MountChargerAction
     internal float C2BackupSpeedMmps {get;set;}
     /// <summary>C2: a reverse ran without ever climbing the ramp (pitch stayed level).</summary>
     internal bool C2ReverseNoClimb {get;set;}
+    /// <summary>C2:dock-back-until-contact: set when the continuous reverse ended without contacts, with the reason.</summary>
+    internal string? C2BackUntilContactEnd {get;set;}
     internal bool C2PitchIgnoreLogged {get;set;}
     internal bool C2ReverseRecoveryCompleted {get;set;}
     public bool Flag80 { get; }
@@ -617,7 +619,7 @@ public sealed class MountChargerAction
 
     internal static readonly float C2RampMaxPitchRad = -21 * MathF.PI / 180;
     internal static bool C2LiftAboveMount(float? liftMm) => liftMm is { } l && l > LiftHeightForMountMm + LiftToleranceMm;
-    internal uint BackupCheckIfDone(Func<uint> checkDrive, EngineRobot? owner = null, bool c2IgnorePitch = false)
+    internal uint BackupCheckIfDone(Func<uint> checkDrive, EngineRobot? owner = null, bool c2IgnorePitch = false, bool c2RampStop = true)
     {
         using var lease = _m.Robot.Engine.EnterSynchronousOwner();
         owner ??= _m.Robot.Engine.Robot;
@@ -637,7 +639,7 @@ public sealed class MountChargerAction
             // his face (-57 deg), read as picked up, and the cliff sensors ended the dock. Stopped at -25 he still went over
             // (session 093151: -27.5 at the stop, momentum carried him past -40), so stop just past the ramp's range, with
             // the engine's own result (a seat retry).
-            if (c2IgnorePitch && pitch < C2RampMaxPitchRad)
+            if (c2IgnorePitch && c2RampStop && pitch < C2RampMaxPitchRad)
             {
                 _m.Robot.Engine.EmitStackLog(FormattableString.Invariant($"{CozmoC2Settings.DockIgnorePitchName}: pitch {pitch * 180 / Math.PI:F1} deg is past the ramp ({C2RampMaxPitchRad * 180 / Math.PI:F0} deg): tipping forward, stopping the reverse"));
                 return (uint)ActionResult.BackupPitchedTooFar;

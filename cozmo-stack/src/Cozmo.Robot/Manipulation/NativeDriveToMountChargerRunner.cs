@@ -208,6 +208,15 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
                 // starting the original 0x0054E3D4..0x0054E3E8 blind forward retry.
                 if(_mount.C2Geometry is not null)
                 {
+                    // C2:dock-back-until-contact (plan revision F1): the one continuous reverse ended without contacts. End the
+                    // attempt where he stands: no extended back-on, no seat wiggles, no forward recovery off the ramp.
+                    if(_backup is {UntilContact:true,ReverseStarted:true} f1)
+                    {
+                        string why=f1.UntilContactEnd();
+                        _mount.C2BackUntilContactEnd=why;
+                        _owner.Engine.EmitStackLog(FormattableString.Invariant($"{CozmoC2Settings.DockBackUntilContactName}: reverse ended without contacts after {f1.BackedMm():F0} of {f1.BudgetMm:F0} mm, {why} (result {result:X8}); ending the attempt where he stands"));
+                        return result;
+                    }
                     if(_backup?.StallAtLip==true && SeatSafe() &&
                         result is (uint)ActionResult.RetryDriveDone or (uint)ActionResult.FailedTraversingPath)
                         return StartSeat();
@@ -285,9 +294,18 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             var turn = new NativeTurnInPlaceRunner(M, _owner, angle,
                 MountChargerAction.TurnMaxSpeedRadPerSec, MountChargerAction.TurnAccelRadPerSec2, 0, true)
                 { ScopedParentCurrent = Live };
-            var backup = _backup = _mount.C2BackupSpeedMmps > 0
+            BackupRunner backup;
+            if(_mount.C2Geometry is not null && _owner.Engine.Options.C2.DockBackUntilContact)
+            {
+                // F1: one reverse, the main and the extended back-on together, ending on the contacts.
+                float speed=_mount.C2BackupSpeedMmps>0?_mount.C2BackupSpeedMmps:MountChargerAction.MountSpeedMmps;
+                backup=new BackupRunner(M,_owner,_mount,C2BackUntilContactMm,false,_mount.C2BackupSpeedMmps)
+                    { UntilContact=true, TimeoutSeconds=Math.Max(MountChargerAction.BackupTimeoutSec,C2BackUntilContactMm/speed+2) };
+            }
+            else backup = _mount.C2BackupSpeedMmps > 0
                 ? new BackupRunner(M, _owner, _mount, Math.Abs(MountChargerAction.MountDriveMm), false, _mount.C2BackupSpeedMmps)
                 : new BackupRunner(M, _owner, _mount);
+            _backup = backup;
             if (liftBelow)
                 SetStage(Stage.Mount, turn,
                     M.Robot.Motion.CreateNativeLiftChild(MountChargerAction.LiftHeightForMountMm,
@@ -326,6 +344,14 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         }
     }
 
+    /// <summary>C2:dock-back-until-contact (F1): the reverse budget, the engine's 120 mm main back-on plus the 120 mm
+    /// extended back-on that closed the contacts in 25 of the 33 recorded seats (N4, 2026-12-21).</summary>
+    internal const float C2BackUntilContactMm=240;
+    /// <summary>F1: a reverse whose tilt from where it began passed 5 deg reached the ramp (N4: on-ramp misses tilted 6.1 deg and more).</summary>
+    internal const double C2OnRampTiltRad=5*Math.PI/180;
+    /// <summary>F1: past -25 deg of tilt he is rearing, not climbing (good climbs reach 13-19 deg; 12-19 rears reached 57).</summary>
+    internal const double C2RearingTiltRad=-25*Math.PI/180;
+
     internal static bool C2IsRampLipStall(double remainingMm,uint startStamp,uint now,UnexpectedMovementReport movement)
         => remainingMm>=0 && remainingMm<=20 && unchecked((int)(movement.Timestamp-startStamp))>0 &&
             unchecked(now-movement.Timestamp)<=500 && float.IsFinite(movement.AverageLeftMmps) &&
@@ -352,6 +378,24 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
         /// engine's own backup limit (MaxBackupPitchRad, 0x0054E7CC). Flat reverses stay within about 2 deg; every climb in the
         /// 2026-12-09 sessions reached 10 deg or more.</summary>
         internal bool Extended { get; init; }
+        /// <summary>C2:dock-back-until-contact: one continuous reverse that ends on the contacts (or the budget, or rearing).</summary>
+        internal bool UntilContact { get; init; }
+        internal float BudgetMm=>Math.Abs(distanceMm);
+        private double? _contactsAtMm;
+        private bool _reared;
+        internal double BackedMm()
+        {
+            if(!_initialized)return 0;
+            using(m.World.EnterPoseMutation())
+            {
+                var d=owner.GetCheckedMainPose().Translation-_start;
+                return -(d.X*Math.Cos(_heading)+d.Y*Math.Sin(_heading));
+            }
+        }
+        private double TiltRad=>(_minimumPitch??0)-(_basePitch??0);
+        internal bool OnRamp=>TiltRad< -C2OnRampTiltRad || m.Robot.Sensors.OnChargerPlatform;
+        internal string UntilContactEnd()=>FormattableString.Invariant(
+            $"{(_reared?"rearing":OnRamp?"on the ramp":"never tilted")} (tilt {TiltRad*180/Math.PI:F1} deg{(m.Robot.Sensors.OnChargerPlatform?", platform flag set":"")})");
         // Review 2026-12-18: flat floor reads +2..+5 deg, so an absolute test needed ~12 deg of real tilt and counted
         // reverses that climbed and seated as "never climbed". Measure from the pitch he had when the reverse began.
         internal bool Climbed=>_minimumPitch is {} p && p-(_basePitch??0)<MountChargerAction.MaxBackupPitchRad/2;
@@ -398,7 +442,7 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
                     _samples++;_leftSum+=w.Left;_rightSum+=w.Right;
                     if(Math.Min(Math.Abs(w.Left),Math.Abs(w.Right))<1 && Math.Max(Math.Abs(w.Left),Math.Abs(w.Right))>30)_oneTreadStopped++;
                 }
-                if(_contactsAt is null && m.Robot.Sensors.OnChargerContacts)_contactsAt=st.Timestamp;
+                if(_contactsAt is null && m.Robot.Sensors.OnChargerContacts){_contactsAt=st.Timestamp;_contactsAtMm=BackedMm();}
             }
             if(pitch<MountChargerAction.MaxBackupPitchRad&&_pitchCrossedAt is null)_pitchCrossedAt=owner.StoredState?.Timestamp;
         }
@@ -421,14 +465,25 @@ internal sealed class NativeDriveToMountChargerRunner : CompoundActionSequential
             // Measurement only (review 2026-12-18): one line per reverse to classify failures over many trials.
             double n=Math.Max(1,_samples);
             owner.Engine.EmitStackLog(FormattableString.Invariant(
-                $"C2:charger-dock: reverse summary start={_stamp} basePitchDeg={(_basePitch??0)*180/Math.PI:F1} tiltDeg={((_minimumPitch??0)-(_basePitch??0))*180/Math.PI:F1} climbed={Climbed} speed={speedMmps:F0} leftMmps={_leftSum/n:F0} rightMmps={_rightSum/n:F0} oneTreadStopped={_oneTreadStopped}/{_samples} gyroTurnDeg={_gyroTurn*180/Math.PI:F1} contactsAfterMs={(_contactsAt is {} c?unchecked(c-_stamp).ToString():"none")} contactsNow={m.Robot.Sensors.OnChargerContacts} ended={_ended}"));
+                $"C2:charger-dock: reverse summary start={_stamp} basePitchDeg={(_basePitch??0)*180/Math.PI:F1} tiltDeg={((_minimumPitch??0)-(_basePitch??0))*180/Math.PI:F1} climbed={Climbed} speed={speedMmps:F0} leftMmps={_leftSum/n:F0} rightMmps={_rightSum/n:F0} oneTreadStopped={_oneTreadStopped}/{_samples} gyroTurnDeg={_gyroTurn*180/Math.PI:F1} contactsAfterMs={(_contactsAt is {} c?unchecked(c-_stamp).ToString():"none")} contactsAtMm={(_contactsAtMm is {} cm?cm.ToString("F0",System.Globalization.CultureInfo.InvariantCulture):"none")} backedMm={BackedMm():F0} budgetMm={BudgetMm:F0} contactsNow={m.Robot.Sensors.OnChargerContacts} ended={_ended}"));
         }
         public override void WatcherEnding(){SamplePitch();LogPitch();base.WatcherEnding();}
         public override uint CheckIfDone()
         {
             SamplePitch();
+            // F1: the reverse ends on the contacts or when he rears (tilt from the start past -25 deg); the engine's -15 deg
+            // stop and the -21 deg absolute ramp stop are replaced by that tilt test.
+            if(UntilContact && _initialized && !m.Robot.Sensors.OnChargerContacts && m.Robot.Sensors.PitchRad is {} now &&
+                now-(_basePitch??0)<C2RearingTiltRad)
+            {
+                _reared=true;_ended="rearing";
+                owner.Engine.EmitStackLog(FormattableString.Invariant($"{CozmoC2Settings.DockBackUntilContactName}: tilt {(now-(_basePitch??0))*180/Math.PI:F1} deg is past -25 deg: rearing, stopping the reverse"));
+                LogPitch();
+                return (uint)ActionResult.BackupPitchedTooFar;
+            }
             uint result=mount.BackupCheckIfDone(base.CheckIfDone,_nativeOwner,
-                c2IgnorePitch:mount.C2Geometry is not null && owner.Engine.Options.C2.DockIgnorePitch);
+                c2IgnorePitch:mount.C2Geometry is not null && (UntilContact || owner.Engine.Options.C2.DockIgnorePitch),
+                c2RampStop:!UntilContact);
             if(result!=EngineActionResult.Running)LogPitch();
             if(mount.C2Geometry is null || seat || !_initialized || result==0 || owner.CurrentOriginId!=_origin ||
                 owner.StoredState is not { } state || m.Robot.Sensors.UnexpectedMovement.Last is not { } movement) return result;

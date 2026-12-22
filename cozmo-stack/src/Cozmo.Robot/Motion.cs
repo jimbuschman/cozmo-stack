@@ -81,6 +81,8 @@ public sealed record AiPickupActionResult(bool Admitted, uint? EngineResult, str
     internal bool DockTurnRefusedOffAxis {get;init;}
     internal bool DockReverseRecoveryCompleted {get;init;}
     internal bool DockReverseNoClimb {get;init;}
+    /// <summary>C2:dock-back-until-contact: the reverse ended without contacts; why (on the ramp, never tilted, rearing).</summary>
+    internal string? DockBackUntilContactEnd {get;init;}
 }
 
 /// <summary>Result of an outside-AI straight-drive request; OwnerRetired is captured when its original action ends.</summary>
@@ -527,7 +529,7 @@ public sealed partial class CozmoMotion
             task=AdmitAiAction(action,owner,tag,cancellationToken,"Native charger mount ended",true,()=>Current() && AiOwnerReady(engine,owner), motionProfile);
         }
         var result=await task.ConfigureAwait(false);
-        return new(result.Admitted,result.EngineResult,action.HostUnavailable is null ? result.Detail : "MISSING: " + action.HostUnavailable,result.OwnerRetired) { DockSeatAttempts=action.Mount.C2SeatAttempts,DockReverseRecoveryStarted=action.Mount.C2ReverseRecoveryStarted,DockReverseRecoveryCompleted=action.Mount.C2ReverseRecoveryCompleted,DockTurnRefusedOffAxis=action.Mount.C2TurnRefusedOffAxis,DockReverseNoClimb=action.Mount.C2ReverseNoClimb };
+        return new(result.Admitted,result.EngineResult,action.HostUnavailable is null ? result.Detail : "MISSING: " + action.HostUnavailable,result.OwnerRetired) { DockSeatAttempts=action.Mount.C2SeatAttempts,DockReverseRecoveryStarted=action.Mount.C2ReverseRecoveryStarted,DockReverseRecoveryCompleted=action.Mount.C2ReverseRecoveryCompleted,DockTurnRefusedOffAxis=action.Mount.C2TurnRefusedOffAxis,DockReverseNoClimb=action.Mount.C2ReverseNoClimb,DockBackUntilContactEnd=action.Mount.C2BackUntilContactEnd };
     }
 
     /// <summary>Queues the app's drive-and-flip action for the given cube.</summary>

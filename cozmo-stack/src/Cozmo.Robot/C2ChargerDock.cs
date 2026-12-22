@@ -598,6 +598,10 @@ public sealed partial class CozmoMotion
                         return last with { Detail=last.Detail+"; seated after the contacts slipped open", ConfirmedDockContactTimestamp=heldAt };
                     return Fail("mount reported success but the contacts did not hold");
                 }
+                // C2:dock-back-until-contact (plan revision F1): the continuous reverse ended without contacts. The attempt ends
+                // where he stands; no forward recovery, no re-line-up here. The caller goes back to the staging spot.
+                if(last.DockBackUntilContactEnd is {} f1End && !last.OwnerRetired)
+                    return Fail($"{CozmoC2Settings.DockBackUntilContactName}: back-on ended without contacts, {f1End}");
                 // Seating ended without contacts, off the platform: the engine's own answer to a failed turn-and-mount is a
                 // forward drive to position for a retry (MountChargerAction.CheckIfDone 0x0054E3D4..0x0054E3E8, 120 mm at
                 // 100 mm/s). Do that, turn back to face the charger and line up again within the mount retry budget,

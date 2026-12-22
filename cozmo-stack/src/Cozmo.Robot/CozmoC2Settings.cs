@@ -53,6 +53,14 @@ public sealed record CozmoC2Settings
     /// On the operator's charger the ramp crest read -15.0 to -16.0 deg in 7 of 15 reverses that day.</summary>
     public const string DockIgnorePitchName = "C2:dock-ignore-pitch";
     public bool DockIgnorePitch { get; init; }
+    /// <summary>Docking plan revision F1 (2026-12-21, docs/docking-plan-revision-2026-12-20.md): the back-on is one continuous
+    /// reverse with a 240 mm budget (the engine's 120 mm main plus the extended back-on), ending on the contacts. A reverse
+    /// that ends without contacts ends the attempt where he stands: no extended back-on, no seat wiggles, no forward
+    /// recovery off the ramp; the caller goes back to the staging spot by the normal route. The reverse stops when his tilt
+    /// from where it began passes -25 deg (rearing). N4 over 66 recorded attempts: no 120 mm main back-on closed the
+    /// contacts; every seat came from a follow-up, and four attempts on the ramp were driven forward off it.</summary>
+    public const string DockBackUntilContactName = "C2:dock-back-until-contact";
+    public bool DockBackUntilContact { get; init; }
     /// <summary>Under C2:charger-flat, choose the IPPE branch nearest a multi-view consensus yaw instead of the frame's
     /// lower-RMS branch (C2ChargerBranchConsensus, 2026-12-09; our design). Robot session 2026-12-09: against the seated
     /// heading the consensus was 3.6..5.6 deg off (mean 4.6) and the last lower-RMS frame 2.4, but every multi-frame
@@ -191,7 +199,7 @@ public sealed record CozmoC2Settings
     public bool ChargerDriveOff { get; init; }
     public bool ChargerDock { get; init; }
     public static CozmoC2Settings Baseline { get; } = new();
-    public static CozmoC2Settings McpDefaults { get; } = new() { EdgeWalls = true, CliffEdge = true, ExploreRoam = true, ExploreHiking = true, TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomLocalize = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, MarkerPlainRetry = true, DockGapBridge = true, DockIgnorePitch = true, ChargerConsensus = true, DockTurnScale = true, DockAxisCheck = true, DockNearTurn = true, DockSquareUp = true, EnergyBattery = true, RoomFrame = true, RewindRecent = true };
+    public static CozmoC2Settings McpDefaults { get; } = new() { EdgeWalls = true, CliffEdge = true, ExploreRoam = true, ExploreHiking = true, TiltStop = true, CliffHoldStill = true, CliffTipover = true, ChargerMemory = true, ChargerDock = true, ChargerFlat = true, ChargerLocalize = true, HeadingScale = true, ChargerDriveOff = true, SlopePutdown = true, PersonFollow = true, MapReanchor = true, MapFreshOrigin = true, ObstacleMemory = true, MapSave = true, GoHome = true, LinkReconnect = true, FaceRequests = true, MapExplore = true, MapImage = true, SpeechExpression = true, PetVerification = true, CarryGuard = true, VisitEdgeBackoff = true, MapPlaces = true, CustomObjects = true, CustomLocalize = true, CustomPickup = true, MarkGone = true, OutcomeConfirm = true, SurfaceBoundary = true, QuietState = true, WorldFacts = true, CrossObstacle = true, ChargerAwake = true, ActivityRequest = true, Temperament = true, MarkerGray = true, ExposureMarkers = true, MarkerPlainRetry = true, DockGapBridge = true, DockIgnorePitch = true, DockBackUntilContact = true, ChargerConsensus = true, DockTurnScale = true, DockAxisCheck = true, DockNearTurn = true, DockSquareUp = true, EnergyBattery = true, RoomFrame = true, RewindRecent = true };
     /// <summary>
     /// A copy with the named extensions switched off (operator, 2026-12-04: test one extension against the engine path
     /// without turning every other extension off). Names are the logged ones, with or without the "C2:" prefix.
@@ -219,7 +227,7 @@ public sealed record CozmoC2Settings
     /// </summary>
     public static IReadOnlyList<string> DockingBroughtBack { get; } =
     [
-        ChargerDockName, ChargerMemoryName, MarkerPlainRetryName, DockGapBridgeName, DockIgnorePitchName,
+        ChargerDockName, ChargerMemoryName, MarkerPlainRetryName, DockGapBridgeName, DockIgnorePitchName, DockBackUntilContactName,
         ChargerConsensusName, DockTurnScaleName, DockAxisCheckName, DockNearTurnName, DockSquareUpName,
     ];
     /// <summary>What cozmo-mcp runs by default: McpDefaults without StockResetOff.</summary>
@@ -262,6 +270,7 @@ public sealed record CozmoC2Settings
             if (MarkerPlainRetry) active.Add(MarkerPlainRetryName);
             if (DockGapBridge) active.Add(DockGapBridgeName);
             if (DockIgnorePitch) active.Add(DockIgnorePitchName);
+            if (DockBackUntilContact) active.Add(DockBackUntilContactName);
             if (DockTurnScale) active.Add(DockTurnScaleName);
             if (DockAxisCheck) active.Add(DockAxisCheckName);
             if (DockNearTurn) active.Add(DockNearTurnName);
