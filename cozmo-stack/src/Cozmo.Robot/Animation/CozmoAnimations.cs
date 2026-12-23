@@ -167,7 +167,7 @@ public sealed class CozmoAnimations : IDisposable
         // fidelity: M5-045
         // fidelity: M1-063 — only the native C9 8192 constant is supplied by host policy.
         _scheduler = new AnimationScheduler(_sink, contextRandom: robot.Engine.ContextRandom,
-            animationStreamBudgetBytes: robot.Engine.Options.AnimationStreamBudgetBytes);
+            animationStreamBudgetBytes: robot.Engine.Options.AnimationStreamBudgetBytes) { KeepLift = robot.Engine.Options.C2.KeepLift };
         robot.Engine.AnimationMutationLockHeld=()=>_scheduler.MutationLockHeldByCurrentThread;
         robot.Engine.WaitForAnimationMutation=_scheduler.WaitForMutationBoundary;
         _scheduler.Stream.Log = robot.Engine.Log;

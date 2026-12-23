@@ -186,6 +186,9 @@ public sealed partial class CozmoBridge
             chargerLocalization = connected && Robot.Engine.Options.C2.ChargerLocalize ? Robot.Engine.Robot?.LastC2ChargerLocalization : null,
             headingScale = connected && Robot.Engine.Options.C2.HeadingScale ? Robot.Engine.Robot?.C2HeadingScaleSnapshot() : null,
             cliffHoldActive = connected && Robot.Engine.Robot?.C2CliffHoldActive == true,
+            // Only the compact state had these; the mind reads the full one and told him "my lift is low" all of 2026-12-23.
+            headRadians = connected && roomLastState is { } hs && float.IsFinite(hs.HeadAngleRad) ? (double?)Math.Round(hs.HeadAngleRad, 3) : null,
+            liftHeightMm = connected && Robot.Engine.Robot?.StoredState is { } ls && float.IsFinite(ls.LiftHeightMm) ? (double?)Math.Round(ls.LiftHeightMm, 1) : null,
             connection = ConnectionView(connected),
             pose = ReadWorldPose(),
             drift = connected && Robot.Engine.Options.C2.MapReanchor && Robot.Engine.Robot is { } driftOwner ?

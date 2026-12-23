@@ -235,12 +235,41 @@ public sealed partial class CozmoBridge
         RoomPost(() => RoomBump(report, at));
     }
 
+    private readonly RecentBumps roomBumps = new();
+    private (DateTimeOffset At, UnexpectedMovementSide Side)? roomBumpPending;
+
+    /// <summary>The engine puts his pose back to before the stall as it reports one: take it once that has come through.</summary>
+    private void SettleBump(EngineRobotState s)
+    {
+        if (roomBumpPending is not { } b || timeProvider.GetUtcNow() - b.At < TimeSpan.FromMilliseconds(150)) return;
+        roomBumpPending = null;
+        double ahead = FrontMm + 10, beside = BodyWidthMm / 2 + 10;
+        var body = Enumerable.Range(-2, 5).Select(k => k * BodyWidthMm / 4).Select(k => b.Side switch
+        {
+            UnexpectedMovementSide.Back => (-ahead, k), UnexpectedMovementSide.Left => (k, beside), UnexpectedMovementSide.Right => (k, -beside),
+            _ => (ahead, k),
+        }).ToArray();
+        roomBumps.Add(s.Pose.OriginId, new RoomPose2(s.Pose.X, s.Pose.Y, s.PoseAngleRad), body, b.At);
+        Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: bump ({b.Side}) remembered from where he stands");
+    }
+
+    /// <summary>His room map with what he ran into lately laid over it.</summary>
+    private GridSnapshot PlanningMap()
+    {
+        var now = timeProvider.GetUtcNow(); var map = roomGrid.Snapshot(now);
+        return room.Current is { } c && roomLastState is { } s
+            ? roomBumps.Over(map, c.Pose, new RoomPose2(s.Pose.X, s.Pose.Y, s.PoseAngleRad), s.Pose.OriginId, now) : map;
+    }
+
     private void RoomBump(UnexpectedMovementReport report, DateTimeOffset at)
     {
         Interlocked.Increment(ref roomContacts);
         // With the reaction on, the engine rewinds his pose to before the stall (UnexpectedMovementDetector.Respond: side
         // known); with it held off (docking) the side is Unknown and odometry kept the ground he never covered.
         room.Slipped(at, SlippedWheelMm(report), rewound: EngineRewound(report));
+        bool docking = room.Current is { } here && (roomDockCliffs.TakeIfDocking(OccupancyGrid.CellsInFootprint(here.Pose, 1, 1), at) ||
+            (room.Room?.ChargerRoom is { } dock && OnChargerRamp(dock, here.Pose)));
+        if (!docking) roomBumpPending = (at, report.Side);
         if (!room.CanMap || room.Current is not { } c) return;
         // Robot trials 2026-12-16: every ramp stall while docking is an unexpected movement, and the engine adds its own
         // collision obstacle ahead of or behind him (UnexpectedMovement.ObstacleInRobotFrame, up to ~57 mm out, after
@@ -273,7 +302,10 @@ public sealed partial class CozmoBridge
         var path = OccupancyGrid.PathFor(Robot.Engine.Options.FilesPath, serial);
         if (File.Exists(path)) roomGrid.Load(path); else roomGrid.Clear();
         roomGridSavedRevision = roomGrid.Revision;
+        roomUnreachable.Load(UnreachableSpots.PathFor(path));
     }
+
+    private readonly UnreachableSpots roomUnreachable = new();
 
     private void SaveGrid(bool force)
     {
@@ -298,7 +330,7 @@ public sealed partial class CozmoBridge
     {
         var snap = room.Snapshot();
         var now = timeProvider.GetUtcNow();
-        var grid = roomGrid.Snapshot(now);
+        var grid = PlanningMap();
         object? around = null, frontiers = null, charger = null;
         if (room.Current is { } cur)
         {
@@ -528,7 +560,7 @@ public sealed partial class CozmoBridge
             if (cur.Pose.DistanceTo(new RoomPose2(target.X, target.Y, 0)) <= 35 &&
                 (heading is not { } hh || Math.Abs(RoomPose2.Wrap(cur.Pose.Theta - hh)) < 0.2))
                 return Done(true, "arrived");
-            var plan = RoomPlanner.Plan(roomGrid.Snapshot(timeProvider.GetUtcNow()), cur.Pose, target, heading,
+            var plan = RoomPlanner.Plan(PlanningMap(), cur.Pose, target, heading,
                 allowUnknown ? UnknownPolicy.AllowCostly : UnknownPolicy.Avoid);
             if (plan is null)
                 return Done(false, allowUnknown ? "no way there on his map" : "no way there over floor he knows; try allowUnknown or explore first");
@@ -636,8 +668,11 @@ public sealed partial class CozmoBridge
                     continue;
                 }
                 var cur = room.Current!.Value;
-                var options = RoomPlanner.Frontiers(roomGrid.Snapshot(timeProvider.GetUtcNow()), cur.Pose, room.Room?.ChargerRoom)
+                var options = RoomPlanner.Frontiers(PlanningMap(), cur.Pose, room.Room?.ChargerRoom)
                     .Where(f => !failed.Concat(reached).Any(q => Math.Abs(q.X - f.Centroid.X) < ProbeSpacingMm && Math.Abs(q.Y - f.Centroid.Y) < ProbeSpacingMm)).ToArray();
+                // Spots he could not reach in earlier sessions come last, not never: things get moved.
+                var known = roomUnreachable.At(timeProvider.GetUtcNow());
+                options = options.OrderBy(f => known.Any(q => Math.Abs(q.X - f.Centroid.X) < ProbeSpacingMm && Math.Abs(q.Y - f.Centroid.Y) < ProbeSpacingMm)).ToArray();
                 if (options.Length == 0)
                 {
                     // Nothing reachable to look at: look around where he is once, then stop.
@@ -659,6 +694,14 @@ public sealed partial class CozmoBridge
                     // Robot session 2026-12-15 run 26: the spot where he stopped was also marked probed, which on a small map
                     // ruled out every frontier near him after one failed leg ("no more edges" with frontiers 20 cm away).
                     failed.Add(f.Centroid);
+                    // Out of time, lost or carried off says nothing about the spot itself.
+                    if (!go.StopReason.StartsWith("out of time") && !go.StopReason.StartsWith("lost") && go.StopReason is not ("picked up or off his treads" or "robot connection changed"))
+                    {
+                        roomUnreachable.Add(f.Centroid.X, f.Centroid.Y, timeProvider.GetUtcNow());
+                        try { if (roomSerial != 0) roomUnreachable.Save(UnreachableSpots.PathFor(OccupancyGrid.PathFor(Robot.Engine.Options.FilesPath, roomSerial))); }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                        { Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: could not save unreachable spots: {e.Message}"); }
+                    }
                     failures.Add(new { target = new { x = Math.Round(f.Centroid.X), y = Math.Round(f.Centroid.Y) }, why = go.StopReason, drovemm = Math.Round(go.DistanceMm) });
                     Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: explore leg to ({f.Centroid.X:F0}, {f.Centroid.Y:F0}) failed: {go.StopReason} after {go.DistanceMm:F0} mm");
                     if (go.StopReason is "cliff" or "picked up or off his treads" or "robot connection changed" || go.StopReason.StartsWith("relocalize"))

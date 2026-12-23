@@ -132,6 +132,7 @@ public sealed partial class CozmoBridge
     {
         if (disposed) return;
         roomLastState = s;
+        SettleBump(s);
         var now = timeProvider.GetUtcNow();
         var status = (RobotStatusFlag)s.Status;
         bool still = !status.HasFlag(RobotStatusFlag.AreWheelsMoving) && status.HasFlag(RobotStatusFlag.HeadInPos) &&
@@ -238,7 +239,7 @@ public sealed partial class CozmoBridge
                 // 18-44 cm, and they were saved as new views of his room. Too dark to trust: neither used nor saved.
                 int light = RoomFrameBrightness(gray.Pixels);
                 roomLastLight = light;
-                if (light < DarkBrightness)
+                if (light < RoomDarkBrightness)
                 {
                     roomLastStep = new VisionStep(FormattableString.Invariant($"too dark to use (brightness {light} of 255)"), 0);
                     if (!roomDarkLogged) { roomDarkLogged = true; Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: views too dark to use (brightness {light} of 255); his position runs on his wheels until it is lighter"); }
@@ -261,6 +262,12 @@ public sealed partial class CozmoBridge
             finally { Volatile.Write(ref roomVisionBusy, 0); }
         });
     }
+
+    /// <summary>Below this a view is neither used nor saved. Lower than <see cref="DarkBrightness"/> (which is about reading
+    /// markers): with a light on his lift nine in ten of his still views on 2026-12-22/23 were under 35, and he drove on his
+    /// wheels alone. Replayed at 20 (room --slam --min-brightness), he was lost 10% of the time instead of 44% on 12-23 and
+    /// 1% instead of 7% on 12-22. The unlit evening frames of 12-16 that matched wrongly were 10-32.</summary>
+    internal const int RoomDarkBrightness = 20;
 
     private bool roomDarkLogged;
     private volatile int roomLastLight = -1;

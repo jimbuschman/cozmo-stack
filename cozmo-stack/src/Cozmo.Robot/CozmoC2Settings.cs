@@ -27,6 +27,12 @@ public sealed record CozmoC2Settings
     public bool ActivityRequest { get; init; }
     public const string TemperamentName = "C2:temperament";
     public bool Temperament { get; init; }
+    /// <summary>C2:keep-lift (our design; no engine counterpart): animations play without their lift moves, so the lift stays
+    /// where it was put. For a light worn on the lift: on 2026-12-23 every bump played anim_reacttocliff_huh_01, which ends with
+    /// the lift at the bottom, as do the frustration and many explore animations; his light then stuck out in front, lit his
+    /// own camera and met the next obstacle first.</summary>
+    public const string KeepLiftName = "C2:keep-lift";
+    public bool KeepLift { get; init; }
     public const string MarkerGrayName = "C2:marker-gray";
     public bool MarkerGray { get; init; }
     public const string ExposureMarkersName = "C2:exposure-markers";
@@ -265,6 +271,7 @@ public sealed record CozmoC2Settings
             if (ChargerAwake) active.Add(ChargerAwakeName);
             if (ActivityRequest) active.Add(ActivityRequestName);
             if (Temperament) active.Add(TemperamentName);
+            if (KeepLift) active.Add(KeepLiftName);
             if (MarkerGray) active.Add(MarkerGrayName);
             if (ExposureMarkers) active.Add(ExposureMarkersName);
             if (MarkerPlainRetry) active.Add(MarkerPlainRetryName);

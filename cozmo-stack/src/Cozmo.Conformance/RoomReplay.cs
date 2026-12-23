@@ -28,7 +28,7 @@ internal static class RoomReplay
     /// reports how long he was localized, uncertain and lost, how far he drove in each, and what the map grew to.
     /// Robot sessions 2026-12-15: the check that the graph map keeps him placed on real floor and real light.
     /// </summary>
-    private static int Slam(string log, bool stack = true, bool trace = false, double untilSeconds = double.MaxValue)
+    private static int Slam(string log, bool stack = true, bool trace = false, double untilSeconds = double.MaxValue, double minBrightness = 0)
     {
         RoomLocalization? prevState = null; double sinceFixMm = 0, sinceFixRad = 0; string lastOutcome = ""; double lastFixT = 0;
         var recent = new Queue<string>();
@@ -42,10 +42,12 @@ internal static class RoomReplay
         RobotState? last = null; uint stillSince = 0, lastUsed = 0; bool stillNow = false;
         var time = new Dictionary<RoomLocalization, double>(); var dist = new Dictionary<RoomLocalization, double>();
         var counts = new Dictionary<string, int>();
-        int frames = 0, views = 0;
+        int frames = 0, views = 0, dark = 0;
         void Count(string k) => counts[k] = counts.GetValueOrDefault(k) + 1;
         if (trace) l.Evidence += e => { if (e.Kind is not ("visual" or "visual-fix")) { recent.Enqueue($"{e.Kind}{(e.Accepted ? "" : " (refused)")}: {e.Detail}"); while (recent.Count > 4) recent.Dequeue(); } };
         l.Evidence += e => { if (e.Kind is "segment-joined" or "map-dropped" or "map-rejects" or "floating" or "on-charger" or "lost-after-pickup" || e.Kind.EndsWith("-rejoin")) Count(e.Kind + (e.Accepted ? "" : " (refused)")); };
+        // Back on the charger he knows where he is: how far this moves him is the error he had built up.
+        l.Evidence += e => { if (e.Kind == "on-charger") Console.WriteLine($"  on-charger{(e.Accepted ? "" : " (refused)")}: {e.Detail}"); };
         robot.Message += m =>
         {
             if (m is not RobotState s || done) return;
@@ -89,6 +91,8 @@ internal static class RoomReplay
             if (stacker.Count == 0 && f.Timestamp - lastUsed < 400) return;
             if (!f.TryDecodeGray(out var gray, out _) || gray is null) return;
             var frame = new GrayFrame(gray.Width, gray.Height, gray.Pixels);
+            // The bridge's darkness cutoff, on the frame as it came (before any stacking).
+            if (FrameStack.Mean(frame) < minBrightness) { dark++; return; }
             if (stack) { if (stacker.Add(frame) is not { } view) return; frame = view; }
             lastUsed = f.Timestamp;
             meanSum += FrameStack.Mean(frame); meanN++;
@@ -108,7 +112,7 @@ internal static class RoomReplay
         }
         double total = time.Values.Sum();
         Console.WriteLine($"stacking {(stack ? "on" : "off")}, mean brightness of the views used {(meanN > 0 ? meanSum / meanN : 0):F0}");
-        Console.WriteLine($"{frames} still frames, {views} views saved, graph {l.GraphNodes} nodes / {l.GraphEdges} edges, {l.FloatingIds().Count} floating at the end");
+        Console.WriteLine($"{frames} still frames used, {dark} skipped as too dark (under {minBrightness:F0}), {views} views saved, graph {l.GraphNodes} nodes / {l.GraphEdges} edges, {l.FloatingIds().Count} floating at the end");
         foreach (var st in new[] { RoomLocalization.Localized, RoomLocalization.Uncertain, RoomLocalization.Lost })
             Console.WriteLine(FormattableString.Invariant($"  {st,-10} {time.GetValueOrDefault(st),7:F0} s ({100 * time.GetValueOrDefault(st) / Math.Max(total, 1),3:F0}%)  drove {dist.GetValueOrDefault(st) / 10,6:F0} cm"));
         foreach (var (k, n) in counts.OrderBy(kv => kv.Key)) Console.WriteLine($"  {k}: {n}");
@@ -134,7 +138,7 @@ internal static class RoomReplay
             var cm = new RoomPlanner.CostMap(g, UnknownPolicy.Avoid, start);
             var fs = RoomPlanner.Frontiers(g, pose, new Pose2(0, 0, 0));
             Console.WriteLine($"\nfrom ({pose.X:F0},{pose.Y:F0}): {fs.Count} frontier(s)");
-            foreach (var f in fs.Take(8)) Console.WriteLine($"  at ({f.Centroid.X:F0},{f.Centroid.Y:F0})");
+            foreach (var f in fs.Take(8)) Console.WriteLine($"  at ({f.Centroid.X:F0},{f.Centroid.Y:F0})  size {f.Size}, path {f.PathCost:F0} mm, openness {f.Openness:F2}, score {RoomPlanner.Score(f):F0}");
             // x grows up the page, y to the left (charger frame seen from above, the charger at the centre's origin)
             for (int i = start.I + 20; i >= start.I - 20; i--)
             {
@@ -200,7 +204,8 @@ internal static class RoomReplay
     {
         if (Arg(a, "--frontiers") is { } gridPath) return Frontiers(gridPath, a);
         if (Arg(a, "--slam") is { } slamLog) return Slam(slamLog, !a.Contains("--no-stack") && !a.Contains("--trace"), a.Contains("--trace"),
-            double.TryParse(Arg(a, "--until"), System.Globalization.CultureInfo.InvariantCulture, out var until) ? until : double.MaxValue);
+            double.TryParse(Arg(a, "--until"), System.Globalization.CultureInfo.InvariantCulture, out var until) ? until : double.MaxValue,
+            double.TryParse(Arg(a, "--min-brightness"), System.Globalization.CultureInfo.InvariantCulture, out var minB) ? minB : 0);
         if (Arg(a, "--brightness") is { } brightLog) return Brightness(brightLog, Arg(a, "--seconds"));
         string? log = Arg(a, "--replay"), kfPath = Arg(a, "--keyframes"), outPath = Arg(a, "--out");
         double cut = double.TryParse(Arg(a, "--cut-bottom"), System.Globalization.CultureInfo.InvariantCulture, out var c) ? c : 0;

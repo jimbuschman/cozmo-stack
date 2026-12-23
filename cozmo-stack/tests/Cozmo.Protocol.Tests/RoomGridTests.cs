@@ -143,6 +143,58 @@ public class RoomGridTests
     }
 
     [Fact]
+    public void Open_floor_farther_off_comes_before_a_near_gap_between_boxes()
+    {
+        // Robot runs 2026-12-23: he explored the gaps round his dock while the open room lay in front of him.
+        var g = new OccupancyGrid();
+        for (int k = 0; k < 4; k++)
+        {
+            g.ObserveCells(OccupancyGrid.CellsInBox(-1000, -400, 0, 400), Evidence.SeenFree, T0);   // the room
+            g.ObserveCells(OccupancyGrid.CellsInBox(0, -80, 200, 80), Evidence.SeenFree, T0);       // the gap
+            g.ObserveCells(OccupancyGrid.CellsInBox(0, 80, 200, 120), Evidence.SeenObstacle, T0);
+            g.ObserveCells(OccupancyGrid.CellsInBox(0, -120, 200, -80), Evidence.SeenObstacle, T0);
+        }
+        var f = RoomPlanner.Frontiers(g.Snapshot(T0), new Pose2(-60, 0, 0), new Pose2(0, 0, 0));
+        Assert.True(f[0].Centroid.X < -100, $"{f[0]}");
+    }
+
+    [Fact]
+    public void Spots_he_could_not_reach_are_remembered_for_two_days()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "spots-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string p = UnreachableSpots.PathFor(OccupancyGrid.PathFor(dir, 1));
+            Assert.NotEqual(OccupancyGrid.PathFor(dir, 1), p);
+            var a = new UnreachableSpots(); a.Add(-70, 250, T0); a.Add(-72, 251, T0); a.Save(p);
+            var b = new UnreachableSpots(); b.Load(p);
+            Assert.Single(b.At(T0.AddHours(20)));
+            Assert.Empty(b.At(T0.AddDays(3)));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_bump_stays_in_his_way_even_when_the_room_map_moves_under_him()
+    {
+        // Robot run 2026-12-23: he met the cat bed, unsure of his place, and planned straight back into it.
+        var g = new OccupancyGrid();
+        for (int k = 0; k < 4; k++) g.ObserveCells(OccupancyGrid.CellsInBox(-1000, -600, 1000, 600), Evidence.SeenFree, T0);
+        var map = g.Snapshot(T0);
+        var bumps = new RecentBumps();
+        bumps.Add(1, new Pose2(100, 0, 0), new[] { (55.0, -27.5), (55.0, 0.0), (55.0, 27.5) }, T0);
+        // By his wheels he has backed off 100 mm; the map has since put him 200 mm to the left and turned him a quarter turn.
+        var seen = bumps.Over(map, new Pose2(0, 200, Math.PI / 2), new Pose2(0, 0, 0), 1, T0.AddMinutes(1));
+        var (i, j) = OccupancyGrid.Index(0, 355);
+        Assert.Equal(CellState.Occupied, seen[i, j]);
+        Assert.Equal(CellState.Free, map[i, j]);
+        var plan = RoomPlanner.Plan(seen, new Pose2(0, 200, Math.PI / 2), (0, 520));
+        Assert.NotNull(plan);
+        Assert.Same(map, bumps.Over(map, new Pose2(0, 0, 0), new Pose2(0, 0, 0), 2, T0));                 // picked up since
+        Assert.Same(map, bumps.Over(map, new Pose2(0, 0, 0), new Pose2(0, 0, 0), 1, T0.AddMinutes(11)));  // long ago
+    }
+
+    [Fact]
     public void Grid_round_trips_to_disk()
     {
         var g = Room();

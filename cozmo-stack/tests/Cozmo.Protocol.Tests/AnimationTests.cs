@@ -102,6 +102,24 @@ public class AnimationTests
         Assert.True(head < evt && evt < lift, "keyframes must fire in timeline order");
     }
 
+    // Robot run 2026-12-23: every bump's "huh" reaction ended with the lift at the bottom, and his light with it.
+    [Fact]
+    public void KeepLiftPlaysTheAnimationWithoutMovingTheLift()
+    {
+        var r = new Recorder();
+        var s = new AnimationScheduler(r) { KeepLift = true };
+        var handle = s.Play(Clip("t", new HeadKeyframe(0, 100, 10, 0), new LiftKeyframe(100, 100, 0, 0), new EventKeyframe(200, "end")), 0)!;
+
+        Run(s, r, 0, 400);
+
+        Assert.Single(r.Heads);
+        Assert.Empty(r.Lifts);
+        Assert.Equal(new[] { "end" }, r.Events);
+        Assert.True(handle.Completion.IsCompleted);
+        Assert.False(CozmoC2Settings.McpDefaults.KeepLift);
+        Assert.True(CozmoC2Settings.McpDefaults.With(["keep-lift"]).KeepLift);
+    }
+
     [Fact]
     public void AnAnimationCompletesOnceAtTheEndOfItsTimeline()
     {

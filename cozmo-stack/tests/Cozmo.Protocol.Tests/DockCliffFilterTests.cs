@@ -92,8 +92,10 @@ public class RoomFrameBrightnessTests
     public void A_frame_is_too_dark_to_use_below_the_bridges_dark_threshold()
     {
         // Robot trials 2026-12-16: evening frames at full exposure and gain were 10-32 of 255.
-        Assert.True(Cozmo.Bridge.CozmoBridge.RoomFrameBrightness(Enumerable.Repeat((byte)17, 320 * 240).ToArray()) < Cozmo.Bridge.CozmoBridge.DarkBrightness);
-        Assert.True(Cozmo.Bridge.CozmoBridge.RoomFrameBrightness(Enumerable.Repeat((byte)90, 320 * 240).ToArray()) >= Cozmo.Bridge.CozmoBridge.DarkBrightness);
+        Assert.True(Cozmo.Bridge.CozmoBridge.RoomFrameBrightness(Enumerable.Repeat((byte)17, 320 * 240).ToArray()) < Cozmo.Bridge.CozmoBridge.RoomDarkBrightness);
+        // 2026-12-23: dim views lit by the light on his lift keep him placed.
+        Assert.True(Cozmo.Bridge.CozmoBridge.RoomFrameBrightness(Enumerable.Repeat((byte)25, 320 * 240).ToArray()) >= Cozmo.Bridge.CozmoBridge.RoomDarkBrightness);
+        Assert.True(Cozmo.Bridge.CozmoBridge.RoomFrameBrightness(Enumerable.Repeat((byte)90, 320 * 240).ToArray()) >= Cozmo.Bridge.CozmoBridge.RoomDarkBrightness);
         Assert.Equal(0, Cozmo.Bridge.CozmoBridge.RoomFrameBrightness([]));
     }
 }

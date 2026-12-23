@@ -206,4 +206,12 @@ public sealed class GridSnapshot(Dictionary<(int, int), (CellState State, double
     public IEnumerable<((int I, int J) Cell, CellState State, double AgeS)> Known =>
         cells.Where(kv => kv.Value.State != CellState.Unknown).Select(kv => (kv.Key, kv.Value.State, kv.Value.AgeS));
     public int Count => cells.Count;
+
+    /// <summary>A copy with these cells blocked.</summary>
+    public GridSnapshot WithOccupied(IEnumerable<(int, int)> blocked)
+    {
+        var copy = new Dictionary<(int, int), (CellState, double, bool)>(cells);
+        foreach (var c in blocked) copy[c] = (CellState.Occupied, 0, false);
+        return new GridSnapshot(copy, At);
+    }
 }

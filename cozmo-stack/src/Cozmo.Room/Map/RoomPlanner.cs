@@ -4,7 +4,7 @@ public enum UnknownPolicy { Avoid, AllowCostly }
 
 public sealed record PlannedPath(IReadOnlyList<Pose2> Legs, double LengthMm, double Cost, int UnknownCells);
 
-public sealed record Frontier(int Id, (double X, double Y) Centroid, int Size, Pose2 ViewPose, double PathCost, double DistanceFromHomeMm, bool Stale);
+public sealed record Frontier(int Id, (double X, double Y) Centroid, int Size, Pose2 ViewPose, double PathCost, double DistanceFromHomeMm, bool Stale, double Openness = 1);
 
 /// <summary>
 /// A* over the room grid. Obstacles are inflated by his half-width plus a margin (drops by more); unknown cells
@@ -271,12 +271,32 @@ public static class RoomPlanner
                 var vc = OccupancyGrid.Centre(v.Item1, v.Item2);
                 var view = new Pose2(vc.X, vc.Y, Math.Atan2(cy - vc.Y, cx - vc.X));
                 double homeDist = home is { } h ? Math.Sqrt((cx - h.X) * (cx - h.X) + (cy - h.Y) * (cy - h.Y)) : 0;
-                result.Add(new(id++, (cx, cy), cluster.Count, view, bestCost * OccupancyGrid.CellMm, homeDist, isStale));
+                result.Add(new(id++, (cx, cy), cluster.Count, view, bestCost * OccupancyGrid.CellMm, homeDist, isStale, Openness(g, cm, v, OccupancyGrid.Index(cx, cy))));
             }
         }
         return result.OrderBy(f => Score(f)).ToArray();
     }
 
-    /// <summary>Lower is better: travel cost and distance from home, against how much there is to see.</summary>
-    public static double Score(Frontier f) => f.PathCost + 0.3 * f.DistanceFromHomeMm - 15 * Math.Sqrt(f.Size) * (f.Stale ? 0.5 : 1);
+    /// <summary>How much of the floor round a spot he can stand on, 0 to 1: a gap between boxes is low, open floor near 1.</summary>
+    private static double Openness(GridSnapshot g, CostMap cm, (int I, int J) c, (int I, int J) edge)
+    {
+        int r = (int)(OpenRadiusMm / OccupancyGrid.CellMm), all = 0, open = 0, shut = 0;
+        for (int di = -r; di <= r; di++)
+            for (int dj = -r; dj <= r; dj++)
+            {
+                if (di * di + dj * dj > r * r) continue;
+                all++;
+                if (g[c.I + di, c.J + dj] == CellState.Free && !cm.Blocked(c.I + di, c.J + dj)) open++;
+                if (cm.Blocked(edge.I + di, edge.J + dj)) shut++;   // where he is headed: half of it is unknown, so count what is in the way
+            }
+        return Math.Min((double)open / all, 1 - (double)shut / all);
+    }
+
+    public const double OpenRadiusMm = 160, CrampedCostMm = 1500;
+
+    /// <summary>Lower is better: travel cost and distance from home, against how much there is to see. A cramped spot costs as
+    /// much as a long drive (robot runs 2026-12-23: the nearest edges were the gaps round his dock, and he bumped about in
+    /// them with a room of open floor in front of him).</summary>
+    public static double Score(Frontier f) => 0.5 * f.PathCost + 0.3 * f.DistanceFromHomeMm + CrampedCostMm * (1 - f.Openness)
+        - 60 * Math.Sqrt(f.Size) * (f.Stale ? 0.5 : 1);
 }

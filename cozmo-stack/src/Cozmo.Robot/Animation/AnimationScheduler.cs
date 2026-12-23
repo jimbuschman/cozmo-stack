@@ -663,6 +663,8 @@ public sealed class AnimationScheduler
     /// <summary>The idle and neutral animations' source (A2, A29). Null: no idle animation can be picked.</summary>
     private IAnimationCatalog? _catalog;
     internal Func<IAnimationCatalog?>? CatalogProvider { get; set; }
+    /// <summary>C2:keep-lift: lift keyframes are played out but never sent.</summary>
+    internal bool KeepLift { get; set; }
     public IAnimationCatalog? Catalog { get => _catalog ?? CatalogProvider?.Invoke(); set => _catalog = value; }
 
     /// <summary>The live-idle and keep-alive parameters (A34; set to the defaults by the first keep-alive, A31).</summary>
@@ -1972,6 +1974,7 @@ public sealed class AnimationScheduler
         });
         Pull(anim.Lift, start, t, k =>                                              // (6)
         {
+            if (KeepLift) { BufferLocal(null, k); return true; }                    // C2:keep-lift: consumed, not sent
             var l = (LiftKeyframe)k.Source;
             var mm = unchecked((byte)WithVariability(l.HeightMm, l.VariabilityMm));
             Buffer(StreamSizes.LiftHeight, false, () => _sink.Lift(mm, l.DurationTimeMs), k, tagName: "animLiftHeight");
