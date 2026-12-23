@@ -128,6 +128,8 @@ public sealed partial class CozmoBridge
         if (busy) StartRoomWorker();
     }
 
+    private long roomEpoch; // which connection to the robot the state came from (RobotTick.Epoch)
+
     private void OnRoomState(EngineRobotState s)
     {
         if (disposed) return;
@@ -139,13 +141,15 @@ public sealed partial class CozmoBridge
             !status.HasFlag(RobotStatusFlag.IsPickedUp) && Math.Abs(s.LeftWheelSpeedMmps) < 1 && Math.Abs(s.RightWheelSpeedMmps) < 1;
         roomStillSince = still ? roomStillSince ?? now : null;
         uint? serial = Robot.Engine.AcquiredSerialNumber;
+        long epoch = Robot.Engine.Robot?.C2MapOwnerEpoch ?? roomEpoch;
+        roomEpoch = epoch;
         RoomPost(() =>
         {
             if (serial is uint id && id != 0 && id != roomSerial) LoadRoom(id);
             room.Tick(new RobotTick(now, s.Pose.OriginId, new RoomPose2(s.Pose.X, s.Pose.Y, s.PoseAngleRad),
                 OnTreads: !status.HasFlag(RobotStatusFlag.IsPickedUp),
                 OnCharger: status.HasFlag(RobotStatusFlag.IsOnCharger),
-                WheelsMoving: status.HasFlag(RobotStatusFlag.AreWheelsMoving)));
+                WheelsMoving: status.HasFlag(RobotStatusFlag.AreWheelsMoving), epoch));
             RoomFootprint();
             RoomChargerLanding(status.HasFlag(RobotStatusFlag.IsOnCharger));
             RoomResumeOrSavePose(status);

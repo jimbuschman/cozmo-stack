@@ -28,16 +28,38 @@ internal static class RoomReplay
     /// reports how long he was localized, uncertain and lost, how far he drove in each, and what the map grew to.
     /// Robot sessions 2026-12-15: the check that the graph map keeps him placed on real floor and real light.
     /// </summary>
-    private static int Slam(string log, bool stack = true, bool trace = false, double untilSeconds = double.MaxValue, double minBrightness = 0)
+    private static int Slam(string log, bool stack = true, bool trace = false, double untilSeconds = double.MaxValue, double minBrightness = 0, string? startMap = null, string? trail = null, bool vision = true)
     {
         RoomLocalization? prevState = null; double sinceFixMm = 0, sinceFixRad = 0; string lastOutcome = ""; double lastFixT = 0;
         var recent = new Queue<string>();
         uint? firstTs = null; bool done = false;
         using var robot = CozmoRobot.CreateOffline();
         var stacker = new FrameStack();
-        double meanSum = 0; int meanN = 0;
+        double meanSum = 0; int meanN = 0; RobotState? last0 = null; long epoch = 0;
         robot.Message += m => { if (m is Cozmo.Protocol.DefaultCameraParams d) stacker.Gamma = (byte[])d.Field4.Clone(); };
         var l = new RoomLocalizer(); var store = new KeyframeStore(); var v = new RoomVision(l, store);
+        // --start-map <folder>/<serial>: begin from a saved room map (json, keyframes, graph), as the bridge does.
+        if (startMap is not null)
+        {
+            var dir = Path.GetDirectoryName(startMap)!; string name = Path.GetFileName(startMap);
+            if (RoomFile.Load(Path.Combine(dir, name + ".json"), Convert.ToUInt32(name, 16)) is not { } room) { Console.WriteLine($"no room at {startMap}"); return 1; }
+            l.Restore(room); store.Load(Path.Combine(dir, name + ".keyframes.bin")); l.LoadGraph(Path.Combine(dir, name + ".graph.bin"));
+            Console.WriteLine($"starting from {store.Count} views, graph {l.GraphNodes} nodes / {l.GraphEdges} edges");
+        }
+        // --trail <file.csv>: where he believed he was, each second and at every accepted correction, next to the engine's own
+        // pose, so the error can be worked back from the next docking.
+        using var trailOut = trail is null ? null : new StreamWriter(trail);
+        trailOut?.WriteLine("t,origin,frame,ex,ey,eth,rx,ry,rth,sp,sy,state,on,note");
+        double trailNext = 0; double nowT = 0;
+        void Trail(string note)
+        {
+            if (trailOut is null || last0 is not { } q) return;
+            var c = l.Current;
+            trailOut.WriteLine(FormattableString.Invariant($"{nowT:F1},{q.PoseOriginId},{q.PoseFrameId},{q.Pose.X:F0},{q.Pose.Y:F0},{q.Pose.Angle:F4},{c?.Pose.X:F0},{c?.Pose.Y:F0},{c?.Pose.Theta:F4},{c?.SigmaPos:F0},{c?.SigmaYaw:F3},{l.Snapshot().State},{(((RobotStatusFlag)q.Status).HasFlag(RobotStatusFlag.IsOnCharger) ? 1 : 0)},\"{note.Replace('"', ' ')}\""));
+        }
+        l.Evidence += e => { if (e.Kind is not ("visual-disagrees" or "closure-hint" or "map-rejects")) Trail($"{e.Kind}{(e.Accepted ? "" : " (refused)")}: {e.Detail}"); };
+        double seatErr = 0; bool wasOn = false; double lastParked = double.NegativeInfinity;
+        var honest = new List<(double Err, double Sigma, double Drove)>(); double droveSinceSeat = 0;
         var t0 = new DateTimeOffset(2026, 12, 15, 0, 0, 0, TimeSpan.Zero);
         RobotState? last = null; uint stillSince = 0, lastUsed = 0; bool stillNow = false;
         var time = new Dictionary<RoomLocalization, double>(); var dist = new Dictionary<RoomLocalization, double>();
@@ -53,6 +75,9 @@ internal static class RoomReplay
             if (m is not RobotState s || done) return;
             firstTs ??= s.Timestamp;
             if ((s.Timestamp - firstTs.Value) / 1000.0 > untilSeconds) { done = true; return; }
+            // A dropped and restored connection starts the pose frames again at 0; the bridge sees a new engine robot.
+            if (last is { } pr && (s.PoseFrameId < pr.PoseFrameId || s.PoseOriginId < pr.PoseOriginId)) { epoch++; Console.WriteLine(FormattableString.Invariant($"  reconnected at {(s.Timestamp - firstTs.Value) / 1000.0:F0} s")); }
+            nowT = (s.Timestamp - firstTs.Value) / 1000.0; last0 = s;
             var st = (RobotStatusFlag)s.Status;
             bool still = !st.HasFlag(RobotStatusFlag.AreWheelsMoving) && st.HasFlag(RobotStatusFlag.HeadInPos) && !st.HasFlag(RobotStatusFlag.IsPickedUp)
                 && Math.Abs(s.LwheelSpeedMmps) < 1 && Math.Abs(s.RwheelSpeedMmps) < 1;
@@ -75,6 +100,16 @@ internal static class RoomReplay
                 }
                 prevState = now;
             }
+            bool onCharger = st.HasFlag(RobotStatusFlag.IsOnCharger);
+            if (last is { } dp && s.PoseOriginId == dp.PoseOriginId) droveSinceSeat += Math.Sqrt(Math.Pow(s.Pose.X - dp.Pose.X, 2) + Math.Pow(s.Pose.Y - dp.Pose.Y, 2));
+            if (onCharger && !wasOn && droveSinceSeat > 300)
+            {
+                var (cur, at) = (l.Current, (s.Timestamp - firstTs.Value) / 1000.0);
+                if (cur is { } c) { seatErr = c.Pose.DistanceTo(new Pose2(30, 0, Math.PI)); honest.Add((seatErr, c.SigmaPos, droveSinceSeat)); }
+                Console.WriteLine(FormattableString.Invariant($"  DOCKED at {at:F0} s after {droveSinceSeat / 10:F0} cm: ") + (cur is null ? "lost" : FormattableString.Invariant($"off by {seatErr:F0} mm, believed within {cur.Value.SigmaPos:F0} mm ({l.Snapshot().State})")));
+            }
+            if (onCharger) droveSinceSeat = 0;
+            wasOn = onCharger;
             if (last is { } p)
             {
                 var state = l.Snapshot().State;
@@ -83,12 +118,14 @@ internal static class RoomReplay
             }
             stillNow = still; last = s;
             l.Tick(new RobotTick(t0.AddMilliseconds(s.Timestamp), s.PoseOriginId, new Pose2(s.Pose.X, s.Pose.Y, s.Pose.Angle),
-                !st.HasFlag(RobotStatusFlag.IsPickedUp), st.HasFlag(RobotStatusFlag.IsOnCharger), st.HasFlag(RobotStatusFlag.AreWheelsMoving)));
+                !st.HasFlag(RobotStatusFlag.IsPickedUp), st.HasFlag(RobotStatusFlag.IsOnCharger), st.HasFlag(RobotStatusFlag.AreWheelsMoving), epoch));
+            if (nowT >= trailNext) { trailNext = nowT + 1; Trail(""); }
         };
         robot.Camera.FrameReceived += f =>
         {
-            if (done || last is not { } s || !stillNow || s.Timestamp - stillSince < 300) return;
+            if (!vision || done || last is not { } s || !stillNow || s.Timestamp - stillSince < 300) return;
             if (stacker.Count == 0 && f.Timestamp - lastUsed < 400) return;
+            if (wasOn && f.Timestamp - lastUsed < 20000) return;   // parked: nothing to learn
             if (!f.TryDecodeGray(out var gray, out _) || gray is null) return;
             var frame = new GrayFrame(gray.Width, gray.Height, gray.Pixels);
             // The bridge's darkness cutoff, on the frame as it came (before any stacking).
@@ -103,13 +140,19 @@ internal static class RoomReplay
             lastOutcome = step.Outcome.Length > 90 ? step.Outcome[..90] : step.Outcome;
             if (step.Outcome.StartsWith("pose fix") || step.Outcome.StartsWith("heading fix")) { sinceFixMm = 0; sinceFixRad = 0; lastFixT = (s.Timestamp - (firstTs ?? s.Timestamp)) / 1000.0; }
         };
-        foreach (var line in File.ReadLines(log))
+        using var reader = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)); // a live session is still open
+        while (!done && reader.ReadLine() is { } line)
         {
-            using var doc = JsonDocument.Parse(line);
-            var r = doc.RootElement;
-            if (r.GetProperty("outbound").GetBoolean() || r.GetProperty("rawBase64").GetString() is not { } b64) continue;
-            try { robot.Transport.ProcessIncoming(Convert.FromBase64String(b64)); } catch (Exception e) when (e is FormatException or InvalidDataException) { }
+            if (!line.Contains("\"outbound\":false")) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(line);
+                if (doc.RootElement.GetProperty("rawBase64").GetString() is { } b64) robot.Transport.ProcessIncoming(Convert.FromBase64String(b64));
+            }
+            catch (Exception e) when (e is FormatException or InvalidDataException or JsonException) { }
         }
+        if (honest.Count > 0)
+            Console.WriteLine(FormattableString.Invariant($"  at {honest.Count} docks: median error {honest.Select(h => h.Err).Order().ElementAt(honest.Count / 2):F0} mm, worst {honest.Max(h => h.Err):F0} mm; within twice what he believed {honest.Count(h => h.Err <= 2 * h.Sigma)}/{honest.Count}"));
         double total = time.Values.Sum();
         Console.WriteLine($"stacking {(stack ? "on" : "off")}, mean brightness of the views used {(meanN > 0 ? meanSum / meanN : 0):F0}");
         Console.WriteLine($"{frames} still frames used, {dark} skipped as too dark (under {minBrightness:F0}), {views} views saved, graph {l.GraphNodes} nodes / {l.GraphEdges} edges, {l.FloatingIds().Count} floating at the end");
@@ -205,7 +248,7 @@ internal static class RoomReplay
         if (Arg(a, "--frontiers") is { } gridPath) return Frontiers(gridPath, a);
         if (Arg(a, "--slam") is { } slamLog) return Slam(slamLog, !a.Contains("--no-stack") && !a.Contains("--trace"), a.Contains("--trace"),
             double.TryParse(Arg(a, "--until"), System.Globalization.CultureInfo.InvariantCulture, out var until) ? until : double.MaxValue,
-            double.TryParse(Arg(a, "--min-brightness"), System.Globalization.CultureInfo.InvariantCulture, out var minB) ? minB : 0);
+            double.TryParse(Arg(a, "--min-brightness"), System.Globalization.CultureInfo.InvariantCulture, out var minB) ? minB : 0, Arg(a, "--start-map"), Arg(a, "--trail"), !a.Contains("--no-vision"));
         if (Arg(a, "--brightness") is { } brightLog) return Brightness(brightLog, Arg(a, "--seconds"));
         string? log = Arg(a, "--replay"), kfPath = Arg(a, "--keyframes"), outPath = Arg(a, "--out");
         double cut = double.TryParse(Arg(a, "--cut-bottom"), System.Globalization.CultureInfo.InvariantCulture, out var c) ? c : 0;

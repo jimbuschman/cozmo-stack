@@ -546,4 +546,39 @@ public class RoomLocalizerTests
         room.Tick(Tick(6, origin, Pose2.Identity)); // carried: off the treads longer than a tip
         Assert.Equal(RoomLocalization.Lost, room.Snapshot().State);
     }
+
+    // Robot session 2026-12-23 11:21: the wifi dropped for 10 s and the engine began again at (0, 0) in "origin 1".
+    [Theory]
+    [InlineData(1u)]
+    [InlineData(2u)]
+    public void A_reconnect_keeps_his_place_though_the_engine_starts_counting_again(uint originAfter)
+    {
+        var room = Seated(out _);
+        var p = SeatedInOrigin1.Compose(new Pose2(250, 520, 2.0));
+        for (int i = 1; i <= 20; i++) room.Tick(Tick(2 + i * 0.1, 1, SeatedInOrigin1.Compose(new Pose2(12.5 * i, 26 * i, 0.1 * i)), moving: true));
+        var before = room.Snapshot();
+        Assert.Equal(0, before.RoomPose!.Value.DistanceTo(ChargerInOrigin1.Inverse().Compose(p)), 3);
+
+        room.Tick(Tick(14, originAfter, Pose2.Identity) with { Epoch = 1 });
+        var after = room.Snapshot();
+        Assert.Equal(0, after.RoomPose!.Value.DistanceTo(before.RoomPose.Value), 3);
+        Assert.Equal(0, after.RoomPose!.Value.HeadingTo(before.RoomPose.Value), 6);
+        Assert.True(after.SigmaPosMm > before.SigmaPosMm);
+
+        // Driving on from there is measured in the new frame.
+        room.Tick(Tick(14.1, originAfter, new Pose2(20, 0, 0)) with { Epoch = 1 });
+        Assert.Equal(20, room.Snapshot().RoomPose!.Value.DistanceTo(before.RoomPose.Value), 3);
+    }
+
+    [Theory]
+    [InlineData(true)]   // a path runs on in the robot: he may be anywhere along it, facing any way
+    [InlineData(false)]  // standing still: he is where he was
+    public void A_dropout_while_driving_leaves_him_unsure(bool driving)
+    {
+        var room = Seated(out _);
+        for (int i = 1; i <= 10; i++) room.Tick(Tick(2 + i * 0.1, 1, SeatedInOrigin1.Compose(new Pose2(20 * i, 0, 0)), moving: driving));
+        room.Tick(Tick(13, 1, Pose2.Identity) with { Epoch = 1 });
+        Assert.Equal(driving ? RoomLocalization.Lost : RoomLocalization.Uncertain, room.Snapshot().State);
+        Assert.NotNull(room.Snapshot().RoomPose);
+    }
 }

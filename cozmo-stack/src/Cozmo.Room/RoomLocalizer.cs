@@ -3,8 +3,11 @@ using Cozmo.Room.Vision;
 
 namespace Cozmo.Room;
 
-/// <summary>One robot-state tick, in the engine's current origin.</summary>
-public readonly record struct RobotTick(DateTimeOffset At, uint OriginId, Pose2 EnginePose, bool OnTreads, bool OnCharger, bool WheelsMoving);
+/// <summary>
+/// One robot-state tick, in the engine's current origin. <see cref="Epoch"/> changes with every new connection to the robot:
+/// origin ids start again at 1 then, so the same id in another epoch is another frame.
+/// </summary>
+public readonly record struct RobotTick(DateTimeOffset At, uint OriginId, Pose2 EnginePose, bool OnTreads, bool OnCharger, bool WheelsMoving, long Epoch = 0);
 
 /// <summary>One charger sighting. Both poses are in <see cref="OriginId"/>; <see cref="Still"/> means robot and head were not moving.</summary>
 public readonly record struct ChargerSighting(DateTimeOffset At, uint OriginId, Pose2 ChargerInOrigin, Pose2 RobotInOrigin, bool Still);
@@ -161,7 +164,7 @@ public sealed class RoomLocalizer
         RoomFile? changed = null;
         lock (_gate)
         {
-            _lastTickAt = t.At;
+            var before = _lastTickAt; _lastTickAt = t.At;
             if (!t.OnTreads)
             {
                 if (_wasOnTreads && !_lifted)
@@ -172,6 +175,8 @@ public sealed class RoomLocalizer
                 }
                 _lifted = true; _chainBroken = true; _trackAt = DateTimeOffset.MinValue;
             }
+            if (_haveOrigin && t.Epoch != _epoch) Reconnected(t.At, t.At - before);
+            _epoch = t.Epoch; _wasMoving = t.WheelsMoving;
             if (!_haveOrigin) { _origin = t.OriginId; _haveOrigin = true; _engine = t.EnginePose; if (_room is not null && t.OnTreads) StartFloating(t.EnginePose, t.At); }
             else if (t.OriginId != _origin) OriginChanged(t);
             else if (t.OnTreads && !_wasOnTreads && _lifted && Landed(t)) { }
@@ -275,6 +280,38 @@ public sealed class RoomLocalizer
             : FormattableString.Invariant($"set down after {seconds:F1} s off his treads (origin {_origin}): best guess is where he was picked up, {Fmt(b.Room)}, widened to {_sp:F0} mm / {Deg(_sy):F0} deg until a look places him")));
         return true;
     }
+
+    /// <summary>
+    /// The link to the robot dropped and came back: the engine starts a new odometry frame at (0, 0) under the old origin id.
+    /// Robot session 2026-12-23 11:21: a 10 s wifi dropout, 578 mm and 116 deg into origin 1; the restart was read as driving
+    /// in origin 1, he was put back where that origin began, and he docked 1.5 m and 49 deg from where he believed he was.
+    /// The old frame is set aside under an id no engine origin has, so this is an origin change like any other: his place in
+    /// the room is carried across, widened. A path he was following is on the robot itself, so he drives on while nobody
+    /// hears from him: then where he stopped, and facing where, is open, and he should look before he trusts it.
+    /// </summary>
+    private void Reconnected(DateTimeOffset at, TimeSpan silent)
+    {
+        bool linked = _links.TryGetValue(_origin, out var old);
+        _links.Clear();
+        if (linked) _links[RetiredOrigin] = old;
+        if (_nodeOrigin == _origin) _nodeOrigin = RetiredOrigin;
+        _origin = RetiredOrigin;
+        _lastChargerPose = null; _lastStillSighting = null;
+        if (!linked || !double.IsFinite(_sp)) return;
+        double seconds = Math.Max(0, silent.TotalSeconds);
+        if (_wasMoving)
+        {
+            double mm = Math.Min(UnheardMmPerSecond * seconds, CarriedPosMm);
+            _sp += mm; _sy = Math.Min(_sy + UnheardRadPerSecond * seconds, Math.PI); _trackAt = DateTimeOffset.MinValue;
+        }
+        Log(new(at, "reconnected", true, FormattableString.Invariant($"no word from him for {seconds:F0} s{(_wasMoving ? ", driving when it began" : ", standing when it began")}; place in the room kept, now {_sp:F0} mm / {Deg(_sy):F0} deg")));
+    }
+
+    internal const double UnheardMmPerSecond = 40, UnheardRadPerSecond = 12 * Math.PI / 180;
+    private bool _wasMoving;
+
+    private const uint RetiredOrigin = uint.MaxValue;
+    private long _epoch;
 
     private void OriginChanged(RobotTick t)
     {
