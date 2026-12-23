@@ -108,6 +108,15 @@ public static class Program
                         try { Console.Error.WriteLine("MCP supervisor: superseded by a replacement from the same client and robot."); }
                         catch (IOException) { }
                     }, Console.Error.WriteLine, cancel.Token);
+                    if (!values.ContainsKey("--out") && Path.GetDirectoryName(Path.GetFullPath(directory)) is { } sessions)
+                    {
+                        try
+                        {
+                            foreach (string name in SessionRetention.Trim(sessions, directory))
+                                Console.Error.WriteLine($"session journals over {SessionRetention.DefaultCapBytes >> 30} GB: removed the raw files of {name} (stack log and result kept)");
+                        }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Console.Error.WriteLine($"session trim skipped: {error.Message}"); }
+                    }
                     string runDirectory = directory;
                     for (int attempt = 0; ; attempt++)
                     {

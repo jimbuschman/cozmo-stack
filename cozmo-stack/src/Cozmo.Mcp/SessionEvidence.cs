@@ -28,7 +28,11 @@ public sealed class SessionEvidence : IDisposable
     private readonly DateTimeOffset startedUtc = DateTimeOffset.UtcNow;
     private readonly JsonObject metadata;
     private bool disposed;
-    private long frameCount;
+    private long frameCount, parkedPictureFrames;
+    private double? parkedSinceMs;
+    /// <summary>On the charger this long, camera frames are no longer journalled: a bridge left on overnight filled the disk.</summary>
+    internal const double ParkedPictureMs = 60_000;
+    private const byte ImageChunkTag = 0xF2, RobotStateTag = 0xF0;
     public string DirectoryPath { get; }
 
     public SessionEvidence(string directory, string[] arguments)
@@ -49,6 +53,7 @@ public sealed class SessionEvidence : IDisposable
             ["startedUtc"] = startedUtc,
             ["assemblySha256"] = string.IsNullOrEmpty(assembly) ? null : Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assembly))),
             ["status"] = "running",
+            [SessionRetention.Property] = SessionRetention.TrimRaw,
         };
         WriteResult(DirectoryPath, metadata);
     }
@@ -96,8 +101,17 @@ public sealed class SessionEvidence : IDisposable
         lock (gate)
         {
             if (disposed) return;
-            frameCount++;
             double atMs = elapsed.Elapsed.TotalMilliseconds;
+            FrameCodec.TryDecode(frame.Raw, out var decoded, out _);
+            if (!frame.Outbound && decoded is not null) NoteParked(decoded, atMs);
+            if (parkedSinceMs is { } since && atMs - since >= ParkedPictureMs && !frame.Outbound && OnlyPictures(decoded))
+            {
+                // Still through the decoder, which follows the reliable sequence; no row, so line numbers keep matching.
+                parkedPictureFrames++;
+                foreach (var _ in wire.ReadFrame(new(checked((int)frameCount), atMs, frame.Outbound, decoded))) { }
+                return;
+            }
+            frameCount++;
             // Raw frame first. If the worker dies between the two writes, its supervisor can recover
             // the complete message rows from the raw journal, including the last flushed packet.
             frames.WriteLine(JsonSerializer.Serialize(new
@@ -105,7 +119,6 @@ public sealed class SessionEvidence : IDisposable
                 atMs, outbound = frame.Outbound,
                 rawBase64 = Convert.ToBase64String(frame.Raw), error = frame.Error,
             }, Json));
-            FrameCodec.TryDecode(frame.Raw, out var decoded, out _);
             foreach (var message in wire.ReadFrame(new(checked((int)frameCount), atMs, frame.Outbound, decoded)))
                 WriteMessage(messages, message);
         }
@@ -136,12 +149,34 @@ public sealed class SessionEvidence : IDisposable
             metadata["endedUtc"] = DateTimeOffset.UtcNow;
             metadata["durationMs"] = elapsed.Elapsed.TotalMilliseconds;
             metadata["frames"] = frameCount;
+            metadata["parkedPictureFramesSkipped"] = parkedPictureFrames;
             messages.Dispose();
             WriteResult(DirectoryPath, metadata);
         }
     }
 
-    private static void WriteMessage(StreamWriter writer, M5Hw.WireMessage message) =>
+    private void NoteParked(Frame frame, double atMs)
+    {
+        foreach (var part in frame.Messages)
+        {
+            if (part.Payload.Length == 0 || part.Payload[0] != RobotStateTag) continue;
+            try
+            {
+                if (RobotMessage.Parse(part.Payload) is not RobotState state) continue;
+                if ((state.Status & (uint)RobotStatusFlag.IsOnCharger) != 0) parkedSinceMs ??= atMs;
+                else parkedSinceMs = null;
+            }
+            catch (Exception error) when (error is not OutOfMemoryException) { } // a bad packet must not stop the journal
+        }
+    }
+
+    private static bool OnlyPictures(Frame? frame) =>
+        frame is { Messages.Count: > 0 } && frame.Messages.All(m => m.Payload.Length > 0 && m.Payload[0] == ImageChunkTag);
+
+    // Camera chunks are in frames.jsonl already; as hex here they were three quarters of messages.jsonl.
+    private static void WriteMessage(StreamWriter writer, M5Hw.WireMessage message)
+    {
+        if (!message.Outbound && message.Payload[0] == ImageChunkTag) return;
         writer.WriteLine(new JsonObject
         {
             ["atMs"] = message.AtMs, ["outbound"] = message.Outbound,
@@ -149,6 +184,7 @@ public sealed class SessionEvidence : IDisposable
             ["frameLine"] = message.FrameLine, ["submessageOrdinal"] = message.SubmessageOrdinal,
             ["reliableSequence"] = message.ReliableSequence, ["connectionEpoch"] = message.ConnectionEpoch,
         }.ToJsonString(Json));
+    }
 
     internal static void WriteResult(string directory, JsonObject result)
     {
