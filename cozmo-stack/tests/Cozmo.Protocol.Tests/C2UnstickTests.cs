@@ -19,15 +19,63 @@ public sealed class C2UnstickTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task NoEligibleDriveDoesNotMove(bool enabled)
+    public async Task CrossingWithoutAnEligibleDriveDoesNotMove(bool enabled)
     {
         using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(enabled));
         f.Rig.Robot.SetEnableFreeplayActivity(false);f.Motors();
         using var bridge=new CozmoBridge(f.Rig.Robot);
-        int mark=f.Rig.Mark();var result=await bridge.Unstick(null,null,null,60,false,CancellationToken.None);
+        int mark=f.Rig.Mark();var result=await bridge.Unstick(.25f,null,null,60,false,CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains(enabled?"no recent eligible":"disabled",result.Metadata.GetProperty("reason").GetString());
         Assert.Empty(f.Rig.SentSince(mark).OfType<ExecutePath>());
+    }
+
+    // 2026-12-23: nosed into a corner, he asked to back out, was refused, and drove forward into it again.
+    [Theory]
+    [InlineData(false,0,-40)]
+    [InlineData(true,0,-40)]
+    [InlineData(false,70,-40)]    // bumped going forward, then the startle moved him 30 mm
+    [InlineData(false,-70,40)]    // bumped in reverse: away from it is forwards
+    public async Task PlainBackingOutAlwaysWorks(bool enabled,int failedDrive,double expected)
+    {
+        using var f=new Fixture(sourceNvEmpty:true,keepNeedsFull:true,engineOptions:Options(enabled));
+        f.Rig.Robot.SetEnableFreeplayActivity(false);f.Motors();
+        f.M.Vision.SetNativeOuterCalibration(f.M.Vision.Calibration!);
+        using var bridge=new CozmoBridge(f.Rig.Robot);
+        using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        int mark=f.Rig.Mark();
+        if(failedDrive!=0)
+        {
+            var stalled=BridgeCommandTests.Invoke(bridge,"drive-straight",$$"""{"distanceMm":{{failedDrive}},"speedMmps":30,"shouldPlayAnimation":false}""",cancel.Token);
+            for(int tick=0;tick<120&&!f.Rig.SentSince(mark).OfType<ExecutePath>().Any();tick++){f.Motors();await Task.Delay(5);}
+            var initial=Assert.Single(f.Rig.SentSince(mark).OfType<ExecutePath>());
+            f.Rig.Data(new PathFollowingEvent{EventId=initial.EventId,EventType=(byte)PathEventType.Started});f.Rig.Tick();
+            f.Motors();f.Rig.Data(new PathFollowingEvent{EventId=initial.EventId,EventType=(byte)PathEventType.Completed});f.Rig.Tick();
+            for(int tick=0;tick<90&&!stalled.IsCompleted;tick++){f.Motors();await Task.Delay(5);}
+            await stalled.WaitAsync(TimeSpan.FromSeconds(5));
+            f.X+=30;f.Motors();
+        }
+        mark=f.Rig.Mark();
+        var pending=bridge.Unstick(null,null,null,60,false,cancel.Token);
+        var movements=new List<double>();int seen=0;uint image=2000;
+        for(int tick=0;tick<520&&!pending.IsCompleted;tick++)
+        {
+            var paths=f.Rig.SentSince(mark).OfType<ExecutePath>().ToArray();
+            if(paths.Length>seen)
+            {
+                var path=paths[^1];seen=paths.Length;
+                var runner=Assert.IsType<DriveStraightAction>(f.Robot.ActionList.GetCurrentAction());
+                movements.Add(runner.DistanceMm);
+                f.Rig.Data(new PathFollowingEvent{EventId=path.EventId,EventType=(byte)PathEventType.Started});f.Rig.Tick();
+                f.X+=(float)(runner.DistanceMm*Math.Cos(f.Yaw));f.Y+=(float)(runner.DistanceMm*Math.Sin(f.Yaw));
+                f.Motors();f.Rig.Data(new PathFollowingEvent{EventId=path.EventId,EventType=(byte)PathEventType.Completed});f.Rig.Tick();
+            }
+            f.Motors();f.Image(image++);await Task.Delay(7);
+        }
+        var result=await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(result.IsError,result.Metadata.GetRawText());
+        Assert.Equal(new[]{expected},movements);
+        Assert.Single(result.Images);
     }
 
     [Theory]
@@ -97,6 +145,6 @@ public sealed class C2UnstickTests
         Assert.Equal(CozmoBridge.UnstickLowHeadRadians,f.Head,3);
         Assert.True(manager.IsReactionTriggerEnabled(ReactionTrigger.UnexpectedMovement));
         Assert.DoesNotContain(manager.GetReactionLocks(),l=>l.Id.StartsWith(CozmoC2Settings.CrossObstacleName+":",StringComparison.Ordinal));
-        Assert.True((await bridge.Unstick(null,null,null,60,false,cancel.Token)).IsError);
+        Assert.True((await bridge.Unstick(.25f,null,null,60,false,cancel.Token)).IsError);
     }
 }

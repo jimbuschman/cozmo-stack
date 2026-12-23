@@ -55,7 +55,7 @@ internal static class McpToolProfiles
         S("pickup","Pick up a reachable known cube. Success: native action completed; check carrying. Failure: stop reason.",
             """ "objectId":{"type":"integer","minimum":0,"maximum":2147483647} """+","+Detail,"[\"objectId\"]"),
         S("put-down","Put down the carried object. Success: native action completed; check carrying. Failure: stop reason.",Detail),
-        S("unstick","After a stalled or twisted drive, back off and inspect. Optional direction retries twice. Success: recovered. Failure: stop reason.",
+        S("unstick","Back out of what I bumped or stalled against, and inspect; not a cord, backing can wind it in. Optional direction retries crossing twice after a failed drive. Success: recovered. Failure: stop reason.",
             """ "headingRadians":{"type":"number"},"distanceMm":{"type":"number","minimum":1,"default":60} """+ ","+ImageId+","+PixelX+","+Detail),
         S("emotion-event","Fire a named shipped Cozmo mood event; see the names in the schema. Success: native mood updated. Failure: unknown name or unavailable owner.",
             """ "name":{"type":"string","enum":"""+JsonSerializer.Serialize(Cozmo.Robot.Behavior.MoodModel.ShippedEventNames)+"},"+Detail,"[\"name\"]"),

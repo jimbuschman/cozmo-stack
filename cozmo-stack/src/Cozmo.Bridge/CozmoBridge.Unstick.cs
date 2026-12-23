@@ -18,7 +18,7 @@ public sealed partial class CozmoBridge
     // native action results are from Unity ActionResult.cs.
     private void RecordRecoveryCandidate(Intent intent,CommandResult outcome,JsonElement reply,WorldPose? after)
     {
-        if(!Robot.Engine.Options.C2.CrossObstacle||intent.Session!=outcomeSession||!IsNarratedAction(intent.Command))return;
+        if(intent.Session!=outcomeSession||!IsNarratedAction(intent.Command))return;
         recoveryCandidate=null;
         if(intent.Command is not ("drive-straight" or "cross-obstacle")||intent.Owner is not {} owner||
             outcome.Admitted!=true||outcome.OwnerRetired==true||intent.InitialPose is not {} before||
@@ -66,7 +66,11 @@ public sealed partial class CozmoBridge
             if(detail&&!disposed)AttachDuring(meta,cursor,true,null);
             return new(JsonSerializer.SerializeToElement(meta,Json),images.ToArray(),!success);
         }
-        if(!engine.Options.C2.CrossObstacle)return Finish(false,"C2:cross-obstacle disabled");
+        // Backing out needs no setting and no matching drive failure (2026-12-23: nosed into a corner, he asked to back
+        // out, was refused, and drove forward into it again). Only crossing afterwards does.
+        bool crossing=heading.HasValue||image.HasValue;
+        if(crossing&&!engine.Options.C2.CrossObstacle)
+            return Finish(false,"C2:cross-obstacle disabled; unstick without headingRadians or imageId still backs away");
         if(heading.HasValue&&image.HasValue||image.HasValue!=x.HasValue||
             heading is float h&&!float.IsFinite(h)||!float.IsFinite(distance)||distance<=0)
             return Finish(false,"specify at most one heading or imageId and x; distance must be positive");
@@ -82,13 +86,18 @@ public sealed partial class CozmoBridge
             lock(eventGate)
             {
                 var candidate=recoveryCandidate;
-                if(candidate is null||!ReferenceEquals(candidate.Owner,owner)||candidate.Session!=outcomeSession||
+                bool sameFrame=candidate is not null&&ReferenceEquals(candidate.Owner,owner)&&candidate.Session==outcomeSession&&
+                    timeProvider.GetUtcNow()-candidate.Time<=TimeSpan.FromSeconds(60)&&
+                    pose is not null&&pose.OriginId==candidate.Pose.OriginId&&pose.PoseFrameId==candidate.Pose.PoseFrameId;
+                if(crossing&&(candidate is null||!ReferenceEquals(candidate.Owner,owner)||candidate.Session!=outcomeSession||
                     timeProvider.GetUtcNow()-candidate.Time>TimeSpan.FromSeconds(60)||
                     pose is null||pose.OriginId!=candidate.Pose.OriginId||pose.PoseFrameId!=candidate.Pose.PoseFrameId||
                     Math.Sqrt(Math.Pow(pose.XMm-candidate.Pose.XMm,2)+Math.Pow(pose.YMm-candidate.Pose.YMm,2))>20||
-                    Math.Abs(Math.IEEERemainder(pose.HeadingRad-candidate.Pose.HeadingRad,Math.Tau))>CrossingTwistRadians)
+                    Math.Abs(Math.IEEERemainder(pose.HeadingRad-candidate.Pose.HeadingRad,Math.Tau))>CrossingTwistRadians))
                     return Finish(false,"no recent eligible drive failure at the current pose");
-                trigger=candidate.Reason;travelSign=candidate.TravelSign;recoveryCandidate=null;
+                // The startle after a bump can move him, so only the direction he was driving is taken from it.
+                if(sameFrame){trigger=candidate!.Reason;travelSign=candidate.TravelSign;}
+                recoveryCandidate=null;
             }
         }
         try
