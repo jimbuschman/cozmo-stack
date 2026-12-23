@@ -103,6 +103,11 @@ public sealed partial class CozmoBridge
         // The engine's own copies of cliffs read while docking (see OnRoomCliff) are the ramp, not drops.
         roomDockCliffs.RemoveRampCells(drop);
         roomDockCliffs.RemoveRampCells(obstacle);
+        // Those copies stay in his engine frame, so each correction of his room pose stamps them somewhere new: by 2026-12-22
+        // all 224 drops on his living-room map lay within 35 cm of the charger, and he thought himself boxed in by them. Near
+        // the charger only the cliff event itself (RoomCliff) marks a drop.
+        if (room.Room?.ChargerRoom is { } dock)
+            drop.RemoveWhere(c => NearCharger(dock, OccupancyGrid.Centre(c.Item1, c.Item2)));
         // Order matters: obstacles and drops win over clear on shared cells.
         roomGrid.ObserveCells(free.Except(obstacle).Except(drop), Evidence.SeenFree, now);
         roomGrid.ObserveCells(obstacle, Evidence.SeenObstacle, now);
@@ -130,6 +135,12 @@ public sealed partial class CozmoBridge
                 FrontMm), timeProvider.GetUtcNow()))
         {
             Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: cliff while docking at ({c.Pose.X:F0}, {c.Pose.Y:F0}): the ramp, not marked");
+            return;
+        }
+        // Whoever drives him on (cozmo-mind's own docking included): standing on the charger, the edge ahead is its ramp.
+        if (room.Room?.ChargerRoom is { } dock && StandingOnCharger(dock, c.Pose))
+        {
+            Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: cliff on the charger at ({c.Pose.X:F0}, {c.Pose.Y:F0}): the ramp, not marked");
             return;
         }
         roomGrid.ObserveCells(OccupancyGrid.CellsInFootprint(c.Pose, 30, BodyWidthMm, FrontMm + 15), Evidence.Cliff, timeProvider.GetUtcNow());
@@ -162,6 +173,17 @@ public sealed partial class CozmoBridge
     {
         var q = charger.Inverse().Compose(new RoomPose2(p.X, p.Y, 0));
         return q.X >= RampBackMm && q.X <= ChargerBackMm && Math.Abs(q.Y) <= ChargerHalfWidthMm;
+    }
+
+    internal const double NearChargerMm = 350;
+    internal static bool NearCharger(RoomPose2 charger, (double X, double Y) p) =>
+        charger.DistanceTo(new RoomPose2(p.X, p.Y, 0)) <= NearChargerMm;
+
+    /// <summary>His body is over the charger (80 mm wide, 96 mm deep), with room for a few cm of pose error.</summary>
+    internal static bool StandingOnCharger(RoomPose2 charger, RoomPose2 robot)
+    {
+        var q = charger.Inverse().Compose(robot);
+        return q.X is >= -40 and <= 110 && Math.Abs(q.Y) <= 75;
     }
 
     internal static bool OnChargerRamp(RoomPose2 charger, RoomPose2 robot)

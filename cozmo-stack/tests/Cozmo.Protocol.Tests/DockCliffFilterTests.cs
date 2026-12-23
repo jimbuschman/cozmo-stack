@@ -42,6 +42,31 @@ public class DockCliffFilterTests
     }
 }
 
+/// <summary>2026-12-22: 224 drops on a living-room map, all of them the charger's own ramp.</summary>
+public class ChargerCliffAreaTests
+{
+    static readonly Cozmo.Room.Pose2 Charger = new(1000, 500, Math.PI / 2);   // anywhere, facing anywhere
+    static Cozmo.Room.Pose2 At(double x, double y, double deg) => Charger.Compose(new(x, y, deg * Math.PI / 180));
+
+    [Theory]
+    [InlineData(62, 46)] [InlineData(53, -7)] [InlineData(29, 0)] [InlineData(23, -35)] [InlineData(2, 6)] [InlineData(-11, -64)]
+    public void Every_cliff_marked_that_night_was_read_standing_on_the_charger(double x, double y) =>
+        Assert.True(Cozmo.Bridge.CozmoBridge.StandingOnCharger(Charger, At(x, y, 180)));
+
+    [Theory]
+    [InlineData(-120, 0)] [InlineData(30, 140)] [InlineData(200, 0)] [InlineData(-60, 90)]
+    public void A_cliff_read_beside_or_in_front_of_the_charger_is_still_a_drop(double x, double y) =>
+        Assert.False(Cozmo.Bridge.CozmoBridge.StandingOnCharger(Charger, At(x, y, 0)));
+
+    [Fact]
+    public void Engine_copies_are_left_out_only_near_the_charger()
+    {
+        var near = At(-200, 200, 0); var far = At(-400, 0, 0);
+        Assert.True(Cozmo.Bridge.CozmoBridge.NearCharger(Charger, (near.X, near.Y)));
+        Assert.False(Cozmo.Bridge.CozmoBridge.NearCharger(Charger, (far.X, far.Y)));
+    }
+}
+
 public class DockBumpAreaTests
 {
     [Theory]
