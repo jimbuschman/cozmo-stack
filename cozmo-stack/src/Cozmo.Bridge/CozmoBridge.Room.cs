@@ -14,7 +14,7 @@ namespace Cozmo.Bridge;
 // to the robot. Corrections live in the room transform, never in the engine's own pose.
 public sealed partial class CozmoBridge
 {
-    private readonly RoomLocalizer room = new();
+    private readonly RoomLocalizer room = new() { TurnScale = RoomLocalizer.MeasuredTurnScale };
     private uint roomSerial;
     // Robot session 2026-12-15: last room pose kept across bridge restarts (see RoomLocalizer.Resume). Saved every few
     // seconds, since the bridge is usually stopped by killing the process.

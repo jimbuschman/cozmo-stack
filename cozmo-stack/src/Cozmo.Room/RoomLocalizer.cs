@@ -32,6 +32,14 @@ public sealed record RoomSnapshot(
 /// </summary>
 public sealed class RoomLocalizer
 {
+    /// <summary>
+    /// Real turn per turn his gyro reports. Recorded sessions 2026-12-16..23, 96 trips from charger seat to charger seat (so
+    /// the true net turn is a whole number of circles): unscaled his heading came back 5.0 deg off (median; 27 deg after four
+    /// circles one way), at 1.025 1.0 deg. calibrate-heading measured 1.0278 on the same robot. 1 = trust the gyro.
+    /// </summary>
+    public double TurnScale { get; init; } = 1;
+    public const double MeasuredTurnScale = 1.025;
+
     // --- uncertainty model (host policy; tune from floor runs) ---
     // Robot session 2026-12-15 (run 23): at 3% a look-around added 11 deg and a relocalize 22, so with no evidence at all he
     // went from seated on the charger to "lost" (1.9 m / 103 deg) by looking around. Measured keyframe corrections
@@ -190,6 +198,14 @@ public sealed class RoomLocalizer
                     _loggedDist += d; _loggedTurn += turn;
                     _sy += YawPerRad * turn + YawPerMm * d;
                     _sp += PosPerMm * d + d * Math.Sin(Math.Min(_sy, Math.PI / 2));
+                    var step = last.Inverse().Compose(t.EnginePose);
+                    double missed = (TurnScale - 1) * Pose2.Wrap(step.Theta);
+                    _sinceNode = _sinceNode.Compose(new Pose2(step.X, step.Y, Pose2.Wrap(step.Theta + missed)));
+                    if (missed != 0)
+                    {
+                        var now = _links[_origin].Compose(t.EnginePose);
+                        _links[_origin] = new Pose2(now.X, now.Y, Pose2.Wrap(now.Theta + missed)).Compose(t.EnginePose.Inverse());
+                    }
                 }
                 else if (t.OnTreads && !_wasOnTreads)
                 {
@@ -698,6 +714,10 @@ public sealed class RoomLocalizer
 
     internal const int MaxFrameNodes = 300;
 
+    // His motion since the last node, with the turns his gyro missed put back (TurnScale), up to the last tick.
+    private Pose2 _sinceNode = Pose2.Identity;
+    private Pose2 SinceTick(Pose2 engineAtFrame) => _engine is { } e ? e.Inverse().Compose(engineAtFrame) : Pose2.Identity;
+
     private void AddNode(int id, uint origin, Pose2 engineAtFrame)
     {
         if (!_links.TryGetValue(origin, out var link)) return;
@@ -705,13 +725,13 @@ public sealed class RoomLocalizer
         if (_graph.Contains(id)) _graph.SetNode(id, guess); else _graph.AddNode(id, guess);
         if (_node is { } prev && _graph.Contains(prev) && prev != id && !_chainBroken)
         {
-            var z = _nodeOrigin == origin ? _engineAtNode.Inverse().Compose(engineAtFrame) : _graph[prev].Inverse().Compose(guess);
+            var z = _nodeOrigin == origin ? _sinceNode.Compose(SinceTick(engineAtFrame)) : _graph[prev].Inverse().Compose(guess);
             double sp = OdoFloorMm + PosPerMm * _distSinceNode + _slipSinceNode + (_delocSinceNode ? DelocPosMm : 0);
             double sy = OdoFloorRad + YawPerRad * _turnSinceNode + YawPerMm * _distSinceNode + (_delocSinceNode ? DelocYawRad : 0);
             _graph.AddEdge(new GraphEdge(prev, id, z, sp, sy, "odometry"));
         }
         if (_floating) _floatIds.Add(id);
-        _node = id; _engineAtNode = engineAtFrame; _nodeOrigin = origin;
+        _node = id; _sinceNode = SinceTick(engineAtFrame).Inverse(); _engineAtNode = engineAtFrame; _nodeOrigin = origin;
         _distSinceNode = _turnSinceNode = _slipSinceNode = 0; _chainBroken = _delocSinceNode = false;
     }
 
@@ -727,7 +747,7 @@ public sealed class RoomLocalizer
         _store?.Update(_graph.Nodes, u);
         if (relink && _node is { } n && _nodeOrigin == _origin && u.TryGetValue(n, out var nu) && _engine is { } e)
         {
-            _links[_origin] = _graph[n].Compose(_engineAtNode.Inverse());
+            _links[_origin] = _graph[n].Compose(_sinceNode).Compose(e.Inverse());
             _sp = nu.SigmaPosMm + PosPerMm * _distSinceNode + _slipSinceNode;
             _sy = nu.SigmaYawRad + YawPerRad * _turnSinceNode;
             if (_floating) { _floating = false; _floatIds.Clear(); Log(new(at, "segment-joined", true, "what he mapped while lost joined the room")); }

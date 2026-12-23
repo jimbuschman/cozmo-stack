@@ -581,4 +581,18 @@ public class RoomLocalizerTests
         Assert.Equal(driving ? RoomLocalization.Lost : RoomLocalization.Uncertain, room.Snapshot().State);
         Assert.NotNull(room.Snapshot().RoomPose);
     }
+
+    // 2026-12-16..23: his gyro reports about 351 deg for a full circle.
+    [Fact]
+    public void Turns_the_gyro_under_reads_are_put_back()
+    {
+        var room = new RoomLocalizer { TurnScale = 1.025 };
+        room.Tick(Tick(0, 1, SeatedInOrigin1, onCharger: true));
+        room.Tick(Tick(1.5, 1, SeatedInOrigin1, onCharger: true));
+        double reported = 2 * Math.PI / 1.025;
+        for (int i = 1; i <= 100; i++) room.Tick(Tick(2 + i * 0.05, 1, SeatedInOrigin1.Compose(new Pose2(0, 0, reported * i / 100)), moving: true));
+        var p = room.Snapshot().RoomPose!.Value;
+        Assert.Equal(0, p.HeadingTo(RoomLocalizer.Docked), 6);
+        Assert.Equal(0, p.DistanceTo(RoomLocalizer.Docked), 3);
+    }
 }

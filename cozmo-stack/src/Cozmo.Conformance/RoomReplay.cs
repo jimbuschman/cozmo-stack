@@ -28,7 +28,7 @@ internal static class RoomReplay
     /// reports how long he was localized, uncertain and lost, how far he drove in each, and what the map grew to.
     /// Robot sessions 2026-12-15: the check that the graph map keeps him placed on real floor and real light.
     /// </summary>
-    private static int Slam(string log, bool stack = true, bool trace = false, double untilSeconds = double.MaxValue, double minBrightness = 0, string? startMap = null, string? trail = null, bool vision = true)
+    private static int Slam(string log, bool stack = true, bool trace = false, double untilSeconds = double.MaxValue, double minBrightness = 0, string? startMap = null, string? trail = null, bool vision = true, double turnScale = RoomLocalizer.MeasuredTurnScale)
     {
         RoomLocalization? prevState = null; double sinceFixMm = 0, sinceFixRad = 0; string lastOutcome = ""; double lastFixT = 0;
         var recent = new Queue<string>();
@@ -37,7 +37,7 @@ internal static class RoomReplay
         var stacker = new FrameStack();
         double meanSum = 0; int meanN = 0; RobotState? last0 = null; long epoch = 0;
         robot.Message += m => { if (m is Cozmo.Protocol.DefaultCameraParams d) stacker.Gamma = (byte[])d.Field4.Clone(); };
-        var l = new RoomLocalizer(); var store = new KeyframeStore(); var v = new RoomVision(l, store);
+        var l = new RoomLocalizer { TurnScale = turnScale }; var store = new KeyframeStore(); var v = new RoomVision(l, store);
         // --start-map <folder>/<serial>: begin from a saved room map (json, keyframes, graph), as the bridge does.
         if (startMap is not null)
         {
@@ -248,7 +248,8 @@ internal static class RoomReplay
         if (Arg(a, "--frontiers") is { } gridPath) return Frontiers(gridPath, a);
         if (Arg(a, "--slam") is { } slamLog) return Slam(slamLog, !a.Contains("--no-stack") && !a.Contains("--trace"), a.Contains("--trace"),
             double.TryParse(Arg(a, "--until"), System.Globalization.CultureInfo.InvariantCulture, out var until) ? until : double.MaxValue,
-            double.TryParse(Arg(a, "--min-brightness"), System.Globalization.CultureInfo.InvariantCulture, out var minB) ? minB : 0, Arg(a, "--start-map"), Arg(a, "--trail"), !a.Contains("--no-vision"));
+            double.TryParse(Arg(a, "--min-brightness"), System.Globalization.CultureInfo.InvariantCulture, out var minB) ? minB : 0, Arg(a, "--start-map"), Arg(a, "--trail"), !a.Contains("--no-vision"),
+            double.TryParse(Arg(a, "--turn-scale"), System.Globalization.CultureInfo.InvariantCulture, out var ts) ? ts : RoomLocalizer.MeasuredTurnScale);
         if (Arg(a, "--brightness") is { } brightLog) return Brightness(brightLog, Arg(a, "--seconds"));
         string? log = Arg(a, "--replay"), kfPath = Arg(a, "--keyframes"), outPath = Arg(a, "--out");
         double cut = double.TryParse(Arg(a, "--cut-bottom"), System.Globalization.CultureInfo.InvariantCulture, out var c) ? c : 0;
