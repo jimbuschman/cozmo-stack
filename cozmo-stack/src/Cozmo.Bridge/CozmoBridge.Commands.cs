@@ -60,6 +60,9 @@ public sealed partial class CozmoBridge : IDisposable
         new("lift", "Set lift height in millimetres. Success: completed with engineResult=0. Failure: isError, a nonzero engineResult, not-admitted or owner-retired; read detail, why and during.", [Number("heightMm", "Lift height in millimetres.")],
             (b, a, ct) => FromAction(b.Robot.Motion.QueueAiLiftHeightAsync(a.Number("heightMm"), ct))),
         // DriveStraight.cs defaults the trailing bool to true. The factory at 0x00529EF6Ã¢â‚¬â€œ0x00529F1A forwards it.
+        new("back-on", "Back straight onto the charger: both wheels at one speed with no path steering, stopping the moment the contacts close. He must already be lined up with his back to the ramp. Blind: he has no cliff sensor at the back. Success: confirmed; report.onContacts says whether he is on, report.stoppedBy why he stopped (contacts, distance, time, rearing, off-treads). Failure: not-admitted.",
+            [Number("distanceMm", "How far to back at most, 1 to 250.") with { Minimum = 1 }, Number("speedMmps", "Wheel speed, 10 to 200.", 120)],
+            (b, a, ct) => b.BackOn(a.Number("distanceMm"), a.Number("speedMmps"), ct)),
         new("cross-obstacle", "Cross a small visually confirmed obstruction on a level surface. C2:cross-obstacle; provide absolute crossing headingRadians (perpendicular to obstacle line), or imageId and x from a fresh image. Up to 80 mm at 30 mm/s. Cliff and pickup protection stay enabled. On twist or failed traversal, a bounded reverse is attempted only if safe. Success: completed and report.success=true. Failure: inspect report.reason, heading change and back-off outcome.",
             [Number("headingRadians","Absolute crossing direction, radians.") with { Optional=true },
              Integer("imageId","Returned image ID.",0,uint.MaxValue) with { Optional=true },
