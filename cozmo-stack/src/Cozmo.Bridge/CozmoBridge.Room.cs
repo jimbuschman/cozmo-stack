@@ -142,6 +142,8 @@ public sealed partial class CozmoBridge
         roomStillSince = still ? roomStillSince ?? now : null;
         uint? serial = Robot.Engine.AcquiredSerialNumber;
         long epoch = Robot.Engine.Robot?.C2MapOwnerEpoch ?? roomEpoch;
+        // A new connection counts his wheels from nothing again, under the same origin id: old bumps would lie in the wrong place.
+        if (epoch != roomEpoch) { roomBumpPending = null; roomBumps.Clear(); }
         roomEpoch = epoch;
         RoomPost(() =>
         {

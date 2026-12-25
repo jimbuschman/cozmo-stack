@@ -236,7 +236,8 @@ public sealed partial class CozmoBridge
     }
 
     private readonly RecentBumps roomBumps = new();
-    private (DateTimeOffset At, UnexpectedMovementSide Side)? roomBumpPending;
+    private sealed record PendingBump(DateTimeOffset At, UnexpectedMovementSide Side);
+    private volatile PendingBump? roomBumpPending; // set by the room inbox, taken by the engine thread
 
     /// <summary>The engine puts his pose back to before the stall as it reports one: take it once that has come through.</summary>
     private void SettleBump(EngineRobotState s)
@@ -269,7 +270,7 @@ public sealed partial class CozmoBridge
         room.Slipped(at, SlippedWheelMm(report), rewound: EngineRewound(report));
         bool docking = room.Current is { } here && (roomDockCliffs.TakeIfDocking(OccupancyGrid.CellsInFootprint(here.Pose, 1, 1), at) ||
             (room.Room?.ChargerRoom is { } dock && OnChargerRamp(dock, here.Pose)));
-        if (!docking) roomBumpPending = (at, report.Side);
+        if (!docking) roomBumpPending = new(at, report.Side);
         if (!room.CanMap || room.Current is not { } c) return;
         // Robot trials 2026-12-16: every ramp stall while docking is an unexpected movement, and the engine adds its own
         // collision obstacle ahead of or behind him (UnexpectedMovement.ObstacleInRobotFrame, up to ~57 mm out, after
