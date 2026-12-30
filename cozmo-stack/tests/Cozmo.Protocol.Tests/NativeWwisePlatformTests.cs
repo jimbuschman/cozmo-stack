@@ -210,6 +210,32 @@ public sealed class NativeWwisePlatformTests
         Assert.Null(session.Failure);
     }
 
+    // 2026-12-29 20:02 on the robot: a hiccup cut a spoken line after its words were handed over and before they were posted.
+    // The clip had already closed the generation, so the action's own clear was refused, and every later sound failed with
+    // "native voice data is already pending" until the bridge was restarted.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AWordsOfferCutOffBeforeItsPostDoesNotBlockTheNextLine(bool stopped)
+    {
+        string? lib = ShippedLibraries.FindLibDir();
+        if (lib is null) return;
+        string meta = GraphRig.FindMeta() ?? throw new InvalidOperationException("shipped bank metadata missing");
+        string archive = Path.Combine(WwiseAssets.SoundDir ?? throw new InvalidOperationException("audio archive missing"), "AudioAssets.zip");
+        var session = await NativeWwiseVoiceSession.OpenSharedAsync(lib, GraphRig.ReadBank(meta, "Init.bnk"),
+            GraphRig.ReadBank(meta, "English(US)/Cozmo.bnk"), archive, new SpeechRobotAudioBuffer(), () => 100, () => new FakeSink());
+        var cut = session.BeginGeneration();
+        await cut.OfferAsync(new float[] { .25f }, 22050);
+        if (stopped) cut.StopAll(7); else cut.Dispose();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cut.ClearPendingAsync());   // too late, as on the robot
+        var next = session.BeginGeneration();
+        await next.OfferAsync(new float[] { -.25f }, 22050);
+        await next.ConfigureAsync(0x36089802, 0f);
+        next.Dispose();
+        await session.CloseAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Null(session.Failure);
+    }
+
     [Fact]
     public async Task SharedGenerationRetiresOldPostsAndActiveCloseDrainsNativeOwner()
     {

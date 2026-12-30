@@ -310,12 +310,12 @@ public sealed partial class CozmoBridge
 
     private void SaveGrid(bool force)
     {
-        if (roomSerial == 0 || roomGrid.Revision == roomGridSavedRevision) return;
+        if (roomMapSerial == 0 || roomGrid.Revision == roomGridSavedRevision) return;
         var now = timeProvider.GetUtcNow();
         if (!force && now - roomGridSavedAt < TimeSpan.FromSeconds(60)) return;
         try
         {
-            roomGrid.Save(OccupancyGrid.PathFor(Robot.Engine.Options.FilesPath, roomSerial));
+            roomGrid.Save(OccupancyGrid.PathFor(Robot.Engine.Options.FilesPath, roomMapSerial));
             roomGridSavedAt = now; roomGridSavedRevision = roomGrid.Revision;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -699,7 +699,7 @@ public sealed partial class CozmoBridge
                     if (!go.StopReason.StartsWith("out of time") && !go.StopReason.StartsWith("lost") && go.StopReason is not ("picked up or off his treads" or "robot connection changed"))
                     {
                         roomUnreachable.Add(f.Centroid.X, f.Centroid.Y, timeProvider.GetUtcNow());
-                        try { if (roomSerial != 0) roomUnreachable.Save(UnreachableSpots.PathFor(OccupancyGrid.PathFor(Robot.Engine.Options.FilesPath, roomSerial))); }
+                        try { if (roomMapSerial != 0) roomUnreachable.Save(UnreachableSpots.PathFor(OccupancyGrid.PathFor(Robot.Engine.Options.FilesPath, roomMapSerial))); }
                         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                         { Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: could not save unreachable spots: {e.Message}"); }
                     }

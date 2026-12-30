@@ -131,4 +131,21 @@ public sealed class WorldFactsTests
         }
         finally{Directory.Delete(dir,true);}
     }
+
+    [Fact]
+    public async Task WithASharedMapWhatOneBodyWasToldTheOtherKnows()
+    {
+        string dir=Directory.CreateTempSubdirectory("cozmo-facts-shared-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir,"room"));File.WriteAllText(Path.Combine(dir,"room","shared-map.txt"),"0240E889");
+            Directory.CreateDirectory(Path.Combine(dir,"world-facts"));
+            using var f=new Fixture(sourceNvEmpty:true,engineOptions:Options(dir));using var b=new CozmoBridge(f.Rig.Robot);
+            Assert.NotEqual(0x0240E889u,f.Rig.Engine.AcquiredSerialNumber!.Value);
+            await Invoke(b,"remember-fact",new {text="my light box is a lamp",tag="light"});
+            Assert.True(File.Exists(Path.Combine(dir,"world-facts","0240E889.json")));
+            Assert.Single(Facts(await Invoke(b,"list-facts",new {})).EnumerateArray());
+        }
+        finally{Directory.Delete(dir,true);}
+    }
 }

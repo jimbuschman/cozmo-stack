@@ -12,6 +12,18 @@ public sealed record RoomFile(int Version, uint Serial, DateTimeOffset CreatedUt
 
     public static string PathFor(string filesPath, uint serial) => Path.Combine(filesPath, "room", $"{serial:X8}.json");
 
+    /// <summary>Whose map files this robot uses. The robots are one mind in different bodies in one room (operator, 2026-12-29), so
+    /// room/shared-map.txt can name one map (a serial in hex) for all of them; without it each robot has its own. Where a robot last
+    /// was stays its own.</summary>
+    public static uint MapSerial(string filesPath, uint serial)
+    {
+        var path = Path.Combine(filesPath, "room", "shared-map.txt");
+        if (!File.Exists(path)) return serial;
+        var text = File.ReadAllText(path).Trim();
+        return uint.TryParse(text, System.Globalization.NumberStyles.HexNumber, null, out var shared) && shared != 0
+            ? shared : throw new InvalidDataException($"{path} should hold one robot serial in hex, not '{text}'");
+    }
+
     public static RoomFile? Load(string path, uint serial)
     {
         if (!File.Exists(path)) return null;

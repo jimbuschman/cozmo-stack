@@ -240,7 +240,14 @@ internal sealed class NativeWwiseVoiceSession : IWwiseRobotAudioEngine
         {
             if (!_generationOpen || generation != _generation) return;
             _generationOpen = false;
-            if (stop && !_closing && _failure is null) _ = Enqueue(host => { host.Stop(); host.Render(0); });
+            if (_closing || _failure is not null) return;
+            // The words may still wait in the one pending slot when a reaction cuts the line before its post; the action's own
+            // clear comes after this fence and is refused. Left there, they block every later sound.
+            _ = Enqueue(host =>
+            {
+                if (stop) { host.Stop(); host.Render(0); }
+                host.ClearUnclaimed();
+            });
         }
     }
 

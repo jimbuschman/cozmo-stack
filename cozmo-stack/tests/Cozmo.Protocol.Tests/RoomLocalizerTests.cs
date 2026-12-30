@@ -16,6 +16,24 @@ public class RoomLocalizerTests
     private static Pose2 SeatedInOrigin1 => ChargerInOrigin1.Compose(RoomLocalizer.Docked);
 
     [Fact]
+    public void Both_robots_use_the_shared_map_when_one_is_named()
+    {
+        var dir = Directory.CreateTempSubdirectory("shared-map").FullName;
+        try
+        {
+            Assert.Equal(0x45A132ADu, RoomFile.MapSerial(dir, 0x45A132AD)); // none named: his own
+            Directory.CreateDirectory(Path.Combine(dir, "room"));
+            var file = Path.Combine(dir, "room", "shared-map.txt");
+            File.WriteAllText(file, "0240E889\n");
+            Assert.Equal(0x0240E889u, RoomFile.MapSerial(dir, 0x45A132AD));
+            Assert.Equal(0x0240E889u, RoomFile.MapSerial(dir, 0x0240E889));
+            File.WriteAllText(file, "the big one");
+            Assert.Throws<InvalidDataException>(() => RoomFile.MapSerial(dir, 0x45A132AD));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Pose2_compose_and_inverse_round_trip()
     {
         var a = new Pose2(100, -40, 0.7);

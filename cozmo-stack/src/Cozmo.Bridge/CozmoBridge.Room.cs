@@ -16,6 +16,7 @@ public sealed partial class CozmoBridge
 {
     private readonly RoomLocalizer room = new() { TurnScale = RoomLocalizer.MeasuredTurnScale };
     private uint roomSerial;
+    private uint roomMapSerial; // whose map files he uses: his own, or the shared map (RoomFile.MapSerial); 0 = none, nothing is saved
     // Robot session 2026-12-15: last room pose kept across bridge restarts (see RoomLocalizer.Resume). Saved every few
     // seconds, since the bridge is usually stopped by killing the process.
     private bool roomResumePending;
@@ -331,7 +332,7 @@ public sealed partial class CozmoBridge
 
     private void SaveKeyframes(bool force)
     {
-        if (roomSerial == 0) return;
+        if (roomMapSerial == 0) return;
         var now = timeProvider.GetUtcNow();
         int count = roomKeyframes.Count, edges = room.GraphEdges;
         // Every new view is saved at once: a killed bridge must not lose views (hardware 2026-12-14). Graph changes (matches
@@ -340,8 +341,8 @@ public sealed partial class CozmoBridge
         if (count == roomKeyframesSavedCount && !graphChanged && !force) return;
         try
         {
-            roomKeyframes.Save(KeyframeStore.PathFor(Robot.Engine.Options.FilesPath, roomSerial));
-            room.SaveGraph(RoomLocalizer.GraphPathFor(Robot.Engine.Options.FilesPath, roomSerial));
+            roomKeyframes.Save(KeyframeStore.PathFor(Robot.Engine.Options.FilesPath, roomMapSerial));
+            room.SaveGraph(RoomLocalizer.GraphPathFor(Robot.Engine.Options.FilesPath, roomMapSerial));
             roomKeyframesSavedAt = now; roomKeyframesSavedCount = count; roomGraphSavedEdges = edges;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -375,8 +376,10 @@ public sealed partial class CozmoBridge
     private void LoadRoom(uint serial)
     {
         roomSerial = serial;
+        roomMapSerial = 0;
         try
         {
+            serial = roomMapSerial = RoomFile.MapSerial(Robot.Engine.Options.FilesPath, serial);
             if (RoomFile.Load(RoomFile.PathFor(Robot.Engine.Options.FilesPath, serial), serial) is { } file)
             {
                 room.Restore(file);
@@ -399,8 +402,8 @@ public sealed partial class CozmoBridge
 
     private void SaveRoom(RoomFile file)
     {
-        if (roomSerial == 0) return;
-        try { (file with { Serial = roomSerial }).Save(RoomFile.PathFor(Robot.Engine.Options.FilesPath, roomSerial)); }
+        if (roomMapSerial == 0) return;
+        try { (file with { Serial = roomMapSerial }).Save(RoomFile.PathFor(Robot.Engine.Options.FilesPath, roomMapSerial)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Robot.Engine.EmitStackLog($"{CozmoC2Settings.RoomFrameName}: could not save room for {roomSerial:X8}: {e.Message}");

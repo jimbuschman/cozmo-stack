@@ -53,7 +53,14 @@ public sealed partial class CozmoBridge
 
     private static bool FactStorageFailure(Exception e)=>e is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or TimeoutException;
     private uint? FactSerial(EngineRobot? owner)=>owner is {Lifetime.Destroying:false}&&
-        ReferenceEquals(Robot.Engine.Robot,owner)&&Robot.Engine.AcquiredSerialNumber is uint serial&&serial!=0?serial:null;
+        ReferenceEquals(Robot.Engine.Robot,owner)&&Robot.Engine.AcquiredSerialNumber is uint serial&&serial!=0?SharedFactSerial(serial):null;
+
+    // The robots are one mind in different bodies (operator, 2026-12-29): what he was told goes with the shared map, not the body.
+    private uint? SharedFactSerial(uint serial)
+    {
+        try{return Cozmo.Room.RoomFile.MapSerial(Robot.Engine.Options.FilesPath,serial);}
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException){return null;}
+    }
 
     // A fact is always the driver's claim. Native object IDs are valid only
     // in the original bridge owner/session. Custom definitions instead use

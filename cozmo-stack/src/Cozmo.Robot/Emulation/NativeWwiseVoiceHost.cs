@@ -207,6 +207,8 @@ internal sealed class NativeWwiseVoiceHost : IDisposable
         Run(0x8DC229, new[] { _interface });
         if (_shared) { _offered = false; _configured = false; }
     }
+    /// <summary>Drops words that were offered but never taken by a posted event.</summary>
+    internal void ClearUnclaimed() { RequireOwner(); if (_shared && _offered) ClearPending(); }
     internal void SetEventVolume(uint playing, float volume)
     {
         RequireOwner();
